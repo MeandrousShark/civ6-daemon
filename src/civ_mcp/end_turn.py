@@ -606,7 +606,9 @@ async def _check_mid_turn_diplomacy(
                 gs._pending_end_turn_from = None
                 return (
                     f"WAR DECLARED by {war_msg}! Session dismissed.\n"
-                    f"Turn did not advance — call end_turn again.\n"
+                    "Turn not seen advancing within 20s; the AI may still be finishing. "
+                    "Check get_game_overview for the turn before calling end_turn again "
+                    "(if it already moved on, do not end it).\n"
                     f"Reassess: check unit positions, city defenses, and military strength."
                 ), False
 

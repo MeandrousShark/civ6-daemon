@@ -43,7 +43,7 @@ local function plotAt(x, y)
     return {
         GetX = function() return x end, GetY = function() return y end,
         GetIndex = function() return y * 100 + x end,
-        IsWater = function() return isTarget and TARGET_WATER end,
+        IsWater = function() return (isTarget and TARGET_WATER) or WATER_PLOTS[y * 100 + x] == true end,
         IsLake = function() return isTarget and TARGET_LAKE end,
         GetOwner = function() return -1 end,
         GetDistrictType = function() return -1 end,
@@ -66,6 +66,9 @@ def _run(
     water: bool,
     lake: bool = False,
     allow_embark: bool = False,
+    path: list[tuple[int, int]] | None = None,
+    water_plots: list[tuple[int, int]] | None = None,
+    unit_on_water: bool = False,
 ) -> tuple[list[str], list[str]]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
@@ -74,7 +77,13 @@ def _run(
     g.UNIT_TYPE = unit_type
     g.TARGET_WATER = water
     g.TARGET_LAKE = lake
-    lua.execute("REQ = {}; PATHS = {[%d] = {%d}}" % (TARGET_INDEX, TARGET_INDEX))
+    steps = [TARGET_INDEX] if path is None else [y * 100 + x for x, y in path]
+    waters = "".join("[%d] = true," % (y * 100 + x) for x, y in (water_plots or []))
+    if unit_on_water:
+        waters += "[%d] = true," % (11 * 100 + 48)
+    lua.execute(
+        "REQ = {}; PATHS = {[%d] = {%s}}; WATER_PLOTS = {%s}" % (TARGET_INDEX, ",".join(map(str, steps)), waters)
+    )
     lua.execute(FAKE)
     lua.execute(lq.build_move_unit(1, TARGET[0], TARGET[1], allow_embark))
     req = lua.globals().REQ
@@ -123,4 +132,54 @@ def test_naval_unit_onto_water_is_not_refused_by_this_rule() -> None:
 def test_land_military_unit_onto_land_is_not_refused() -> None:
     lines, requests = _run(TANK, water=False)
     assert requests == ["mv"]
+    assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
+
+
+LAKE_STEP = (48, 12)
+ROUTE = [(48, 12), (49, 12), TARGET]
+
+
+def test_land_destination_with_a_path_over_water_is_refused() -> None:
+    lines, requests = _run(TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP])
+    assert requests == []
+    assert (
+        "ERR:EMBARK_REFUSED|UNIT_TANK path to (49,11) crosses water at (48,12) and would embark. "
+        "Pass allow_embark=True, or move to a land waypoint first."
+    ) in lines
+
+
+def test_allow_embark_lets_a_water_crossing_path_through() -> None:
+    lines, requests = _run(TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], allow_embark=True)
+    assert requests == ["mv"]
+    assert "OK:MOVING_TO|49,11|from:48,11" in lines
+
+
+def test_all_land_path_is_not_refused() -> None:
+    lines, requests = _run(TANK, water=False, path=ROUTE)
+    assert requests == ["mv"]
+    assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
+
+
+def test_unit_already_embarked_is_not_refused_for_the_path() -> None:
+    lines, requests = _run(TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], unit_on_water=True)
+    assert requests == ["mv"]
+    assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
+
+
+def test_civilian_and_naval_paths_over_water_are_not_refused() -> None:
+    for unit_type in (SETTLER, FRIGATE):
+        lines, requests = _run(unit_type, water=False, path=ROUTE, water_plots=[LAKE_STEP])
+        assert requests == ["mv"]
+        assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
+
+
+def test_unreadable_path_falls_back_to_the_current_behavior() -> None:
+    lines, requests = _run(TANK, water=False, path=[], water_plots=[LAKE_STEP])
+    assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
+    assert requests == []
+    assert any(l.startswith("ERR:BLOCKED") for l in lines)
+
+
+def test_path_that_does_not_reach_the_target_is_ignored() -> None:
+    lines, requests = _run(TANK, water=False, path=[(48, 12), (50, 12)], water_plots=[LAKE_STEP])
     assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)

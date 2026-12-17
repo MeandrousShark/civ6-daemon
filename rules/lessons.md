@@ -44,6 +44,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   the pathfinder's taste for jungle can leave a unit unable to act. Rome T8, T14, T44,
   T110; India T45. Check: `get_pathing_estimate` moves-left on arrival; ranged units
   move one known flat tile at a time when they must shoot after moving.
+- **Support units move with their escort.** A ram or siege tower left alone next to an
+  enemy dies or is captured on the AI turn. England T91, T107 (two rams). Check: after
+  moving the escort, every support unit near the front shares a tile with a combat unit.
 - **Moves can embark mid-path even when the destination is land.** England T71-93: a
   horseman, swordsmen and a settler ended embarked next to enemies. Check: near the
   front, move to an adjacent land tile per call.
@@ -95,6 +98,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **`end_turn` runs alone and its output is read in full.** Never chain it after
   purchases or attacks, never pipe it through head/tail, never use it as a placeholder.
   Rome T160; India T110, T140, T173. If it didn't advance, clear every blocker.
+- **After a dismissed war or special session, read the turn before calling `end_turn`
+  again.** The AI phase can still be running; a re-send ends the next turn unplayed.
+  England T100-101. Check: `get_game_overview` turn matches the turn being played.
 - **`skip_remaining_units` zeroes every unmoved unit**, civilians and marching armies
   included; order everything first. Rome T64; India T136.
 - **After exploration moves, check `get_pending_diplomacy` before `end_turn`**; a

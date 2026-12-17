@@ -48,7 +48,7 @@ from civ_mcp.lua.map import (
     parse_stockpile_response,
 )
 from civ_mcp.lua.religion import build_religion_watch_query, parse_religion_watch
-from civ_mcp.lua.units import build_unit_class_query, parse_unit_classes
+from civ_mcp.lua.units import build_unit_class_query, parse_naval_types, parse_unit_classes
 from civ_mcp.lua.victory import SPACE_PROJECT_LABELS
 from civ_mcp.nukes import banner_lines, classify, event_line, valid, wmd_war_line
 from civ_mcp.scripting.helpers import (
@@ -109,6 +109,10 @@ RIVAL_MILITARY_GROWTH = 0.20
 # Hot zone radii.
 THREAT_ZONE_R = 2
 CITY_ZONE_R = 3
+# Naval units move fast, so their hot zone is one tile wider.
+NAVAL_ZONE_BONUS = 1
+# A hostile unit out of sight keeps its hot zone this many turns after it was last seen.
+HOSTILE_MEMORY_TURNS = 3
 # Only distance pairs at or under this are kept.
 MAX_PAIR_DIST = 6
 
@@ -670,8 +674,11 @@ async def capture(gs: Any) -> dict:
         errors.append(f"societies: {e}")
 
     unit_classes: dict[str, list[str]] = {"cavalry": [], "anti_cavalry": [], "builder": []}
+    naval_types: list[str] = []
     try:
-        unit_classes = parse_unit_classes(await gs.conn.execute_write(build_unit_class_query()))
+        class_lines = await gs.conn.execute_write(build_unit_class_query())
+        unit_classes = parse_unit_classes(class_lines)
+        naval_types = parse_naval_types(class_lines)
         if not any(unit_classes.values()):
             errors.append("unit_classes: no rows (cavalry and builder checks use fallbacks)")
     except Exception as e:
@@ -771,6 +778,7 @@ async def capture(gs: Any) -> dict:
         "trade": trade,
         "societies": societies,
         "unit_classes": unit_classes,
+        "naval_types": naval_types,
         "huts": huts,
         "pins": pins,
         "religion": religion,
@@ -846,6 +854,9 @@ class SnapshotStore:
     def _soc(self, game_id: str) -> Path:
         return self.base_dir / f"reported_societies_{_safe(game_id)}.json"
 
+    def _hostile(self, game_id: str) -> Path:
+        return self.base_dir / f"hostile_memory_{_safe(game_id)}.json"
+
     def save_pre_end_turn(self, game_id: str, snap: dict) -> None:
         _atomic_write(self._pre(game_id), json.dumps(snap))
 
@@ -865,6 +876,16 @@ class SnapshotStore:
             return int(data["turn"]), str(data["text"])
         except (OSError, ValueError, KeyError, TypeError):
             return None
+
+    def save_hostile_memory(self, game_id: str, memory: dict) -> None:
+        _atomic_write(self._hostile(game_id), json.dumps(memory))
+
+    def load_hostile_memory(self, game_id: str) -> dict:
+        try:
+            data = json.loads(self._hostile(game_id).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
 
     def save_reported_societies(self, game_id: str, types: set[str]) -> None:
         _atomic_write(self._soc(game_id), json.dumps({"types": sorted(types)}))
@@ -1923,18 +1944,72 @@ def _prev_wires(cur: dict, prev: dict) -> list[dict]:
     return wires
 
 
-def _hot_zones(cur: dict, civs: dict[Any, dict]) -> list[dict]:
-    zones: list[dict] = []
+def update_hostile_memory(memory: dict | None, cur: dict) -> dict:
+    """Hostile units seen within HOSTILE_MEMORY_TURNS, keyed like threats.
+
+    A visible hostile refreshes its row to this turn. Rows older than the window,
+    or dated after this turn (an earlier save was loaded), are dropped.
+    """
+    turn = cur.get("turn")
+    if not isinstance(turn, int):
+        return dict(memory or {})
+    civs = _civ_map(cur)
+    out = {
+        k: v
+        for k, v in (memory or {}).items()
+        if isinstance(v, dict)
+        and isinstance(v.get("turn"), int)
+        and isinstance(v.get("x"), int)
+        and isinstance(v.get("y"), int)
+        and 0 <= turn - v["turn"] <= HOSTILE_MEMORY_TURNS
+    }
     for t in cur.get("threats") or []:
         if _is_hostile(t, civs):
+            out[t["key"]] = {
+                "x": t["x"],
+                "y": t["y"],
+                "turn": turn,
+                "owner_id": t.get("owner_id"),
+                "owner_name": t.get("owner_name"),
+                "unit_type": t.get("unit_type"),
+                "is_city_state": bool(t.get("is_city_state")),
+            }
+    return out
+
+
+def _zone_r(unit_type: Any, naval: set[str]) -> int:
+    return THREAT_ZONE_R + (NAVAL_ZONE_BONUS if unit_type in naval else 0)
+
+
+def _hot_zones(
+    cur: dict, civs: dict[Any, dict], memory: dict | None = None
+) -> list[dict]:
+    zones: list[dict] = []
+    naval = set(cur.get("naval_types") or [])
+    visible: set[Any] = set()
+    for t in cur.get("threats") or []:
+        if _is_hostile(t, civs):
+            visible.add(t.get("key"))
             zones.append(
                 {
                     "x": t["x"],
                     "y": t["y"],
-                    "r": THREAT_ZONE_R,
+                    "r": _zone_r(t.get("unit_type"), naval),
                     "why": f"{t.get('owner_name')} {t.get('unit_type')}",
                 }
             )
+    for key, m in sorted((memory or {}).items()):
+        if key in visible or not _is_hostile(m, civs):
+            continue
+        zones.append(
+            {
+                "x": m["x"],
+                "y": m["y"],
+                "r": _zone_r(m.get("unit_type"), naval),
+                "why": f"{m.get('owner_name')} {m.get('unit_type')} "
+                f"last seen T{m.get('turn')}",
+            }
+        )
     for c in cur.get("cities") or []:
         gm, wm = c.get("garrison_max_hp") or 0, c.get("wall_max_hp") or 0
         if (gm and (c.get("garrison_hp") or 0) < gm) or (
@@ -1991,6 +2066,7 @@ def build_report(
     prev: dict | None,
     end_turn: tuple[int, str] | None,
     reported_societies: set[str] | None = None,
+    hostile_memory: dict | None = None,
 ) -> dict:
     turn = cur.get("turn")
     civs = _civ_map(cur)
@@ -2098,7 +2174,7 @@ def build_report(
         "unit_classes": cur.get("unit_classes") or {},
         "huts": cur.get("huts") or [],
         "pins": cur.get("pins") or [],
-        "hot_zones": _hot_zones(cur, civs),
+        "hot_zones": _hot_zones(cur, civs, hostile_memory),
         "notifications": cur.get("notifications") or [],
         "errors": cur.get("errors") or [],
     }

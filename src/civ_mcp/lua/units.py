@@ -21,6 +21,7 @@ from civ_mcp.lua._helpers import (
 from civ_mcp.lua.models import (
     BuilderInfo,
     BuilderTask,
+    CityCombatEstimate,
     CombatEstimate,
     CombatSim,
     PathingEstimate,
@@ -491,6 +492,28 @@ if landMilitary and not {allow_embark_lua} then
     end
     if onWater then
         {_bail_lua(f'"ERR:EMBARK_REFUSED|" .. unitInfo.UnitType .. " cannot move onto ({target_x},{target_y}): that tile is water (" .. (isLake and "lake" or "ocean") .. "), so the unit would embark and lose its land defense. Pass allow_embark=True to move there anyway."')}
+    end
+    -- A land destination can still route over water: the unit embarks mid-path. An unreadable path lets the move through.
+    local crossX, crossY = nil, nil
+    pcall(function()
+        local uPlot = Map.GetPlot(unit:GetX(), unit:GetY())
+        if uPlot == nil or uPlot:IsWater() then return end
+        local tPlot = Map.GetPlot({target_x}, {target_y})
+        if tPlot == nil then return end
+        local wPath = UnitManager.GetMoveToPath(unit, tPlot:GetIndex())
+        if wPath == nil or #wPath == 0 then return end
+        local wLast = Map.GetPlotByIndex(wPath[#wPath])
+        if wLast == nil or wLast:GetX() ~= {target_x} or wLast:GetY() ~= {target_y} then return end
+        for _, pIdx in ipairs(wPath) do
+            local pp = Map.GetPlotByIndex(pIdx)
+            if pp ~= nil and pp:IsWater() then
+                crossX, crossY = pp:GetX(), pp:GetY()
+                return
+            end
+        end
+    end)
+    if crossX ~= nil then
+        {_bail_lua(f'"ERR:EMBARK_REFUSED|" .. unitInfo.UnitType .. " path to ({target_x},{target_y}) crosses water at (" .. crossX .. "," .. crossY .. ") and would embark. Pass allow_embark=True, or move to a land waypoint first."')}
     end
 end
 local tgtOnTile = {{}}
@@ -1897,6 +1920,7 @@ def build_combat_estimate_query(unit_index: int, target_x: int, target_y: int) -
     """
     return f"""
 {_lua_get_unit(unit_index)}
+{_LUA_AIR_DISTRICT}
 local ux, uy = unit:GetX(), unit:GetY()
 local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
 local unitInfo = GameInfo.Units[unit:GetType()]
@@ -1905,7 +1929,8 @@ local attCS = unitInfo and unitInfo.Combat or 0
 -- Siege units carry their ranged strength in Bombard (RangedCombat is 0)
 local attRS = math.max(unitInfo and unitInfo.RangedCombat or 0, unitInfo and unitInfo.Bombard or 0)
 local isAirUnit = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_AIR"
-local isRanged = isAirUnit or (attRS > 0 and dist > 1)
+-- Ranged and bombard units shoot adjacent targets too, with no return fire
+local isRanged = isAirUnit or attRS > 0
 local effAttCS = (isRanged and attRS > 0) and attRS or attCS
 {_LUA_LIVE_UNIT}
 -- Find defender (a dead unit record does not count)
@@ -1913,6 +1938,59 @@ local enemy, _, ghostCount = civmcpFindDefender({target_x}, {target_y})
 -- A religious attacker fights the religious unit on the tile (theological combat)
 local religiousAttacker = unitInfo ~= nil and (unitInfo.ReligiousStrength or 0) > 0
 if religiousAttacker then enemy, _, ghostCount = civmcpFindReligious({target_x}, {target_y}, unit) end
+-- An enemy city or district with garrison HP is what the attack fights, not the unit garrisoned in it
+local cityOwner, cityObj, cityDist = nil, nil, nil
+if not religiousAttacker then
+    cityOwner, cityObj, cityDist = civmcpEnemyDistrictAt({target_x}, {target_y})
+    if cityDist ~= nil then
+        local _, cityGarMax = civmcpGarrisonOf(cityDist, DefenseTypes.DISTRICT_GARRISON)
+        if cityGarMax <= 0 then cityDist = nil end
+    end
+end
+if cityDist ~= nil then
+    if cityOwner ~= 63 and not Players[me]:GetDiplomacy():IsAtWarWith(cityOwner) then
+        local ownerCfg = PlayerConfigurations[cityOwner]
+        local ownerName = ownerCfg and Locale.Lookup(ownerCfg:GetCivilizationDescription()) or ("player " .. cityOwner)
+        {_bail_lua('"ERR:NOT_AT_WAR|Cannot attack the city or district at ({target_x},{target_y}): you are at peace with " .. ownerName .. ". Declare war first."')}
+    end
+    local dInfo = GameInfo.Districts[cityDist:GetType()]
+    local dType = dInfo and dInfo.DistrictType or "DISTRICT"
+    local cName = (Locale.Lookup(cityObj:GetName()):gsub("|", "/"))
+    local gHP, gMax = civmcpGarrisonOf(cityDist, DefenseTypes.DISTRICT_GARRISON)
+    local wHP, wMax = civmcpGarrisonOf(cityDist, DefenseTypes.DISTRICT_OUTER)
+    local defStr = -1
+    pcall(function() defStr = cityDist:GetDefenseStrength() end)
+    -- A ram next to the attacker gives melee full wall damage; a siege tower bypasses the walls
+    local function civmcpIsType(info, name) return info ~= nil and info.UnitType == name end
+    local ram, tower = civmcpIsType(unitInfo, "UNIT_BATTERING_RAM"), civmcpIsType(unitInfo, "UNIT_SIEGE_TOWER")
+    -- The attacker's own tile counts too: support units stack with the attacker
+    local function civmcpScanSupport(px, py)
+        local here = Map.GetUnitsAt(px, py)
+        if here then
+            for adjU in here:Units() do
+                if adjU:GetOwner() == me then
+                    local ai = GameInfo.Units[adjU:GetType()]
+                    if civmcpIsType(ai, "UNIT_BATTERING_RAM") then ram = true end
+                    if civmcpIsType(ai, "UNIT_SIEGE_TOWER") then tower = true end
+                end
+            end
+        end
+    end
+    pcall(function()
+        civmcpScanSupport(ux, uy)
+        for dir = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
+            local adjPlot = Map.GetAdjacentPlot(ux, uy, dir)
+            if adjPlot then civmcpScanSupport(adjPlot:GetX(), adjPlot:GetY()) end
+        end
+    end)
+    local isSiege = (unitInfo and (unitInfo.Bombard or 0) > 0) and 1 or 0
+    local myHPc = unit:GetMaxDamage() - unit:GetDamage()
+    -- A unit with a ranged attack shoots the city even from an adjacent tile
+    local cityRanged = isRanged or attRS > 0
+    local cityCS = (cityRanged and attRS > 0) and attRS or effAttCS
+    print("CITY_ESTIMATE|" .. attType .. "|" .. dType .. "|" .. cName .. "|" .. cityCS .. "|" .. (cityRanged and "1" or "0") .. "|" .. isSiege .. "|" .. (isAirUnit and "1" or "0") .. "|" .. (ram and "1" or "0") .. "|" .. (tower and "1" or "0") .. "|" .. defStr .. "|" .. wHP .. "|" .. wMax .. "|" .. gHP .. "|" .. gMax .. "|" .. myHPc)
+    print("{SENTINEL}"); return
+end
 if enemy == nil then
     if religiousAttacker then {_bail(f"ERR:NO_ENEMY|No rival-religion religious unit at ({target_x},{target_y}); religious units can only attack religious units of another religion (war is not needed).")} end
     if ghostCount > 0 then {_bail(f"ERR:NO_ENEMY|No live hostile unit at ({target_x},{target_y}): the game still lists a dead unit record there.")} end
@@ -2247,6 +2325,37 @@ def parse_combat_estimate(
                 attacker_hp=my_hp,
                 sim=sim,
             )
+    return None
+
+
+def parse_city_combat_estimate(lines: list[str]) -> CityCombatEstimate | None:
+    """Parse the CITY_ESTIMATE line (an attack on a city or district), or None."""
+    for line in lines:
+        if not line.startswith("CITY_ESTIMATE|"):
+            continue
+        p = line.split("|")
+        if len(p) != 16:
+            return None
+        try:
+            return CityCombatEstimate(
+                attacker_type=p[1],
+                district_type=p[2],
+                city_name=p[3],
+                attacker_cs=round(float(p[4])),
+                is_ranged=p[5] == "1",
+                is_siege=p[6] == "1",
+                is_air=p[7] == "1",
+                ram_adjacent=p[8] == "1",
+                tower_adjacent=p[9] == "1",
+                defense_strength=round(float(p[10])),
+                walls_hp=round(float(p[11])),
+                walls_max=round(float(p[12])),
+                garrison_hp=round(float(p[13])),
+                garrison_max=round(float(p[14])),
+                attacker_hp=round(float(p[15])),
+            )
+        except ValueError:
+            return None
     return None
 
 
@@ -3481,10 +3590,10 @@ UNIT_CLASS_TAGS = {
 
 
 def build_unit_class_query() -> str:
-    """InGame: UCLASS|unit_type|tag for cavalry, anti-cavalry and build-charge unit types.
+    """InGame: UCLASS|unit_type|tag for cavalry, anti-cavalry, build-charge and naval unit types.
 
-    Tag is the PromotionClass for cavalry/anti-cavalry, or BUILDER for any unit
-    type whose Units row has BuildCharges > 0.
+    Tag is the PromotionClass for cavalry/anti-cavalry, BUILDER for any unit
+    type whose Units row has BuildCharges > 0, or the Domain for naval units.
     """
     return """
 for row in GameInfo.Units() do
@@ -3494,6 +3603,7 @@ for row in GameInfo.Units() do
         print("UCLASS|" .. row.UnitType .. "|" .. pc)
     end
     if (row.BuildCharges or 0) > 0 then print("UCLASS|" .. row.UnitType .. "|BUILDER") end
+    if row.Domain == "DOMAIN_SEA" then print("UCLASS|" .. row.UnitType .. "|DOMAIN_SEA") end
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
@@ -3510,6 +3620,16 @@ def parse_unit_classes(lines: list[str]) -> dict[str, list[str]]:
         if tag:
             out[tag].add(p[1])
     return {k: sorted(v) for k, v in out.items()}
+
+
+def parse_naval_types(lines: list[str]) -> list[str]:
+    """UCLASS lines tagged DOMAIN_SEA -> the naval unit types, sorted."""
+    out: set[str] = set()
+    for line in lines:
+        p = line.strip().split("|")
+        if len(p) == 3 and p[0] == "UCLASS" and p[2] == "DOMAIN_SEA":
+            out.add(p[1])
+    return sorted(out)
 
 
 def build_pathing_estimate_query(unit_index: int, target_x: int, target_y: int) -> str:

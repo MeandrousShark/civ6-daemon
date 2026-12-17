@@ -581,6 +581,27 @@ class CombatEstimate:
 
 
 @dataclass
+class CityCombatEstimate:
+    """Attack on an enemy city or district: the attack fights the district, not the garrison unit."""
+
+    attacker_type: str
+    district_type: str
+    city_name: str
+    attacker_cs: int
+    is_ranged: bool
+    is_siege: bool
+    is_air: bool
+    ram_adjacent: bool
+    tower_adjacent: bool
+    defense_strength: int  # -1 when the game would not say
+    walls_hp: int
+    walls_max: int
+    garrison_hp: int
+    garrison_max: int
+    attacker_hp: int
+
+
+@dataclass
 class PathingEstimate:
     """Estimated turns for a unit to reach a destination."""
 

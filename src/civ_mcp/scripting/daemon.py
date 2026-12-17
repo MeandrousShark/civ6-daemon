@@ -437,6 +437,7 @@ class Dispatcher:
                 # A failed fallout scan never replaces the last good baseline.
                 self._snap().keep_nuke_baseline(snap, store.load_pre_end_turn(game_id))
             store.save_pre_end_turn(game_id, snap)
+            self._remember_hostiles(store, game_id, snap)
             turn = snap.get("turn") if isinstance(snap, dict) else None
             if turn is None:
                 turn = (await self.gs.get_game_overview()).turn
@@ -444,6 +445,16 @@ class Dispatcher:
         except Exception:
             log.warning("end_turn snapshot hook failed", exc_info=True)
             return None
+
+    def _remember_hostiles(self, store: Any, game_id: str, cur: dict) -> dict:
+        """Persist the hostile-unit memory that keeps builders out of fogged threat zones."""
+        snap = self._snap()
+        memory = snap.update_hostile_memory(store.load_hostile_memory(game_id), cur)
+        try:
+            store.save_hostile_memory(game_id, memory)
+        except OSError:
+            log.warning("hostile memory save failed", exc_info=True)
+        return memory
 
     def _after_end_turn(self, hook: tuple[str, int], result: str) -> None:
         try:
@@ -584,11 +595,13 @@ class Dispatcher:
         game_id = await self._game_id()
         cur = await snap.capture(self.gs)
         reported = store.load_reported_societies(game_id)
+        memory = self._remember_hostiles(store, game_id, cur)
         report = snap.build_report(
             cur,
             store.load_pre_end_turn(game_id),
             store.load_end_turn_result(game_id),
             reported_societies=reported,
+            hostile_memory=memory,
         )
         after = snap.reported_after(cur, reported)
         if after is not None:

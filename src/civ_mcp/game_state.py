@@ -42,6 +42,7 @@ from civ_mcp.unit_fate import (
 )
 from civ_mcp.nukes import valid as nuke_watch_valid
 from civ_mcp.narrate import (
+    narrate_city_combat_estimate,
     narrate_combat_estimate,
     narrate_move_discoveries,
     narrate_settle_candidates,
@@ -736,8 +737,11 @@ class GameState:
             est_lua = lq.build_combat_estimate_query(unit_index, target_x, target_y)
             est_lines = await self.conn.execute_write(est_lua)
             est = lq.parse_combat_estimate(est_lines, 0, 0)
+            city_est = lq.parse_city_combat_estimate(est_lines)
             if est:
                 estimate_str = narrate_combat_estimate(est) + "\n"
+            elif city_est:
+                estimate_str = narrate_city_combat_estimate(city_est) + "\n"
         except Exception as e:
             log.debug("Combat estimate failed: %s", e)
         lua = lq.build_attack_unit(unit_index, target_x, target_y, preview)

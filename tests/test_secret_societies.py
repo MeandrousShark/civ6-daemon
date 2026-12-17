@@ -270,7 +270,8 @@ def test_snapshot_op_reports_mid_turn_discovery_once(tmp_path):
         return cur
 
     mod = SimpleNamespace(capture=capture, build_report=sn.build_report,
-                          reported_after=sn.reported_after, render=sn.render)
+                          reported_after=sn.reported_after, render=sn.render,
+                          update_hostile_memory=sn.update_hostile_memory)
     disp, _ = make_dispatcher(tmp_path, store=store, snapshot_module=mod)
 
     def fired():

@@ -9,6 +9,7 @@ import math
 from typing import TYPE_CHECKING
 
 from civ_mcp import lua as lq
+from civ_mcp.lua.units import _damage_range
 
 if TYPE_CHECKING:
     from civ_mcp.lua.great_people import OwnedGreatPerson
@@ -559,6 +560,73 @@ def narrate_combat_estimate(est: lq.CombatEstimate) -> str:
         not est.is_ranged and est.expected_damage_to_attacker >= est.attacker_hp
     ):
         lines.append("  -> WARNING: attacker likely dies!")
+    return "\n".join(lines)
+
+
+def narrate_city_combat_estimate(est: lq.CityCombatEstimate) -> str:
+    """An attack on a city or district fights the district (walls first), not the garrison unit."""
+    if est.is_air:
+        kind = "Air"
+    elif est.is_ranged:
+        kind = "Ranged"
+    else:
+        kind = "Melee"
+    if est.district_type == "DISTRICT_CITY_CENTER":
+        target = f"CITY {est.city_name}"
+    else:
+        target = f"{est.district_type} ({est.city_name})"
+    def_str = str(est.defense_strength) if est.defense_strength >= 0 else "?"
+    walls_up = est.walls_hp > 0
+    lines = [
+        f"Combat Estimate ({kind}, vs city):",
+        f"  {est.attacker_type} (CS:{est.attacker_cs}, HP:{est.attacker_hp}) vs {target}: "
+        f"def {def_str}, walls {est.walls_hp}/{est.walls_max}, "
+        f"garrison {est.garrison_hp}/{est.garrison_max}",
+        "  The attack fights the city, not the garrison unit; no per-unit engine sim (base CS, promotions not counted).",
+    ]
+    cs = est.attacker_cs
+    wall_frac: float | None = 0.0  # share of the damage that lands on the walls; None when unknown
+    if not walls_up:
+        lines.append("  no walls up: damage goes to the garrison")
+    elif est.is_air:
+        lines.append("  walls up: the wall/garrison split of an air strike is not modeled")
+        wall_frac = None
+    elif est.is_siege:
+        lines.append("  walls up: siege deals full damage to walls")
+        wall_frac = 1.0
+    elif est.is_ranged:
+        lines.append("  walls up: land ranged deals ~50% to walls (and -17 RS)")
+        wall_frac = 0.5
+        cs = max(1, cs - 17)
+    elif est.tower_adjacent:
+        lines.append("  walls up: siege tower adjacent, melee bypasses the walls and hits the garrison")
+    elif est.ram_adjacent:
+        lines.append("  walls up: ram adjacent, melee deals full damage to walls")
+        wall_frac = 1.0
+    else:
+        lines.append("  walls up: melee deals ~15% to walls (no ram adjacent)")
+        wall_frac = 0.15
+    if est.defense_strength < 0 or cs <= 0:
+        lines.append("  Est damage: unavailable (city strength unknown)")
+        return "\n".join(lines)
+    lo, avg, hi = _damage_range(cs - est.defense_strength)
+    if wall_frac is None:
+        lines.append(f"  Est damage at full strength: ~{avg} ({lo}-{hi})")
+    elif wall_frac > 0:
+        to_walls = tuple(max(1, round(v * wall_frac)) for v in (lo, avg, hi))
+        lines.append(
+            f"  Est damage to walls: ~{to_walls[1]}{_fmt_range((to_walls[0], to_walls[2]))}; "
+            "garrison untouched while walls hold"
+        )
+    else:
+        lines.append(f"  Est damage to garrison: ~{avg}{_fmt_range((lo, hi))}")
+    if not est.is_ranged:
+        a_lo, a_avg, a_hi = _damage_range(est.defense_strength - est.attacker_cs)
+        lines.append(f"  Est damage to attacker: ~{a_avg}{_fmt_range((a_lo, a_hi))}")
+        if a_avg >= est.attacker_hp:
+            lines.append("  -> WARNING: attacker likely dies!")
+    if wall_frac == 0.0 and avg >= est.garrison_hp:
+        lines.append("  -> LIKELY KILL of the garrison")
     return "\n".join(lines)
 
 

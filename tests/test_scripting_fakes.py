@@ -264,6 +264,12 @@ class FakeSnapshotStore:
     def load_reported_societies(self, game_id):
         return None
 
+    def save_hostile_memory(self, game_id, memory):
+        pass
+
+    def load_hostile_memory(self, game_id):
+        return {}
+
 
 def make_snapshot_module(events: list, fail_capture: bool = False) -> SimpleNamespace:
     async def capture(gs):
@@ -272,7 +278,7 @@ def make_snapshot_module(events: list, fail_capture: bool = False) -> SimpleName
             raise RuntimeError("boom")
         return {"turn": gs.turn, "cities": []}
 
-    def build_report(cur, prev, end_turn, reported_societies=None):
+    def build_report(cur, prev, end_turn, reported_societies=None, hostile_memory=None):
         return {"turn": cur["turn"], "had_prev": prev is not None, "end": end_turn}
 
     def reported_after(cur, reported):
@@ -281,8 +287,12 @@ def make_snapshot_module(events: list, fail_capture: bool = False) -> SimpleName
     def render(report):
         return f"report turn {report['turn']}"
 
+    def update_hostile_memory(memory, cur):
+        return dict(memory or {})
+
     return SimpleNamespace(
-        capture=capture, build_report=build_report, reported_after=reported_after, render=render
+        capture=capture, build_report=build_report, reported_after=reported_after, render=render,
+        update_hostile_memory=update_hostile_memory,
     )
 
 
