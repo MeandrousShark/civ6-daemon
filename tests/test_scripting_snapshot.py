@@ -623,6 +623,69 @@ def test_idle_builder_wire():
     assert not _wires(sn.build_report(cur, None, None), "IDLE_BUILDER")
 
 
+def _trader_gs(lines, units=None):
+    gs = FakeGS(
+        units if units is not None else [_typed(524294, 24, 22, "UNIT_TRADER", cs=0)],
+        [_city(1, "Rome", 4, 4)],
+        [],
+        [],
+        [],
+    )
+    _writes(gs, TRADE_STATUS=lines)
+    return gs
+
+
+_ROUTED = "ROUTE|524288|Rome|Paris|Domestic|1|0|0|0|0||0||F2|F1"
+
+
+def test_idle_trader_wire_names_the_trader_and_route_count():
+    snap = asyncio.run(sn.capture(_trader_gs(["IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"])))
+    json.dumps(snap)
+    assert snap["trade"] == {
+        "capacity": 3,
+        "active": 1,
+        "idle_traders": [{"unit_id": 524294, "x": 24, "y": 22}],
+    }
+    rep = sn.build_report(snap, None, None)  # no previous snapshot needed
+    w = _wires(rep, "IDLE_TRADER")
+    assert len(w) == 1 and (w[0]["x"], w[0]["y"]) == (24, 22)
+    assert w[0]["msg"] == (
+        "Trader #524294 at (24,22) not on a route, routes 1/3: "
+        "get_trade_destinations then unit_action trade_route"
+    )
+    assert "!! IDLE_TRADER: Trader #524294" in sn.render(rep)
+
+
+def test_idle_trader_wire_ignores_routed_traders_and_full_capacity():
+    units = [
+        _typed(524288, 4, 4, "UNIT_TRADER", cs=0),
+        _typed(524294, 24, 22, "UNIT_TRADER", cs=0),
+    ]
+    both = _trader_gs([_ROUTED, "IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"], units=units)
+    rep = sn.build_report(asyncio.run(sn.capture(both)), None, None)
+    assert [w["units"][0]["unit_id"] for w in _wires(rep, "IDLE_TRADER")] == [524294]
+    # the idle trader can't be routed when every slot is taken
+    full = _trader_gs(["IDLE_TRADER|524294|24,22", "TRADE_STATUS|1|1|0"])
+    rep = sn.build_report(asyncio.run(sn.capture(full)), None, None)
+    assert not _wires(rep, "IDLE_TRADER")
+    # no trader at all
+    none = _trader_gs(["TRADE_STATUS|3|0|0"], units=[])
+    rep = sn.build_report(asyncio.run(sn.capture(none)), None, None)
+    assert not _wires(rep, "IDLE_TRADER")
+
+
+def test_idle_trader_query_failure_is_recorded_not_fatal():
+    gs = _trader_gs([])
+
+    async def boom(code, timeout=5.0):
+        raise RuntimeError("lua down")
+
+    gs.conn.execute_write = boom
+    snap = asyncio.run(sn.capture(gs))
+    assert snap["trade"] is None and any(e.startswith("trade:") for e in snap["errors"])
+    assert not _wires(sn.build_report(snap, None, None), "IDLE_TRADER")
+
+
 def test_new_unit_wire_lists_military_only():
     prev = _snap(turn=9, units=[_typed(65536, 5, 5, "UNIT_WARRIOR")])
     cur = _snap(

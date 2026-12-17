@@ -661,6 +661,15 @@ class OwnedResource:
 
 
 @dataclass
+class LuxuryControl:
+    """Copies of a luxury resource we own, out of every copy on the map."""
+
+    name: str
+    owned: int
+    total: int
+
+
+@dataclass
 class NearbyResource:
     """An unclaimed resource near one of the player's cities."""
 

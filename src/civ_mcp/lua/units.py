@@ -1318,11 +1318,25 @@ def parse_district_state(lines: list[str], prefix: str = "STATE") -> DistrictSta
     return DistrictState(garrison, outer or (0, 0), frozenset(pillaged))
 
 
-def build_attack_unit(unit_index: int, target_x: int, target_y: int) -> str:
+def _attack_preview_exit(kind: str, target_x: int, target_y: int) -> str:
+    """Lua: a preview stops here, after every check, before the operation is requested."""
+    expr = (
+        f'"OK:ATTACK_PREVIEW|{kind}|target:" .. enemyName .. " at ({target_x},{target_y})"'
+        f' .. "|enemy HP:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP'
+        f' .. "|from:" .. ux .. "," .. uy .. cityTag'
+    )
+    return f"if previewOnly then {_bail_lua(expr)} end"
+
+
+def build_attack_unit(
+    unit_index: int, target_x: int, target_y: int, preview: bool = False
+) -> str:
+    lua_preview = "true" if preview else "false"
     return f"""
 {_lua_get_unit(unit_index)}
 local ux, uy = unit:GetX(), unit:GetY()
 local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
+local previewOnly = {lua_preview}
 {_LUA_LIVE_UNIT}
 {_LUA_LIVE_RANGE}
 {_LUA_AIR_DISTRICT}
@@ -1504,6 +1518,7 @@ if religiousAttacker then
         {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot attack " .. enemyName .. " at ({target_x},{target_y}) (map dist=" .. dist .. "). Only Apostles and similar units fight; check the unit has moves, the target is within reach and no popup is open."')}
     end
 {_LUA_COMBAT_SIM}
+    {_attack_preview_exit("THEOLOGICAL_ATTACK", target_x, target_y)}
     UnitManager.RequestOperation(unit, UnitOperationTypes.MOVE_TO, params)
     local newX, newY = unit:GetX(), unit:GetY()
     local newDist = Map.GetPlotDistance(newX, newY, {target_x}, {target_y})
@@ -1536,6 +1551,7 @@ if isRanged then
     local canRanged = UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, losParams)
     if canRanged then
         civmcpStrikeCity()
+        {_attack_preview_exit("RANGE_ATTACK", target_x, target_y)}
         if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
         UnitManager.RequestOperation(unit, UnitOperationTypes.RANGE_ATTACK, params)
         print("OK:RANGE_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag)
@@ -1561,6 +1577,7 @@ if isAir then
         {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot air-attack " .. enemyName .. " at ({target_x},{target_y}). The engine refuses the strike (range, line of sight, target visibility or an open popup)."')}
     end
     civmcpStrikeCity()
+    {_attack_preview_exit("AIR_ATTACK", target_x, target_y)}
     if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
     UnitManager.RequestOperation(unit, UnitOperationTypes.AIR_ATTACK, params)
     print("OK:AIR_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|bomber HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag)
@@ -1593,6 +1610,7 @@ else
     if not UnitManager.CanStartOperation(unit, UnitOperationTypes.MOVE_TO, nil, params) then
         {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot attack " .. enemyName .. " at ({target_x},{target_y}) (map dist=" .. dist .. "). Unit not adjacent or blocked by popup/diplomacy."')}
     end
+    {_attack_preview_exit("MELEE_ATTACK", target_x, target_y)}
     if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
     UnitManager.RequestOperation(unit, UnitOperationTypes.MOVE_TO, params)
     -- Verify unit reached adjacency (MOVE_TO resolves synchronously for movement).

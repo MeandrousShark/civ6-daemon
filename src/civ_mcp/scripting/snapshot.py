@@ -31,6 +31,7 @@ from civ_mcp.lua.cities import (
     reactor_risk_message,
 )
 from civ_mcp.lua.diplomacy import build_nuke_watch_query, parse_nuke_watch
+from civ_mcp.lua.economy import build_trade_routes_query, parse_trade_routes_response
 from civ_mcp.lua.espionage import build_spy_capacity_query, parse_spy_capacity
 from civ_mcp.lua.governance import (
     build_society_query,
@@ -638,6 +639,19 @@ async def capture(gs: Any) -> dict:
     except Exception as e:
         errors.append(f"spies: {e}")
 
+    trade: dict | None = None
+    try:
+        ts = parse_trade_routes_response(await gs.conn.execute_write(build_trade_routes_query()))
+        trade = {
+            "capacity": ts.capacity,
+            "active": ts.active_count,
+            "idle_traders": [
+                {"unit_id": t.unit_id, "x": t.x, "y": t.y} for t in ts.traders if not t.on_route
+            ],
+        }
+    except Exception as e:
+        errors.append(f"trade: {e}")
+
     societies: list[dict] | None = None
     try:
         rows = parse_society_lines(await gs.conn.execute_write(build_society_query()))
@@ -754,6 +768,7 @@ async def capture(gs: Any) -> dict:
         "fuel": fuel,
         "nukes": nukes,
         "spies": spies,
+        "trade": trade,
         "societies": societies,
         "unit_classes": unit_classes,
         "huts": huts,
@@ -1831,6 +1846,25 @@ def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
     ]
 
 
+def _idle_trader_wires(cur: dict) -> list[dict]:
+    """IDLE_TRADER: a Trader off every route while a route slot is free."""
+    trade = cur.get("trade") or {}
+    cap, active = trade.get("capacity") or 0, trade.get("active") or 0
+    if active >= cap:
+        return []
+    return [
+        {
+            "kind": "IDLE_TRADER",
+            "msg": f"Trader #{t['unit_id']} at ({t['x']},{t['y']}) not on a route, "
+            f"routes {active}/{cap}: get_trade_destinations then unit_action trade_route",
+            "x": t["x"],
+            "y": t["y"],
+            "units": [t],
+        }
+        for t in trade.get("idle_traders") or []
+    ]
+
+
 def _prev_wires(cur: dict, prev: dict) -> list[dict]:
     """Tripwires that compare against the previous (pre end_turn) snapshot."""
     wires: list[dict] = []
@@ -1997,6 +2031,7 @@ def build_report(
         events = end_turn[1]
 
     wires = _tripwires(cur, diff, civs)
+    wires.extend(_idle_trader_wires(cur))
     if have_prev and prev is not None:
         wires.extend(_prev_wires(cur, prev))
     converted = {w.get("city_id") for w in wires if w["kind"] == "OWN_CITY_CONVERTED"}

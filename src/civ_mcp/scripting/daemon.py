@@ -34,6 +34,7 @@ from civ_mcp.scripting.rails import (
     PRICE_REQUIRED,
     Rails,
     fixed_price,
+    is_preview_attack,
     is_spending,
     prune_pre_saves,
 )
@@ -457,7 +458,7 @@ class Dispatcher:
             raise ParamError(f"Unknown tool {name!r}")
         params = coerce_params(tool.fn, req.get("params") or {})
         ann = getattr(tool, "annotations", None)
-        read_only = is_read_only(tool)
+        read_only = is_read_only(tool) or is_preview_attack(name, params)
         destructive = bool(getattr(ann, "destructive_hint", False))
         rails = st.rails
         gold_before: float | None = None

@@ -18,6 +18,7 @@ from civ_mcp.lua._helpers import (
 from civ_mcp.lua.models import (
     DistrictPlacement,
     FogBoundary,
+    LuxuryControl,
     NearbyResource,
     OwnedResource,
     OwnershipDelta,
@@ -485,7 +486,8 @@ def build_empire_resources_query() -> str:
 
     Returns STOCKPILE lines for strategic resource amounts/caps,
     OWNED lines for resources on player-owned tiles, and
-    NEARBY lines for unclaimed resources within 5 tiles of cities.
+    NEARBY lines for unclaimed resources within 5 tiles of cities,
+    LUXURY_CONTROL lines (owned/total copies) for luxuries we own.
     Runs in InGame context for GetResourceStockpileCap/GetResourceAccumulationPerTurn.
     """
     return (
@@ -563,6 +565,23 @@ for _, city in ipairs(myCities) do
             end
         end
     end
+end
+-- Monopolies count copies across the whole map, not just what we can see
+local lxTot, lxMine = {}, {}
+for i = 0, Map.GetPlotCount() - 1 do
+    local p = Map.GetPlotByIndex(i)
+    local r = p:GetResourceType()
+    if r >= 0 then
+        local ri = GameInfo.Resources[r]
+        if ri.ResourceClassType == "RESOURCECLASS_LUXURY" then
+            local n = ri.ResourceType:gsub("RESOURCE_", "")
+            lxTot[n] = (lxTot[n] or 0) + 1
+            if p:GetOwner() == me then lxMine[n] = (lxMine[n] or 0) + 1 end
+        end
+    end
+end
+for n, c in pairs(lxMine) do
+    print("LUXURY_CONTROL|" .. n .. "|" .. c .. "|" .. lxTot[n])
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
@@ -1603,13 +1622,18 @@ def parse_pins(lines: list[str]) -> list[dict]:
 def parse_empire_resources_response(
     lines: list[str],
 ) -> tuple[
-    list[ResourceStockpile], list[OwnedResource], list[NearbyResource], dict[str, int]
+    list[ResourceStockpile],
+    list[OwnedResource],
+    list[NearbyResource],
+    dict[str, int],
+    list[LuxuryControl],
 ]:
-    """Returns (stockpiles, owned_tiles, nearby_unclaimed, luxury_counts)."""
+    """Returns (stockpiles, owned, nearby, luxury_counts, luxury_control)."""
     stockpiles = []
     owned = []
     nearby = []
     luxuries: dict[str, int] = {}
+    control: list[LuxuryControl] = []
     for line in lines:
         if line.startswith("STOCKPILE|"):
             parts = line.split("|")
@@ -1629,6 +1653,14 @@ def parse_empire_resources_response(
             parts = line.split("|")
             if len(parts) >= 3:
                 luxuries[parts[1]] = int(parts[2])
+        elif line.startswith("LUXURY_CONTROL|"):
+            parts = line.split("|")
+            if len(parts) >= 4:
+                control.append(
+                    LuxuryControl(
+                        name=parts[1], owned=int(parts[2]), total=int(parts[3])
+                    )
+                )
         elif line.startswith("OWNED|"):
             parts = line.split("|")
             if len(parts) < 5:
@@ -1658,7 +1690,7 @@ def parse_empire_resources_response(
                     distance=int(parts[5]),
                 )
             )
-    return stockpiles, owned, nearby, luxuries
+    return stockpiles, owned, nearby, luxuries, control
 
 
 def parse_district_advisor_response(lines: list[str]) -> list[DistrictPlacement]:

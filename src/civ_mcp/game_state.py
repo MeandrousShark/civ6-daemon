@@ -540,6 +540,7 @@ class GameState:
         list[lq.OwnedResource],
         list[lq.NearbyResource],
         dict[str, int],
+        list[lq.LuxuryControl],
     ]:
         # InGame context needed for GetResourceStockpileCap etc.
         lines = await self.conn.execute_write(lq.build_empire_resources_query())
@@ -718,12 +719,16 @@ class GameState:
             await asyncio.sleep(_ATTACK_POLL_STEP)
             waited += _ATTACK_POLL_STEP
 
-    async def attack_unit(self, unit_index: int, target_x: int, target_y: int) -> str:
-        # Pre-attack: dismiss any blocking popups that would silently eat the attack
-        try:
-            await self.dismiss_popup()
-        except Exception:
-            pass
+    async def attack_unit(
+        self, unit_index: int, target_x: int, target_y: int, preview: bool = False
+    ) -> str:
+        # Pre-attack: dismiss any blocking popups that would silently eat the attack.
+        # A preview sends no order, so it leaves the UI alone.
+        if not preview:
+            try:
+                await self.dismiss_popup()
+            except Exception:
+                pass
         # Pre-attack: run combat estimator
         estimate_str = ""
         est: lq.CombatEstimate | None = None
@@ -735,9 +740,17 @@ class GameState:
                 estimate_str = narrate_combat_estimate(est) + "\n"
         except Exception as e:
             log.debug("Combat estimate failed: %s", e)
-        lua = lq.build_attack_unit(unit_index, target_x, target_y)
+        lua = lq.build_attack_unit(unit_index, target_x, target_y, preview)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
+        if preview:
+            # Refusals pass through unchanged, as they would for a real attack
+            if not result.startswith("ATTACK_PREVIEW|"):
+                return estimate_str + result
+            if not estimate_str:
+                estimate_str = "No combat estimate for this target.\n"
+            detail = result.removeprefix("ATTACK_PREVIEW|")
+            return f"{estimate_str}Would attack: {detail}\nPREVIEW|no attack made"
         if result.startswith("Error: STOPPED_SHORT"):
             result = await self._explain_stopped_short(
                 unit_index, target_x, target_y, result

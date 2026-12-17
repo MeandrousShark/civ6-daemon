@@ -80,6 +80,15 @@ def _accepts(params: dict[str, Any]) -> bool:
     return bool(v)
 
 
+def is_preview_attack(name: str, params: dict[str, Any]) -> bool:
+    """unit_action attack with preview=true only reads the game, so dry-run runs it."""
+    return (
+        name == "unit_action"
+        and _s(params, "action").lower() == "attack"
+        and params.get("preview") is True
+    )
+
+
 def is_spending(name: str, params: dict[str, Any]) -> bool:
     if name not in SPENDING_TOOLS:
         return False

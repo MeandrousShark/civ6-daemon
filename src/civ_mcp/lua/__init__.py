@@ -300,6 +300,7 @@ from civ_mcp.lua.models import (  # noqa: F401
     GreatPersonInfo,
     LockedCivic,
     LockedTech,
+    LuxuryControl,
     NearbyResource,
     OwnedResource,
     OwnershipDelta,

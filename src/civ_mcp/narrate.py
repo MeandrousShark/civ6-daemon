@@ -766,8 +766,9 @@ def narrate_empire_resources(
     owned: list[lq.OwnedResource],
     nearby: list[lq.NearbyResource],
     luxuries: dict[str, int],
+    control: list[lq.LuxuryControl] | None = None,
 ) -> str:
-    if not stockpiles and not owned and not nearby and not luxuries:
+    if not stockpiles and not owned and not nearby and not luxuries and not control:
         return "No resources found in or near your empire."
     _CLASS_PREFIX = {"strategic": "S", "luxury": "L", "bonus": "B"}
     lines = ["Empire Resources:"]
@@ -800,6 +801,20 @@ def narrate_empire_resources(
         for name, count in sorted(luxuries.items()):
             extra = f" ({count - 1} tradeable)" if count > 1 else ""
             lines.append(f"  {name}: {count}{extra}")
+    # Monopoly share of each luxury's copies on the map
+    if control:
+        lines.append("\nLuxury control (Monopolies mode: 60%+ = monopoly):")
+        for c in sorted(control, key=lambda ctl: ctl.name):
+            pct = c.owned * 100 // c.total
+            mono = ""
+            if pct >= 60:
+                gold = 25 if pct >= 100 else 10 if pct >= 75 else 5
+                mono = f" MONOPOLY (+{gold} gpt)"
+            lines.append(f"  {c.name} {c.owned}/{c.total} ({pct}%){mono}")
+        lines.append(
+            "  Monopoly gold: 60% = +5 gpt, 75% = +10, 100% = +25, "
+            "plus +5 gpt per major civ we trade with"
+        )
     # Owned tile resources grouped by class
     for cls, label in [
         ("strategic", "Strategic Tiles"),

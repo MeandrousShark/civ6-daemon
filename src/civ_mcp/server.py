@@ -1029,13 +1029,14 @@ async def get_empire_resources(ctx: Context) -> str:
     """Get a summary of all resources in and near your empire.
 
     Shows owned resources (improved/unimproved) grouped by type,
-    and unclaimed resources near your cities.
+    unclaimed resources near your cities, and for each luxury you own
+    the share of its copies on the map you control (60%+ is a monopoly).
     """
     gs = _get_game(ctx)
 
     async def _run():
-        stockpiles, owned, nearby, luxuries = await gs.get_empire_resources()
-        return nr.narrate_empire_resources(stockpiles, owned, nearby, luxuries)
+        stockpiles, owned, nearby, luxuries, control = await gs.get_empire_resources()
+        return nr.narrate_empire_resources(stockpiles, owned, nearby, luxuries, control)
 
     return await _logged(ctx, "get_empire_resources", {}, _run)
 
@@ -1859,6 +1860,7 @@ async def unit_action(
     allow_last: bool = False,
     allow_embark: bool = False,
     leave_city_empty: bool = False,
+    preview: bool = False,
 ) -> str:
     """Issue a command to a unit.
 
@@ -1873,6 +1875,8 @@ async def unit_action(
             unless True, because it would embark and lose its land defense.
         leave_city_empty: move only. A city's last land military unit is refused leaving while a hostile unit
             (at war or barbarian) is within 2 tiles, which would leave the city open to capture. True skips that check.
+        preview: attack only. Runs the same checks and the combat estimate, then stops before the order
+            (no attack is made). Ends with PREVIEW|no attack made. Other actions are refused.
         improvement: Improvement type for builders (required for improve), e.g.
             IMPROVEMENT_FARM, IMPROVEMENT_MINE, IMPROVEMENT_QUARRY,
             IMPROVEMENT_PLANTATION, IMPROVEMENT_CAMP, IMPROVEMENT_PASTURE,
@@ -1941,8 +1945,12 @@ async def unit_action(
         params["allow_embark"] = True
     if leave_city_empty:
         params["leave_city_empty"] = True
+    if preview:
+        params["preview"] = True
 
     async def _run():
+        if preview and action.lower() != "attack":
+            return "ERR:PREVIEW_ATTACK_ONLY|preview only applies to action=attack"
         match action.lower():
             case "move":
                 if target_x is None or target_y is None:
@@ -1957,7 +1965,7 @@ async def unit_action(
             case "attack":
                 if target_x is None or target_y is None:
                     return "Error: attack requires target_x and target_y"
-                return await gs.attack_unit(unit_index, target_x, target_y)
+                return await gs.attack_unit(unit_index, target_x, target_y, preview=preview)
             case "fortify":
                 return await gs.fortify_unit(unit_index)
             case "skip":
@@ -2036,6 +2044,7 @@ async def unit_action(
         action.lower() in ("move", "attack", "trade_route", "teleport")
         and target_x is not None
         and target_y is not None
+        and not preview
     ):
         _get_camera(ctx).push(target_x, target_y, f"{action}→({target_x},{target_y})")
     return result

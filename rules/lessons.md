@@ -10,6 +10,11 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Keep a written long-term plan** (victory path, expansion/war target, milestone turns)
   and make each turn serve it. Rome T1-32 drifted reactively while boxed in. Check: the
   diary `planning` field names the phase, target and next milestone turn.
+- **Fix an era-score gap the turn `ERA_DARK_RISK` fires, with moments checked in the game
+  text.** England T81-89 fell 4 short: the admiral-kill target fled, the settle site was
+  out of reach and would have bled -9 loyalty, and gold patronage gave +1, not +3. Check:
+  each planned moment's conditions read from `Expansion1_Moments.xml`/`_Text.xml`, and
+  at least 2x the shortfall scheduled.
 - **Don't pick a victory path before the opening war is decided.** Keep the shortlist
   loose (confidence notes, no commitment) until the first big war resolves. England T22
   (user). Check: no `committed` path before ~T60 or the war's end.
@@ -39,12 +44,18 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   the pathfinder's taste for jungle can leave a unit unable to act. Rome T8, T14, T44,
   T110; India T45. Check: `get_pathing_estimate` moves-left on arrival; ranged units
   move one known flat tile at a time when they must shoot after moving.
+- **Moves can embark mid-path even when the destination is land.** England T71-93: a
+  horseman, swordsmen and a settler ended embarked next to enemies. Check: near the
+  front, move to an adjacent land tile per call.
 - **Near the front, march one leg at a time and stop at named safe tiles**; keep units
   4+ tiles from a defended enemy city until the assault turn. Route civilians through
   waypoints behind the line. India T226 (Tank next to a Vampire), T231 (builders), T232
   (two Tanks 2-3 tiles from Uppsala). Check: the move's `EXPOSED:` line.
 - **Re-issue multi-turn moves each turn** for units not under plan marches. Rome T27.
 - **Drive scouts by hand.** Auto-explore walks into camps and stalls near foreign units.
+- **`unit_action attack` always attacks; never call it just to read the estimate.** Use
+  `preview=true`. England T57 (galley traded 37 HP for 20 into a fresh galley). Check:
+  an attack call is a decision, made after the preview.
 - **Promote before acting** (XP doesn't overflow), except when the unit's action this
   turn is time-critical (capture, flip-the-city spread, needed rebase). India T211.
   Units with 0 moves can't be promoted until next turn.
@@ -60,6 +71,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 
 ## Diplomacy and threats
 
+- **A city under half HP with enemies landing comes before kills.** Buy or pull
+  defenders in, heal the garrison, and count the attackers that can reach it next turn.
+  England T59-60 (Sheffield at 86/200, user stepped in). Check: on `CITY_DAMAGED`, list the
+  enemy units within 2 tiles and the city's HP after their likely hits.
 - **Recheck neighbors every ~5 turns early; Unfriendly means war in 10-20 turns.** Rome
   T18 (Persia, 3x military). Check: `get_diplomacy`; on Unfriendly with 2x+ military,
   walls, a ranged unit per border city, units on hills.

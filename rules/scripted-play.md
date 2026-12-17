@@ -29,6 +29,8 @@ to an enemy, first-contact diplomacy. A war turn is usually: scripted approach,
 individual attacks with a fresh look between them, scripted cleanup. Scripts skip
 anything inside the snapshot's `hot_zones`.
 
+`unit_action attack preview=true` shows the combat estimate without attacking.
+
 ## Tripwires
 
 Each one names what it found; the response:
@@ -43,6 +45,7 @@ Each one names what it found; the response:
 - `GOVERNOR_POINT_IDLE`: appoint or promote a governor now.
 - `GREAT_PERSON_IDLE`: activate it or move it to a free slot.
 - `NEW_UNIT`: marching orders before any skip. `IDLE_BUILDER`: a job this turn.
+- `IDLE_TRADER`: a route this turn.
 - `GOODY_HUT`: nearest scout or spare unit. `SPY_SLOT_OPEN`: build or buy a spy.
 - `UNPOWERED`: fix power before powered projects. `AMENITY_SHORT`: trade or build.
 - `SOCIETY_DISCOVERED`: decide that turn (joining is permanent, one society ever).
