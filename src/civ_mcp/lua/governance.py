@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from civ_mcp.lua._helpers import (
     _LUA_XP_THRESHOLD,
     SENTINEL,
@@ -122,7 +124,11 @@ print("POLCHANGE|" .. flag(function() return pCulture:CivicCompletedThisTurn() e
     .. "|" .. flag(function() return pCulture:GovernmentChangeMade() end)
     .. "|" .. flag(function() return pCulture:PolicyChangeMade() end)
     .. "|" .. flag(function() return pCulture:GetCostToUnlockPolicies() end)
-    .. "|" .. flag(function() return pCulture:GetNumPolicySlotsOpen() end))
+    .. "|" .. flag(function() return pCulture:GetNumPolicySlotsOpen() end)
+    .. "|" .. flag(function()
+        local row = GameInfo.Civics[pCulture:GetCivicCompletedThisTurn()]
+        return row and row.CivicType or ""
+    end))
 local slotNames = {[0]="SLOT_ECONOMIC", [1]="SLOT_MILITARY", [2]="SLOT_DIPLOMATIC", [3]="SLOT_WILDCARD", [4]="SLOT_WILDCARD"}
 for s = 0, numSlots - 1 do
     local slotType = slotNames[pCulture:GetSlotType(s)] or ("SLOT_" .. pCulture:GetSlotType(s))
@@ -161,6 +167,40 @@ for policy in GameInfo.Policies() do
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
+
+
+def parse_policy_assignments(text: str) -> dict[int, str]:
+    """'0=POLICY_A,1=NONE' or a JSON object '{"0": "POLICY_A"} -> {slot: policy}.
+
+    Pairs without '=' are skipped in the comma form. Raises ValueError for
+    bad JSON, a non-object, or a slot that isn't an integer.
+    """
+    raw = text.strip()
+    pairs: list[tuple[object, object]] = []
+    if raw.startswith(("{", "[")):
+        try:
+            obj = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise ValueError(f"assignments is not valid JSON ({e.msg})") from None
+        if not isinstance(obj, dict):
+            raise ValueError("assignments JSON must be an object like {\"0\": \"POLICY_AGOGE\"}")
+        pairs = list(obj.items())
+    else:
+        for pair in raw.split(","):
+            pair = pair.strip()
+            if "=" in pair:
+                idx, _, policy = pair.partition("=")
+                pairs.append((idx, policy))
+    parsed: dict[int, str] = {}
+    for idx, policy in pairs:
+        try:
+            slot = int(str(idx).strip())
+        except ValueError:
+            raise ValueError(f"slot index must be an integer, got {idx!r}") from None
+        if not isinstance(policy, str):
+            raise ValueError(f"policy for slot {slot} must be a name like POLICY_AGOGE")
+        parsed[slot] = policy.strip()
+    return parsed
 
 
 def build_set_policies(assignments: dict[int, str]) -> str:
@@ -295,6 +335,23 @@ print("STATUS|" .. pts .. "|" .. spent .. "|" .. canAppoint)
 """
         + _LUA_SOCIETIES
         + """
+-- Promotions with an EarliestGameEra stay locked until that era (PROMO_LOCK lines).
+if GameInfo.GovernorPromotionConditions ~= nil then
+    local eraIdx, eraNames = {}, {}
+    for e in GameInfo.Eras() do
+        eraIdx[e.EraType] = e.Index
+        eraNames[e.EraType] = Locale.Lookup(e.Name)
+    end
+    local curEra = civmcpCall(0, Players[me], "GetEra")
+    if civmcpHas(Game, "GetEras") then curEra = Game.GetEras():GetCurrentEra() end
+    for cond in GameInfo.GovernorPromotionConditions() do
+        local need = cond.EarliestGameEra and eraIdx[cond.EarliestGameEra]
+        if need ~= nil and need > curEra then
+            local eraName = eraNames[cond.EarliestGameEra]:gsub("|", "/")
+            print("PROMO_LOCK|" .. cond.GovernorPromotionType .. "|" .. eraName)
+        end
+    end
+end
 local appointedTypes = {}
 for row in GameInfo.Governors() do
     if row.TransitionStrength and row.TransitionStrength > 0 and pGovs:HasGovernor(row.Hash) then
@@ -415,8 +472,42 @@ print("{SENTINEL}")
 """
 
 
-def build_assign_governor(governor_type: str, city_id: int) -> str:
+def _lua_get_own_city(city_id: int) -> str:
+    """Lua snippet: our city with exactly this id, or bail (InGame context).
+
+    _lua_get_city strips the owner part of an id, so a bare local index would
+    reach whichever of our cities has that index. The printed id must match.
+    """
+    not_ours = _bail(
+        f"ERR:CITY_NOT_FOUND|{city_id} is not one of our cities; check get_cities for ids"
+    )
+    return f"""
+{_lua_get_city(city_id)}
+if pCity:GetID() ~= {city_id} then {not_ours} end
+"""
+
+
+def _lua_get_owner_city(owner: int, city_id: int) -> str:
+    """Lua snippet: a city of city-state ``owner`` with this id, or bail (InGame context)."""
+    not_city_state = _bail(f"ERR:NOT_CITY_STATE|Player {owner} is not a city-state")
+    not_theirs = _bail(f"ERR:CITY_NOT_FOUND|{city_id} is not a city of player {owner}")
+    return f"""
+local me = Game.GetLocalPlayer()
+local pOwner = Players[{owner}]
+if pOwner == nil or not pOwner:IsAlive() or not pOwner:IsMinor() then {not_city_state} end
+local pCity = CityManager.GetCity({owner}, {city_id} % 65536)
+if pCity == nil or pCity:GetID() ~= {city_id} then {not_theirs} end
+"""
+
+
+def build_assign_governor(
+    governor_type: str, city_id: int, player_id: int | None = None
+) -> str:
     """Assign an appointed governor to a city (InGame context).
+
+    Our own city unless ``player_id`` names a city-state, whose city is then
+    assigned with that player as the owner. The governor must be one the game
+    allows in city-states (its IsGovernCityState flag).
 
     The game UI only offers assignment when HasGovernor(hash) is true
     (GovernorDetailsPanel.lua). Without that check the request is silently
@@ -425,38 +516,63 @@ def build_assign_governor(governor_type: str, city_id: int) -> str:
     build_assign_governor_check.
     """
     lua_ident(governor_type, "governor_type")
+    cid = lua_int(city_id, "city_id")
+    if player_id is None:
+        city_lua = _lua_get_own_city(cid)
+        owner = "me"
+        city_state_gate = ""
+    else:
+        owner_id = lua_int(player_id, "player_id")
+        city_lua = _lua_get_owner_city(owner_id, cid)
+        owner = str(owner_id)
+        not_city_state_gov = _bail_lua(
+            '"ERR:NOT_CITY_STATE_GOVERNOR|" .. Locale.Lookup(gov.Name):gsub("|", "/")'
+            ' .. " cannot govern a city-state"'
+        )
+        city_state_gate = f"""
+if not pGovs:GetGovernor(gov.Hash):IsGovernCityState() then {not_city_state_gov} end
+"""
     return f"""
 {_require_feature("governors")}
-{_lua_get_city(city_id)}
+{city_lua}
 local pGovs = Players[me]:GetGovernors()
 local gov = GameInfo.Governors["{governor_type}"]
 if gov == nil then {_bail(f"ERR:GOVERNOR_NOT_FOUND|{governor_type}")} end
 if not pGovs:HasGovernor(gov.Hash) then
     {_bail_lua('"ERR:NOT_APPOINTED|" .. Locale.Lookup(gov.Name):gsub("|", "/") .. " is not appointed; appoint it with appoint_governor first"')}
 end
+{city_state_gate}
 if PlayerOperations.ASSIGN_GOVERNOR == nil then {_bail("ERR:API_MISSING|PlayerOperations.ASSIGN_GOVERNOR is nil")} end
 local params = {{}}
 params[PlayerOperations.PARAM_GOVERNOR_TYPE] = gov.Index
 params[PlayerOperations.PARAM_CITY_DEST] = pCity:GetID()
-params[PlayerOperations.PARAM_PLAYER_ONE] = me
+params[PlayerOperations.PARAM_PLAYER_ONE] = {owner}
 UI.RequestPlayerOperation(me, PlayerOperations.ASSIGN_GOVERNOR, params)
 print("OK:ASSIGNED|" .. Locale.Lookup(gov.Name) .. " to " .. Locale.Lookup(pCity:GetName()))
 print("{SENTINEL}")
 """
 
 
-def build_assign_governor_check(governor_type: str, city_id: int) -> str:
+def build_assign_governor_check(
+    governor_type: str, city_id: int, player_id: int | None = None
+) -> str:
     """Read the city a governor is assigned to (InGame context).
 
     Prints ``ASSIGNED_TO|1|city`` when the governor's assigned city is the
     requested one, else ``ASSIGNED_TO|0|city`` where city is the name it is
     assigned to now, or Unassigned. Same GetAssignedCity read as the governor
-    list (build_governors_query).
+    list (build_governors_query). ``player_id`` picks a city-state's city, as
+    in build_assign_governor.
     """
     lua_ident(governor_type, "governor_type")
+    cid = lua_int(city_id, "city_id")
+    if player_id is None:
+        city_lua = _lua_get_city(cid)
+    else:
+        city_lua = _lua_get_owner_city(lua_int(player_id, "player_id"), cid)
     return f"""
 {_require_feature("governors")}
-{_lua_get_city(city_id)}
+{city_lua}
 local gov = GameInfo.Governors["{governor_type}"]
 if gov == nil then {_bail(f"ERR:GOVERNOR_NOT_FOUND|{governor_type}")} end
 local g = Players[me]:GetGovernors():GetGovernor(gov.Hash)
@@ -567,6 +683,9 @@ local exp = unit:GetExperience()
 if exp == nil then {_bail("ERR:NO_EXPERIENCE|Unit has no experience object")} end
 {_LUA_XP_THRESHOLD}
 print("XP|" .. xp .. "|" .. xpNeeded .. "|" .. xpPromoCount)
+-- The game offers promotions only while the unit has moves left
+local okMoves, movesLeft = pcall(function() return unit:GetMovesRemaining() end)
+if okMoves and movesLeft ~= nil then print("MOVES|" .. movesLeft) end
 if xp < xpNeeded then
     print("{SENTINEL}")
     return
@@ -612,6 +731,10 @@ for _, item in ipairs(offered) do
 end
 if value == nil then
     if had then {_bail(f"ERR:ALREADY_HAS_PROMOTION|{promotion_type}")} end
+    local okMv, movesNow = pcall(function() return unit:GetMovesRemaining() end)
+    if okMv and movesNow ~= nil and movesNow <= 0 then
+        {_bail(f"ERR:NO_MOVES|{promotion_type} is not offered while the unit has no moves left this turn (it attacked, rebased or was just bought). If its XP is at the threshold, promote it next turn.")}
+    end
     local names = {{}}
     for _, item in ipairs(offered) do
         local row = GameInfo.UnitPromotions[item]
@@ -707,7 +830,23 @@ for i = 0, 62 do
             if sCfg then suzName = Locale.Lookup(sCfg:GetCivilizationShortDescription()) end
         end
         local canSend = pInfluence:CanGiveTokensToPlayer(i) and "1" or "0"
-        print("CS|" .. i .. "|" .. name:gsub("|","/") .. "|" .. csType .. "|" .. envoys .. "|" .. suzID .. "|" .. suzName:gsub("|","/") .. "|" .. canSend)
+        -- Capital city name, only when it differs from the civ name (e.g. Antioch under Venice).
+        local capName = ""
+        pcall(function()
+            local cities = Players[i]:GetCities()
+            local capCity = cities:GetCapitalCity()
+            if capCity == nil then
+                for _, c in cities:Members() do
+                    capCity = c
+                    break
+                end
+            end
+            if capCity ~= nil then
+                local cityName = Locale.Lookup(capCity:GetName())
+                if cityName ~= Locale.Lookup(cfg:GetCivilizationShortDescription()) then capName = cityName end
+            end
+        end)
+        print("CS|" .. i .. "|" .. name:gsub("|","/") .. "|" .. csType .. "|" .. envoys .. "|" .. suzID .. "|" .. suzName:gsub("|","/") .. "|" .. canSend .. "|" .. capName:gsub("|","/"))
     end
 end
 print("{SENTINEL}")
@@ -721,7 +860,19 @@ local me = Game.GetLocalPlayer()
 local pInfluence = Players[me]:GetInfluence()
 if pInfluence:GetTokensToGive() <= 0 then {_bail("ERR:NO_ENVOYS|No envoy tokens available")} end
 if not pInfluence:CanGiveTokensToPlayer({city_state_player_id}) then
-    {_bail(f"ERR:CANNOT_SEND|Cannot send envoy to player {city_state_player_id}")}
+    local target = Players[{city_state_player_id}]
+    local pDiplo = Players[me]:GetDiplomacy()
+    local why = "the game does not allow envoys to this player"
+    if target == nil or not target:IsAlive() then
+        why = "no living player with that id"
+    elseif target:IsMajor() then
+        why = "envoys only go to city-states, and this is a major civ"
+    elseif not pDiplo:HasMet({city_state_player_id}) then
+        why = "you have not met this city-state yet"
+    elseif pDiplo:IsAtWarWith({city_state_player_id}) then
+        why = "you are at war with this city-state"
+    end
+    {_bail_lua(f'"ERR:CANNOT_SEND|Cannot send envoy to player {city_state_player_id}: " .. why')}
 end
 local params = {{}}
 params[PlayerOperations.PARAM_PLAYER_ONE] = {city_state_player_id}
@@ -920,10 +1071,62 @@ if not canUpgrade then
     {_bail_lua('"ERR:CANNOT_UPGRADE|" .. detail')}
 end
 if upType == "" then upType = "UNKNOWN" end
+-- The upgraded unit comes back with a new id: list our units of the new type on this tile first
+local beforeIds = {{}}
+for _, m in Players[me]:GetUnits():Members() do
+    local mi = GameInfo.Units[m:GetType()]
+    if m:GetX() == unit:GetX() and m:GetY() == unit:GetY() and mi and mi.UnitType == upType then
+        beforeIds[#beforeIds + 1] = m:GetID()
+    end
+end
+print("UPGRADE_BEFORE|" .. unit:GetX() .. "|" .. unit:GetY() .. "|" .. unit:GetID() .. "|" .. upType .. "|" .. table.concat(beforeIds, ","))
 UnitManager.RequestCommand(unit, UnitCommandTypes.UPGRADE, params)
 print("OK:UPGRADED|" .. ut .. " -> " .. upType)
 print("{SENTINEL}")
 """
+
+
+def build_upgrade_readback(x: int, y: int, upgrade_type: str) -> str:
+    """InGame context: our units of an upgrade type on a tile, as ``UPGRADED_UNIT|id|moves|x,y``."""
+    lua_ident(upgrade_type, "upgrade_type")
+    return f"""
+local me = Game.GetLocalPlayer()
+for _, m in Players[me]:GetUnits():Members() do
+    local mi = GameInfo.Units[m:GetType()]
+    if m:GetX() == {int(x)} and m:GetY() == {int(y)} and mi and mi.UnitType == "{upgrade_type}" then
+        print("UPGRADED_UNIT|" .. m:GetID() .. "|" .. m:GetMovesRemaining() .. "|" .. m:GetX() .. "," .. m:GetY())
+    end
+end
+print("{SENTINEL}")
+"""
+
+
+def parse_upgrade_before(
+    lines: list[str],
+) -> tuple[int, int, int, str, frozenset[int]] | None:
+    """Parse ``UPGRADE_BEFORE|x|y|unit_id|type|ids``: the tile, the old id, the new type and the ids already there."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "UPGRADE_BEFORE" and len(parts) >= 6:
+            try:
+                ids = frozenset(int(v) for v in parts[5].split(",") if v)
+                return int(parts[1]), int(parts[2]), int(parts[3]), parts[4], ids
+            except ValueError:
+                return None
+    return None
+
+
+def parse_upgraded_units(lines: list[str]) -> list[tuple[int, int]]:
+    """Parse ``UPGRADED_UNIT|id|moves|x,y`` lines into (id, moves) pairs."""
+    found: list[tuple[int, int]] = []
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "UPGRADED_UNIT" and len(parts) >= 3:
+            try:
+                found.append((int(parts[1]), int(parts[2])))
+            except ValueError:
+                continue
+    return found
 
 
 def build_dedications_query() -> str:
@@ -1097,7 +1300,8 @@ def parse_policies_response(lines: list[str]) -> GovernmentStatus:
 
 
 def _parse_policy_change(p: list[str]) -> dict:
-    """civic_done, gov_changed, change_made (bool or None), cost, slots_open (int or None)."""
+    """civic_done, gov_changed, change_made (bool or None), cost, slots_open (int or None),
+    civic_type (the civic named by the engine, "" when none, None when unreadable)."""
 
     def b(v: str) -> bool | None:
         return {"1": True, "0": False, "true": True, "false": False}.get(v.strip().lower())
@@ -1108,13 +1312,14 @@ def _parse_policy_change(p: list[str]) -> dict:
         except ValueError:
             return None
 
-    p = (p + ["?"] * 5)[:5]
+    p = (p + ["?"] * 6)[:6]
     return {
         "civic_done": b(p[0]),
         "gov_changed": b(p[1]),
         "change_made": b(p[2]),
         "cost": n(p[3]),
         "slots_open": n(p[4]),
+        "civic_type": None if p[5] == "?" else p[5].strip(),
     }
 
 
@@ -1143,6 +1348,7 @@ def parse_governors_response(lines: list[str]) -> GovernorStatus:
     available: list[GovernorInfo] = []
     # Collect promotions keyed by governor_type, then attach after
     promos_by_gov: dict[str, list[GovernorPromotion]] = {}
+    promo_locks: dict[str, str] = {}  # promotion_type -> era name it waits for
 
     for line in lines:
         if line.startswith("STATUS|"):
@@ -1178,6 +1384,10 @@ def parse_governors_response(lines: list[str]) -> GovernorStatus:
                         column=int(parts[6]) if len(parts) > 6 else 0,
                     )
                 )
+        elif line.startswith("PROMO_LOCK|"):
+            parts = line.split("|")
+            if len(parts) >= 3:
+                promo_locks[parts[1]] = parts[2]
         elif line.startswith("AVAILABLE|"):
             parts = line.split("|")
             if len(parts) >= 4:
@@ -1189,6 +1399,10 @@ def parse_governors_response(lines: list[str]) -> GovernorStatus:
                         description=parts[4] if len(parts) > 4 else "",
                     )
                 )
+
+    for plist in promos_by_gov.values():
+        for promo in plist:
+            promo.locked_until = promo_locks.get(promo.promotion_type, "")
 
     # Attach promotions to their governors
     for gov in appointed:
@@ -1223,6 +1437,7 @@ def parse_unit_promotions_response(lines: list[str]) -> UnitPromotionStatus:
     xp = 0
     xp_needed = 0
     promotion_count = 0
+    moves: int | None = None
 
     for line in lines:
         if line.startswith("ERR:"):
@@ -1233,6 +1448,8 @@ def parse_unit_promotions_response(lines: list[str]) -> UnitPromotionStatus:
                 unit_id = int(parts[1])
                 unit_index = int(parts[2])
                 unit_type = parts[3]
+        elif line.startswith("MOVES|"):
+            moves = _int(line.split("|")[1])
         elif line.startswith("XP|"):
             parts = line.split("|")
             if len(parts) >= 4:
@@ -1258,6 +1475,7 @@ def parse_unit_promotions_response(lines: list[str]) -> UnitPromotionStatus:
         xp=xp,
         xp_needed=xp_needed,
         promotion_count=promotion_count,
+        moves=moves,
     )
 
 
@@ -1281,6 +1499,7 @@ def parse_city_states_response(lines: list[str]) -> EnvoyStatus:
                         suzerain_id=int(parts[5]),
                         suzerain_name=parts[6],
                         can_send_envoy=parts[7] == "1",
+                        capital_name=parts[8] if len(parts) >= 9 else "",
                     )
                 )
 

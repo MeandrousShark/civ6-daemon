@@ -330,9 +330,21 @@ def test_hot_zone_check_fails_closed_when_lua_is_silent():
 _SIEGE_WORLD = """
 local dirs_even = {{1,0},{0,1},{-1,1},{-1,0},{-1,-1},{0,-1}}
 local dirs_odd  = {{1,0},{1,1},{0,1},{-1,0},{0,-1},{1,-1}}
+RIVERS = {}        -- "x,y|x,y" edges; the check tries both orders
+WATER = {}         -- "x,y" water tiles
+BROKEN_RIVER = {}  -- "x,y" tiles whose river query raises
+CITY_STATE = "no"  -- engine IsUnderSiege: "yes", "no", "nil" (unreadable value), "error", "missing" (no city)
+local function tkey(x, y) return x .. "," .. y end
 local function plot(x, y)
-    return {GetX = function() return x end, GetY = function() return y end,
-            IsImpassable = function() return x == 6 and y == 5 end}
+    local p = {GetX = function() return x end, GetY = function() return y end}
+    p.IsImpassable = function() return x == 6 and y == 5 end
+    p.IsWater = function() return WATER[tkey(x, y)] == true end
+    p.IsRiverCrossingToPlot = function(self, o)
+        if BROKEN_RIVER[tkey(x, y)] then error("river unreadable") end
+        local a, b = tkey(x, y), tkey(o:GetX(), o:GetY())
+        return RIVERS[a .. "|" .. b] == true or RIVERS[b .. "|" .. a] == true
+    end
+    return p
 end
 Map = {GetAdjacentPlot = function(x, y, d)
     local t = (y % 2 == 0) and dirs_even or dirs_odd
@@ -340,16 +352,35 @@ Map = {GetAdjacentPlot = function(x, y, d)
     return plot(x + o[1], y + o[2])
 end}
 GameInfo = {Units = {
-    UNIT_ARCHER = {Combat = 15, RangedCombat = 25, ZoneOfControl = false},
-    UNIT_WARRIOR = {Combat = 20, RangedCombat = 0, ZoneOfControl = true},
+    UNIT_ARCHER = {Combat = 15, RangedCombat = 25, Domain = "DOMAIN_LAND", ZoneOfControl = false},
+    UNIT_WARRIOR = {Combat = 20, RangedCombat = 0, Domain = "DOMAIN_LAND", ZoneOfControl = true},
+    UNIT_BOMBER = {Combat = 0, RangedCombat = 0, Bombard = 100, Domain = "DOMAIN_AIR", ZoneOfControl = false},
+    UNIT_FIGHTER = {Combat = 100, RangedCombat = 0, Domain = "DOMAIN_AIR", ZoneOfControl = true},
+    UNIT_GALLEY = {Combat = 30, RangedCombat = 0, Domain = "DOMAIN_SEA", ZoneOfControl = true},
 }}
 UNITS = {}
-Players = {[0] = {GetUnits = function() return {Members = function() return ipairs(UNITS) end} end}}
+Cities = {GetCityInPlot = function(x, y)
+    if CITY_STATE == "missing" then return nil end
+    return {GetOwner = function() return 0 end, GetDistrictID = function() return 7 end}
+end}
+Players = {[0] = {
+    GetUnits = function() return {Members = function() return ipairs(UNITS) end} end,
+    GetDistricts = function()
+        return {FindID = function()
+            return {IsUnderSiege = function()
+                if CITY_STATE == "error" then error("boom") end
+                if CITY_STATE == "nil" then return nil end
+                return CITY_STATE == "yes"
+            end}
+        end}
+    end,
+}}
 Game = {GetLocalPlayer = function() return 0 end}
 """
 
 
-def _ring_gaps_with(units):
+def _ring_run(units, setup=""):
+    """Run the ring query in the fake game. Returns (gap set, engine verdict)."""
     from civ_mcp.scripting import helpers
 
     class LuaCiv:
@@ -362,10 +393,18 @@ def _ring_gaps_with(units):
                 rt.execute(f'UNITS[{i}] = (function() local t,x,y = "{t}",{x},{y} '
                            'return {GetType=function() return t end, GetX=function() return x end, '
                            'GetY=function() return y end} end)()')
+            rt.execute(setup)
             rt.execute(code)
+            self.out = out
             return out
 
-    return set(helpers.siege_ring_gaps(LuaCiv(), 4, 4))
+    civ = LuaCiv()
+    gaps = set(helpers.siege_ring_gaps(civ, 4, 4))
+    return gaps, helpers.parse_siege_verdict(civ.out)
+
+
+def _ring_gaps_with(units, setup=""):
+    return _ring_run(units, setup)[0]
 
 
 def test_siege_ring_ranged_units_do_not_zone_neighbors():
@@ -376,3 +415,49 @@ def test_siege_ring_ranged_units_do_not_zone_neighbors():
     assert _ring_gaps_with([("UNIT_ARCHER", 5, 4)]) == ring - {(5, 4)}
     # Warrior on (5,4) zones its ring neighbors (4,5) and (4,3) too.
     assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)]) == ring - {(5, 4), (4, 5), (4, 3)}
+
+
+def test_siege_ring_ignores_air_units_but_counts_ships():
+    ring = {(5, 4), (4, 5), (3, 5), (3, 4), (3, 3), (4, 3)}
+    # A based aircraft neither occupies nor zones anything.
+    assert _ring_gaps_with([("UNIT_FIGHTER", 5, 4)]) == ring
+    assert _ring_gaps_with([("UNIT_BOMBER", 5, 4)]) == ring
+    # A warship blockades its tile like a land unit.
+    assert (3, 4) not in _ring_gaps_with([("UNIT_GALLEY", 3, 4)])
+
+
+def test_siege_ring_river_blocks_zoc_across_the_edge():
+    ring = {(5, 4), (4, 5), (3, 5), (3, 4), (3, 3), (4, 3)}
+    # Warrior on (5,4) zones (4,5) and (4,3). A river on the (5,4)-(4,5) edge stops that one.
+    # The key is stored reversed, so both directions of the check are exercised.
+    setup = 'RIVERS["4,5|5,4"] = true'
+    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)], setup) == ring - {(5, 4), (4, 3)}
+    # Without the river the same warrior zones both.
+    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)]) == ring - {(5, 4), (4, 5), (4, 3)}
+
+
+def test_siege_ring_unreadable_river_counts_as_no_cover():
+    ring = {(5, 4), (4, 5), (3, 5), (3, 4), (3, 3), (4, 3)}
+    # Unreadable from the zoc side: nothing it zones is covered.
+    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["5,4"] = true') == ring - {(5, 4)}
+    # Unreadable from the far side counts the same way for that edge only.
+    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["4,5"] = true') == ring - {(5, 4), (4, 3)}
+
+
+def test_siege_ring_naval_zoc_covers_only_water_tiles():
+    ring = {(5, 4), (4, 5), (3, 5), (3, 4), (3, 3), (4, 3)}
+    # A galley on (5,3) touches ring tiles (5,4) and (4,3), both land: they stay open.
+    assert _ring_gaps_with([("UNIT_GALLEY", 5, 3)]) == ring
+    # Once (5,4) is water the galley covers it, and only it.
+    assert _ring_gaps_with([("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true') == ring - {(5, 4)}
+    # A river on that edge stops a ship's ZoC too.
+    assert _ring_gaps_with(
+        [("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true; RIVERS["5,3|5,4"] = true'
+    ) == ring
+
+
+def test_siege_ring_reports_the_engine_verdict():
+    assert _ring_run([], 'CITY_STATE = "yes"')[1] is True
+    assert _ring_run([], 'CITY_STATE = "no"')[1] is False
+    for state in ("nil", "error", "missing"):
+        assert _ring_run([], f'CITY_STATE = "{state}"')[1] is None, state

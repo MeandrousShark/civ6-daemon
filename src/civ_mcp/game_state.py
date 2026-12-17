@@ -17,10 +17,29 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from civ_mcp import lua as lq
-from civ_mcp.city_ref import as_city_id, resolve_city_ref
+from civ_mcp.lua import spy_sources
+from civ_mcp.lua.cities import build_floodplain_guard, parse_floodplain_guard
+from civ_mcp.lua.diplomacy import (
+    DIPLO_ACTION_ALIASES,
+    DIPLO_ACTIONS,
+    VERIFIED_DIPLO_ACTIONS,
+    build_defensive_pacts_query,
+    build_diplo_state_read,
+    diplo_action_verdict,
+    parse_defensive_pacts,
+    parse_diplo_state,
+)
+from civ_mcp.city_ref import as_city_id, resolve_city_in, resolve_city_ref
 from civ_mcp.connection import GameConnection
 from civ_mcp.diplo_log import DiplomacyLogWatch, PendingStatement, describe_pending
 from civ_mcp.run_id import safe_filename_part
+from civ_mcp.unit_fate import (
+    hostile_near,
+    merged_survivor,
+    reused_by,
+    unexplained_losses,
+    used_last_charge,
+)
 from civ_mcp.nukes import valid as nuke_watch_valid
 from civ_mcp.narrate import (
     narrate_combat_estimate,
@@ -30,6 +49,7 @@ from civ_mcp.narrate import (
 )
 
 if TYPE_CHECKING:
+    from civ_mcp.lua.great_people import OwnedGreatPerson
     from civ_mcp.spatial import SpatialTracker
 
 log = logging.getLogger(__name__)
@@ -63,6 +83,8 @@ class GameState:
         self._known_unit_ids: set[int] | None = None  # our unit ids before the last ACTION_ENDTURN
         self._pending_unit_ids: set[int] | None = None  # same, staged for an in-flight ACTION_ENDTURN
         self._pending_end_turn: bool = False  # ACTION_ENDTURN already in flight
+        # A special session vote resumed the congress, finishing the paused end_turn
+        self._special_resumed: bool = False
         self._snapshot_turn_start: dict | None = None  # daemon snapshot's builder baseline
         self._war_cleanup_task: asyncio.Task | None = None
         self._war_cleanup_player: int | None = None
@@ -72,6 +94,8 @@ class GameState:
         self._high_water_turn: int = 0  # highest turn seen (for regression detection)
         self._local_player_id: int = 0  # human player (always 0 in single-player)
         self._hang_retry_active: bool = False  # guard against recursive hang recovery
+        # spy unit_index -> (name, composite spy id) from the last get_spies calls
+        self._spy_seen: dict[int, tuple[str, int]] = {}
         self._last_game_over: lq.GameOverStatus | None = (
             None  # captured by execute_end_turn for server.py
         )
@@ -240,19 +264,93 @@ class GameState:
     ) -> tuple[list[lq.SpyInfo], tuple[int, int] | None]:
         """Spies plus (spy count, capacity); capacity is None if unreadable."""
         lines = await self.conn.execute_write(lq.build_get_spies_query())
-        return lq.parse_spies_response(lines), lq.parse_spy_capacity(lines)
+        spies = lq.parse_spies_response(lines)
+        for s in spies:
+            self._spy_seen[s.unit_index] = (s.name, s.unit_id)
+        return spies, lq.parse_spy_capacity(lines)
 
     async def spy_travel(self, unit_index: int, target_x: int, target_y: int) -> str:
         lua = lq.build_spy_travel(unit_index, target_x, target_y)
         lines = await self.conn.execute_write(lua)
-        return _action_result(lines)
+        result = _action_result(lines)
+        if result.startswith("Error: UNIT_NOT_FOUND"):
+            return await self._stale_spy_error(unit_index)
+        if result.startswith("SPY_TRAVEL|"):
+            result += (
+                ". The spy's id can change when it arrives, so re-read get_spies"
+                " before the next spy_action."
+            )
+        return result
 
     async def spy_mission(
-        self, unit_index: int, mission_type: str, target_x: int, target_y: int
+        self,
+        unit_index: int,
+        mission_type: str,
+        target_x: int,
+        target_y: int,
+        confirm: bool = False,
     ) -> str:
+        note = ""
+        if mission_type.upper() not in spy_sources.NO_SOURCES_NEEDED:
+            sources = spy_sources.parse_city_sources(
+                await self.conn.execute_write(
+                    spy_sources.build_city_sources_query(target_x, target_y)
+                )
+            )
+            if sources.status == "OK" and sources.turns <= 0:
+                return (
+                    f"Error: NO_SOURCES|No Gain Sources boost in {sources.city} yet. "
+                    f"Run GAIN_SOURCES there first, then {mission_type.upper()}."
+                )
+            if sources.status == "UNKNOWN":
+                if sources.unreadable == "city":
+                    what = f"could not read which city is at ({target_x},{target_y})"
+                elif sources.unreadable == "owner":
+                    what = f"could not read which city owns the district at ({target_x},{target_y})"
+                elif sources.unreadable == "boost":
+                    what = f"could not read the Gain Sources boost in {sources.city}"
+                else:
+                    what = f"could not read the Gain Sources state at ({target_x},{target_y})"
+                if not confirm:
+                    return (
+                        f"Error: SOURCES_UNREADABLE|Not sent: {what}. "
+                        "Pass confirm=True to send the mission anyway."
+                    )
+                note = f"\nWarning: {what}; the mission was launched without the Gain Sources check."
         lua = lq.build_spy_mission(unit_index, mission_type, target_x, target_y)
         lines = await self.conn.execute_write(lua)
-        return _action_result(lines)
+        result = _action_result(lines)
+        if result.startswith("Error: UNIT_NOT_FOUND"):
+            return await self._stale_spy_error(unit_index)
+        if result.startswith("SPY_MISSION|"):
+            return result + note
+        return result
+
+    async def _stale_spy_error(self, unit_index: int) -> str:
+        """Explain a spy id that no longer resolves, by name when we saw it before."""
+        seen = self._spy_seen.get(unit_index)
+        if seen is None:
+            return (
+                "Error: UNIT_NOT_FOUND|No spy has that id. Re-read get_spies"
+                " for current spy ids."
+            )
+        name, old_id = seen
+        try:
+            spies = await self.get_spies()
+        except Exception:
+            log.debug("Spy lookup for stale id failed", exc_info=True)
+            spies = []
+        same_name = [s for s in spies if s.name == name]
+        if len(same_name) == 1:
+            return (
+                f"Error: SPY_ID_CHANGED|Spy {name} was id {old_id} and is now id"
+                f" {same_name[0].unit_id}. Spy ids change after travel; use the"
+                " new id (re-read get_spies to confirm)."
+            )
+        return (
+            f"Error: SPY_ID_CHANGED|Spy {name} (id {old_id}) is no longer at that"
+            " id. Spy ids change after travel; re-read get_spies for current ids."
+        )
 
     async def resolve_city_id(self, ref: int | str) -> int:
         """City id from an id or one of our city names (ValueError if unknown)."""
@@ -285,10 +383,47 @@ class GameState:
     async def get_pathing_estimate(
         self, unit_index: int, target_x: int, target_y: int
     ) -> lq.PathingEstimate:
+        est, _ = await self.get_pathing_estimate_with_moves(unit_index, target_x, target_y)
+        return est
+
+    async def get_pathing_estimate_with_moves(
+        self, unit_index: int, target_x: int, target_y: int
+    ) -> tuple[lq.PathingEstimate, float | None]:
+        """The estimate plus the moves left on arrival at the final turn (None when unknown)."""
         lines = await self.conn.execute_write(
             lq.build_pathing_estimate_query(unit_index, target_x, target_y)
         )
-        return lq.parse_pathing_estimate(lines)
+        return lq.parse_pathing_estimate(lines), lq.parse_pathing_arrival_moves(lines)
+
+    async def naval_city_warning(self, city_id: int, unit_name: str) -> str:
+        """A warning line when a ship queued in this city can't leave its water ("" otherwise)."""
+        try:
+            lines = await self.conn.execute_read(
+                lq.build_city_naval_water_query(city_id, unit_name)
+            )
+            water = lq.parse_city_naval_water(lines)
+        except Exception:
+            log.debug("Naval water check failed", exc_info=True)
+            return ""
+        failed = next((l for l in lines if l.startswith("NAVAL|ERR|")), None)
+        if failed is not None:
+            log.warning("Naval water check failed in Lua: %s", failed[len("NAVAL|ERR|") :])
+            return ""
+        warning = lq.naval_water_warning(water)
+        return f"\n{warning}" if warning else ""
+
+    async def set_map_pin(
+        self,
+        x: int,
+        y: int,
+        name: str,
+        icon: str = "ICON_MAP_PIN_STRENGTH",
+        overwrite: bool = False,
+    ) -> str:
+        lines = await self.conn.execute_write(
+            lq.build_set_map_pin(x, y, name, icon, overwrite)
+        )
+        return _action_result(lines)
 
     async def get_pathing_estimates(self, pairs: str) -> list[dict]:
         """Batch turn estimates; ``pairs`` is "unit_index:x:y,..." (ValueError if cut off)."""
@@ -315,6 +450,17 @@ class GameState:
     async def get_victory_progress(self) -> lq.VictoryProgress:
         lines = await self.conn.execute_write(lq.build_victory_progress_query())
         vp = lq.parse_victory_progress_response(lines)
+        # Original capitals come from a second query: the victory query's CAPITAL
+        # lines are a golden fixture, and they only see each civ's current capital.
+        try:
+            caps = lq.parse_original_capitals(
+                await self.conn.execute_write(lq.build_original_capitals_query())
+            )
+        except Exception:
+            log.warning("Original capitals read failed", exc_info=True)
+        else:
+            vp.original_capitals = caps
+            vp.capitals_held = lq.original_capital_holders(caps)
         # Project flags come from a state that has GetNumProjectsAdvanced.
         try:
             rows = {r["player_id"]: r for r in await self.get_space_race()}
@@ -403,13 +549,22 @@ class GameState:
     # Action methods (run in InGame context for UnitManager access)
     # ------------------------------------------------------------------
 
-    async def move_unit(self, unit_index: int, target_x: int, target_y: int) -> str:
+    async def move_unit(
+        self,
+        unit_index: int,
+        target_x: int,
+        target_y: int,
+        allow_embark: bool = False,
+        leave_city_empty: bool = False,
+    ) -> str:
         # Pre-dismiss any blocking popups that would silently eat the move
         try:
             await self.dismiss_popup()
         except Exception:
             pass
-        lua = lq.build_move_unit(unit_index, target_x, target_y)
+        lua = lq.build_move_unit(
+            unit_index, target_x, target_y, allow_embark, leave_city_empty
+        )
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
         if result.startswith("Error: BLOCKED|"):
@@ -421,7 +576,9 @@ class GameState:
                         unit_index, move_target_x=target_x, move_target_y=target_y
                     )
                 )
-                reason = lq.parse_blocked_diagnostic(diag_lines)
+                reason = await self._refine_border_reason(
+                    lq.parse_blocked_diagnostic(diag_lines), target_x, target_y
+                )
             except Exception:
                 log.debug("Blocked-move diagnostic read failed", exc_info=True)
             return f"{result} Reason: {reason}. Unit keeps its moves."
@@ -445,7 +602,11 @@ class GameState:
                             from_x = int(from_match.group(1))
                             from_y = int(from_match.group(2))
                             if now_x == from_x and now_y == from_y:
-                                reason = lq.parse_blocked_diagnostic(pos_lines)
+                                reason = await self._refine_border_reason(
+                                    lq.parse_blocked_diagnostic(pos_lines),
+                                    target_x,
+                                    target_y,
+                                )
                                 result += f"|BLOCKED ({reason})"
                             else:
                                 dx = now_x - from_x
@@ -466,6 +627,18 @@ class GameState:
                         break
             except Exception:
                 pass
+        # Post-move: warn when the unit ends next to visible enemy military (warning only)
+        if "|BLOCKED" not in result and result.startswith(("MOVING_TO", "CAPTURE_MOVE")):
+            try:
+                exposure = lq.parse_move_exposure(
+                    await self.conn.execute_write(
+                        lq.build_move_exposure_query(unit_index)
+                    )
+                )
+                if exposure:
+                    result += "\n" + exposure
+            except Exception:
+                log.debug("Post-move exposure check failed", exc_info=True)
         # Post-move: visibility diff for discovery feedback
         blocked = "|BLOCKED" in result
         if not blocked and self.spatial is not None and self.spatial._revealed_seeded:
@@ -565,16 +738,30 @@ class GameState:
         lua = lq.build_attack_unit(unit_index, target_x, target_y)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
+        if result.startswith("Error: STOPPED_SHORT"):
+            result = await self._explain_stopped_short(
+                unit_index, target_x, target_y, result
+            )
+        # A strike on a district with no unit on it (air, or melee and ranged on garrison HP)
+        # reads back the district; the melee and ranged path also reads our unit's HP
+        if result.startswith(("AIR_ATTACK", "MELEE_ATTACK", "RANGE_ATTACK")) and "target:DISTRICT_" in result:
+            pre_state = lq.parse_district_state(lines, "PRE_STATE")
+            ground = not result.startswith("AIR_ATTACK")
+            return estimate_str + await self._district_strike_report(
+                target_x, target_y, result, pre_state,
+                attacker_index=unit_index if ground else None,
+            )
         # Combat followup: the engine resolves combat asynchronously after
         # RequestOperation, so the attack call's own HP values are pre-combat.
         # Poll a separate read until the attacker or target changes.
-        is_melee = result.startswith("MELEE_ATTACK")
+        # Theological combat reads back like melee: both sides take damage
+        is_melee = result.startswith(("MELEE_ATTACK", "THEOLOGICAL_ATTACK"))
         is_air = result.startswith("AIR_ATTACK")
         if result.startswith("RANGE_ATTACK") or is_melee or is_air:
             pre_hp = _extract_pre_hp(result)
             pre_my_hp = _extract_attacker_hp(result)
             origin = _extract_origin(result)
-            est_dmg = est.est_damage_to_defender if est else None
+            est_dmg = est.expected_damage_to_defender if est else None
             local_id = self._local_player_id
 
             city_target = "target:CITY_CENTER" in result
@@ -590,7 +777,13 @@ class GameState:
             )
 
             try:
-                followup_str = _format_attack_followup(followup, local_id)
+                # A strike on a city reports the city, not the unit garrisoned in it
+                shown = (
+                    [l for l in followup if not l.startswith("UNIT|")]
+                    if city_target
+                    else followup
+                )
+                followup_str = _format_attack_followup(shown, local_id)
                 city_def = _extract_city_defense(followup)
                 attacker = _parse_attacker(followup)
 
@@ -625,8 +818,14 @@ class GameState:
                     followup_str = "Target eliminated"
                 elif pre_hp is not None and post_hp is not None and post_hp < pre_hp:
                     damage_info = f"|damage dealt:{pre_hp - post_hp}"
-                elif est_dmg and est_dmg > 0 and pre_hp is not None:
-                    # No change observed, use estimate as best available
+                elif (
+                    est_dmg
+                    and est_dmg > 0
+                    and pre_hp is not None
+                    and (resolved or (city_def and city_def[1] > 0))
+                ):
+                    # No HP change on the target but combat did happen (walls
+                    # soaked it, or only the attacker changed): use the estimate
                     capped_dmg = min(est_dmg, pre_hp)
                     est_post = pre_hp - capped_dmg
                     damage_info = f"|est damage dealt:~{capped_dmg}"
@@ -647,12 +846,232 @@ class GameState:
                         damage_info += (
                             f"|city walls: {w_hp}/{w_max}, garrison: {g_hp}/{g_max}"
                         )
+                walls_up = bool(city_def and city_def[1] > 0)
+                if not resolved and not eliminated and not walls_up:
+                    damage_info += (
+                        "|WARNING: attack did not resolve - the target's HP and our "
+                        "unit are unchanged after ~1s, so the target may have been a "
+                        "dead unit record or the order was dropped. Re-read get_units."
+                    )
                 damage_info += owner_info
 
                 result += damage_info + "\n  Post-combat: " + followup_str
             except Exception as e:
                 log.debug("Attack followup formatting failed: %s", e)
         return estimate_str + result
+
+    async def _poll_district_state(
+        self, target_x: int, target_y: int, pre: lq.DistrictState
+    ) -> tuple[lq.DistrictState | None, bool]:
+        """Re-read a district until its garrison, walls or pillage change, up to ~1s.
+
+        Returns (latest state, changed).
+        """
+        post: lq.DistrictState | None = None
+        waited = 0.0
+        while True:
+            try:
+                state = lq.parse_district_state(
+                    await self.conn.execute_write(
+                        lq.build_district_state_query(target_x, target_y)
+                    )
+                )
+                if state is not None:
+                    post = state
+                    if state != pre:
+                        return state, True
+            except Exception as e:
+                log.debug("District state read failed: %s", e)
+            if waited >= _ATTACK_POLL_MAX:
+                return post, False
+            await asyncio.sleep(_ATTACK_POLL_STEP)
+            waited += _ATTACK_POLL_STEP
+
+    async def _district_strike_report(
+        self,
+        target_x: int,
+        target_y: int,
+        result: str,
+        pre: lq.DistrictState | None,
+        attacker_index: int | None = None,
+    ) -> str:
+        """Append the garrison, walls and pillage change after a strike on a district.
+
+        With ``attacker_index`` (melee or ranged) it also reads our unit's HP once the district has settled.
+        """
+        if pre is None:
+            return (
+                result
+                + "\n  Post-combat: district state was not read before the strike; "
+                "re-read get_cities for pillage."
+            )
+        post, changed = await self._poll_district_state(target_x, target_y, pre)
+        if post is None:
+            return result + "\n  Post-combat: district state could not be read after the strike."
+        attacker_text = None
+        if attacker_index is not None:
+            attacker_text = _attacker_text(
+                await self._read_attacker(attacker_index, target_x, target_y)
+            )
+        return result + "\n  Post-combat: " + _describe_district_strike(
+            pre, post, changed, attacker_text
+        )
+
+    async def _read_attacker(
+        self, unit_index: int, target_x: int, target_y: int
+    ) -> tuple[int, int, tuple[int, int]] | str | None:
+        """Our unit's state from the attack followup read: (hp, max, pos), "gone", or None if unread."""
+        try:
+            lines = await self.conn.execute_write(
+                lq.build_attack_followup_query(target_x, target_y, unit_index)
+            )
+        except Exception as e:
+            log.debug("Attacker read after district strike failed: %s", e)
+            return None
+        return _parse_attacker(lines)
+
+    async def rebase_unit(self, unit_index: int, target_x: int, target_y: int) -> str:
+        """Rebase an air unit to a base the game lists for it, then confirm it moved."""
+        lines = await self.conn.execute_write(
+            lq.build_rebase_unit(unit_index, target_x, target_y)
+        )
+        result = _action_result(lines)
+        if result.startswith("Error"):
+            return result
+        origin = _extract_origin(result)
+        here = origin
+        waited = 0.0
+        while True:
+            try:
+                here = (
+                    lq.parse_unit_position(
+                        await self.conn.execute_read(
+                            lq.build_unit_position_query(unit_index)
+                        )
+                    )
+                    or here
+                )
+            except Exception as e:
+                log.debug("Rebase position read failed: %s", e)
+            if here != origin or waited >= _ATTACK_POLL_MAX:
+                break
+            await asyncio.sleep(_ATTACK_POLL_STEP)
+            waited += _ATTACK_POLL_STEP
+        if here is None or origin is None:
+            return result + "\n  Post-rebase: unit position could not be read; re-read get_units."
+        if here == origin:
+            return (
+                f"Error: REBASE_NOT_APPLIED|{result} The unit is still at "
+                f"({origin[0]},{origin[1]}) about 1s after the request. The base did not "
+                "take it (no Aerodrome or Airstrip room, or the game refused). Re-read get_units."
+            )
+        if here != (target_x, target_y):
+            return (
+                f"Error: REBASE_WRONG_BASE|{result} The unit ended at "
+                f"({here[0]},{here[1]}), not the requested base ({target_x},{target_y})."
+            )
+        return f"{result}|now_at:{here[0]},{here[1]}"
+
+    async def _explain_stopped_short(
+        self, unit_index: int, target_x: int, target_y: int, result: str
+    ) -> str:
+        """Settle a STOPPED_SHORT attack, then report what really happened.
+
+        The move-and-attack can resolve after the attack call read the unit
+        (that read was mid-path). If the attack shows up while we wait, return
+        the normal attack line. Otherwise replace the text with the unit's real
+        stop tile and the reason it stopped.
+        """
+        origin = _extract_origin(result)
+        if origin is None:
+            return result
+        target = (target_x, target_y)
+        stop = None
+        waited = 0.0
+        while True:
+            try:
+                stop = lq.parse_attack_stop(
+                    await self.conn.execute_write(
+                        lq.build_attack_stop_query(unit_index, target_x, target_y)
+                    )
+                )
+            except Exception as e:
+                log.debug("Stop position read failed: %s", e)
+            if (stop and (stop[0], stop[1]) != origin) or waited >= _ATTACK_POLL_MAX:
+                break
+            await asyncio.sleep(_ATTACK_POLL_STEP)
+            waited += _ATTACK_POLL_STEP
+        first_stop = stop
+        pending = result.partition("|pending:")[2]
+        if pending:
+            landed = await self._stop_attack_landed(unit_index, target, pending)
+            if not landed:
+                try:
+                    fresh = lq.parse_attack_stop(
+                        await self.conn.execute_write(
+                            lq.build_attack_stop_query(unit_index, target_x, target_y)
+                        )
+                    )
+                except Exception as e:
+                    log.debug("Stop position re-read failed: %s", e)
+                    fresh = None
+                if fresh is not None:
+                    stop = fresh
+                    landed = (fresh[0], fresh[1]) == target
+            if landed:
+                seen = (first_stop[0], first_stop[1]) if first_stop else origin
+                if seen == target:
+                    seen = origin
+                return re.sub(
+                    r"from:-?\d+,-?\d+", f"from:{seen[0]},{seen[1]}", pending, count=1
+                )
+        if stop is None:
+            return result.partition("|pending:")[0]
+        text = lq.describe_stopped_short(origin, target, stop)
+        return f"Error: STOPPED_SHORT|{text}"
+
+    async def _stop_attack_landed(
+        self, unit_index: int, target: tuple[int, int], pending: str
+    ) -> bool:
+        """Poll the followup read until the move-attack's effect shows, or time out."""
+        pre_my_hp = _extract_attacker_hp(pending)
+        pre_enemy_hp = _extract_pre_hp(pending)
+        owner_before = _extract_city_owner_before(pending)
+        waited = 0.0
+        while True:
+            try:
+                followup = await self.conn.execute_write(
+                    lq.build_attack_followup_query(target[0], target[1], unit_index)
+                )
+                if _stopped_short_landed(
+                    followup,
+                    target,
+                    self._local_player_id,
+                    pre_my_hp=pre_my_hp,
+                    pre_enemy_hp=pre_enemy_hp,
+                    owner_before=owner_before,
+                ):
+                    return True
+            except Exception as e:
+                log.debug("Attack settle read failed: %s", e)
+            if waited >= _ATTACK_POLL_MAX:
+                return False
+            await asyncio.sleep(_ATTACK_POLL_STEP)
+            waited += _ATTACK_POLL_STEP
+
+    async def _refine_border_reason(self, reason: str, x: int, y: int) -> str:
+        """A city-state border hint is wrong when we are its suzerain (the
+        GameCore diagnostic may not see influence); re-check in InGame."""
+        if "need suzerainty" not in reason:
+            return reason
+        try:
+            civ = lq.parse_suzerain_check(
+                await self.conn.execute_write(lq.build_suzerain_check_query(x, y))
+            )
+        except Exception:
+            log.debug("Suzerain check failed", exc_info=True)
+            return reason
+        return lq.suzerain_border_reason(civ) if civ else reason
 
     async def city_attack(self, city_id: int, target_x: int, target_y: int) -> str:
         lua = lq.build_city_attack(city_id, target_x, target_y)
@@ -683,8 +1102,14 @@ class GameState:
                 log.debug("City attack followup failed: %s", e)
         return result
 
-    async def resolve_city_capture(self, action: str) -> str:
-        lua = lq.build_resolve_city_capture(action)
+    async def get_war_options(self, player_id: int) -> lq.WarOptions:
+        lines = await self.conn.execute_write(lq.build_war_options_query(player_id))
+        return lq.parse_war_options_response(lines)
+
+    async def resolve_city_capture(
+        self, action: str, city_id: int | str | None = None
+    ) -> str:
+        lua = lq.build_resolve_city_capture(action, as_city_id(city_id))
         lines = await self.conn.execute_write(lua)
         return _action_result(lines)
 
@@ -1039,6 +1464,12 @@ class GameState:
 
         # If CanStartOperation failed but CanProduce passed, verify via readback
         if any("MAYBE:" in l for l in lines):
+            game_reasons = next(
+                (ml.split("|", 1)[1] for ml in lines if ml.startswith("REASONS|")),
+                "",
+            )
+            game_reasons = _game_reason_text(game_reasons)
+            reason_hint = f" Game says: {game_reasons}." if game_reasons else ""
             try:
                 verify_lines = await self.conn.execute_read(
                     lq.build_verify_production(city_id, item_name)
@@ -1087,10 +1518,10 @@ class GameState:
                                 f" Hint: {bld_info} may require a completed"
                                 " district or prerequisite building."
                             )
-                    return f"Error: CANNOT_START|{item_name} cannot start.{hint}"
+                    return f"Error: CANNOT_START|{item_name} cannot start.{reason_hint}{hint}"
             except Exception:
                 log.debug("Production readback failed", exc_info=True)
-                return f"Error: CANNOT_START|{item_name} (readback failed)"
+                return f"Error: CANNOT_START|{item_name} (readback failed){reason_hint}"
 
         # OK-path verification. RequestOperation is fire-and-forget; even
         # when CanStartOperation returned true it can silently no-op if the
@@ -1123,10 +1554,88 @@ class GameState:
         item_type: str,
         item_name: str,
         yield_type: str = "YIELD_GOLD",
+        target_x: int | None = None,
+        target_y: int | None = None,
+        confirm: bool = False,
     ) -> str:
-        lua = lq.build_purchase_item(city_id, item_type, item_name, yield_type)
+        if item_type.upper() == "DISTRICT" and (target_x is None or target_y is None):
+            return (
+                f"Error: MISSING_COORDS|{item_name} is a district and needs target_x/target_y "
+                f"to place it. Use get_district_advisor(city_id, '{item_name}') to find a tile."
+            )
+        if not confirm and item_type.upper() == "BUILDING":
+            flood = parse_floodplain_guard(
+                await self.conn.execute_write(
+                    build_floodplain_guard(city_id, item_name)
+                )
+            )
+            if flood is not None and flood[0] == "UNPROTECTED":
+                _, fx, fy, district = flood
+                return (
+                    f"Error: FLOODPLAIN_UNPROTECTED|district on unprotected floodplains; "
+                    f"a flood can pillage it. {district} at ({fx},{fy}) is on a river "
+                    "with no Dam of ours. Build a Dam there first, or pass confirm=True."
+                )
+            if flood is not None and flood[0] == "UNKNOWN":
+                _, fx, fy, district = flood
+                return (
+                    f"Error: FLOODPLAIN_UNVERIFIED|could not check the Dam on the river "
+                    f"under {district} at ({fx},{fy}), so the flood risk is unknown. "
+                    "Pass confirm=True to buy anyway."
+                )
+        # The 25% guard runs in the purchase chunk, on the price and balance it reads
+        # just before the request (a separate quote could be stale or missing).
+        lua = lq.build_purchase_item(
+            city_id, item_type, item_name, yield_type, target_x, target_y, confirm
+        )
         lines = await self.conn.execute_write(lua)
-        return _action_result(lines)
+        result = _action_result(lines)
+        if (
+            result.startswith("PURCHASED|")
+            and item_type.upper() == "DISTRICT"
+            and target_x is not None
+            and target_y is not None
+        ):
+            state = await self._district_purchase_state(target_x, target_y, item_name)
+            if state not in ("complete", "placed_incomplete"):
+                if state == "unreadable":
+                    why = "the tile could not be read"
+                elif state.startswith("other:"):
+                    why = f"a different district ({state[len('other:') :]}) is on the tile"
+                else:
+                    why = "no district is on the tile after waiting"
+                return (
+                    f"Error: PURCHASE_NOT_CONFIRMED|{item_name} at ({target_x},{target_y}): "
+                    f"the purchase request went out, but {why}. Gold may already be spent; "
+                    "check the tile before buying again."
+                )
+            result += f"|district:{state}"
+        return result
+
+    async def _district_purchase_state(
+        self, target_x: int, target_y: int, district: str
+    ) -> str:
+        """The district a purchase placed, read in later calls so the request can apply.
+
+        Returns complete, placed_incomplete, not_found, other:<DISTRICT_TYPE> or
+        unreadable. Keeps reading while the tile shows not_found, for a few short steps.
+        """
+        state = "not_found"
+        for _ in range(_DISTRICT_READBACK_TRIES):
+            await asyncio.sleep(_DISTRICT_READBACK_STEP_S)
+            try:
+                read = lq.parse_district_purchase_readback(
+                    await self.conn.execute_write(
+                        lq.build_district_purchase_readback(target_x, target_y, district)
+                    )
+                )
+            except Exception as e:  # noqa: BLE001 - the purchase already went out
+                log.debug("District purchase readback failed: %s", e)
+                return "unreadable"
+            state = read or "unreadable"
+            if state != "not_found":
+                break
+        return state
 
     async def list_city_production(self, city_id: int) -> list[lq.ProductionOption]:
         lua = lq.build_city_production_query(city_id)
@@ -1268,7 +1777,15 @@ class GameState:
         return f"OK:RESPONDED|{response.upper()}|SESSION_CONTINUES{dialogue_note}"
 
     async def send_diplomatic_action(self, other_player_id: int, action: str) -> str:
-        if action.upper() == "OPEN_BORDERS":
+        canonical = action.strip().upper()
+        canonical = DIPLO_ACTION_ALIASES.get(canonical, canonical)
+        if canonical not in DIPLO_ACTIONS:
+            return (
+                f"Error: unknown action {action!r}. Valid actions: "
+                f"{', '.join(DIPLO_ACTIONS)} (aliases: DELEGATION, EMBASSY)"
+            )
+        action = canonical
+        if action == "OPEN_BORDERS":
             # Session-based OPEN_BORDERS causes AI turn hang.
             # Route through the trade deal API instead (mutual open borders).
             return await self.propose_trade(
@@ -1279,12 +1796,42 @@ class GameState:
         is_war = action.upper().endswith("_WAR") and action.upper().startswith(
             "DECLARE_"
         )
+        pact_partners: list[tuple[int, str, bool]] = []
+        if is_war:
+            # Read before the declaration: the game may end the pacts with it.
+            try:
+                pact_partners = parse_defensive_pacts(
+                    await self.conn.execute_write(
+                        build_defensive_pacts_query(other_player_id)
+                    )
+                )
+            except Exception:
+                log.debug("Defensive pact check failed", exc_info=True)
         lua = lq.build_send_diplo_action(other_player_id, action.upper())
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
 
         if result.startswith("Error"):
             return result
+        if action in VERIFIED_DIPLO_ACTIONS:
+            result = await self._verify_diplo_action(other_player_id, action, lines)
+        if is_war and any(line.startswith("WARN:WAR_UNCERTAIN") for line in lines):
+            if await self._war_state_confirmed(other_player_id):
+                result = (
+                    f"WAR_DECLARED|{action.upper()} on player {other_player_id}; "
+                    "now at war (confirmed on re-check)"
+                )
+        third_party = [name for _, name, ours in pact_partners if not ours]
+        if third_party:
+            result += (
+                f"\nWarning: player {other_player_id} has defensive pacts with "
+                f"{', '.join(third_party)}; they may join this war."
+            )
+        if any(ours for _, _, ours in pact_partners):
+            result += (
+                f"\nWarning: we have a defensive pact with player {other_player_id}; "
+                "it may end with this war."
+            )
         if is_war:
             # War session left open for ~8s so the leader animation plays.
             # Background task will close session + dismiss DiplomacyActionView.
@@ -1297,6 +1844,36 @@ class GameState:
             await self._close_diplomacy_view_after(other_player_id)
 
         return result
+
+    async def _verify_diplo_action(
+        self, other_player_id: int, action: str, send_lines: list[str]
+    ) -> str:
+        """Read the state back once the engine has committed; the send's own reads are stale."""
+        pre = parse_diplo_state(send_lines, "PRE")
+        name = pre.name if pre is not None else f"player {other_player_id}"
+        if pre is None:
+            return diplo_action_verdict(action, name, None, None)
+        await asyncio.sleep(_DIPLO_VERIFY_S)
+        try:
+            post = parse_diplo_state(
+                await self.conn.execute_write(build_diplo_state_read(other_player_id)),
+                "STATE",
+            )
+        except Exception:
+            log.debug("Diplomacy state re-read failed", exc_info=True)
+            post = None
+        return diplo_action_verdict(action, name, pre, post)
+
+    async def _war_state_confirmed(self, other_player_id: int) -> bool:
+        """Poll IsAtWarWith a few times; the engine can lag a declaration by a moment."""
+        for _ in range(_WAR_CONFIRM_TRIES):
+            await asyncio.sleep(_WAR_CONFIRM_STEP_S)
+            lines = await self.conn.execute_write(
+                lq.build_check_war_state(other_player_id)
+            )
+            if any(line.strip() == "AT_WAR" for line in lines):
+                return True
+        return False
 
     async def _cleanup_war_diplomacy(self, other_player_id: int) -> None:
         """Background: dismiss war declaration diplomacy view after animation.
@@ -1627,8 +2204,30 @@ class GameState:
         lines = await self.conn.execute_write(lua)
         return _action_result(lines)
 
-    async def assign_governor(self, governor_type: str, city_id: int) -> str:
-        lua = lq.build_assign_governor(governor_type, city_id)
+    async def _governor_city_id(
+        self, city_id: int | str, player_id: int | None
+    ) -> int:
+        """Our city id (names as resolve_city_id), or a city-state's city id.
+
+        A city-state's cities are listed first, so a name or a numeric id must
+        match one of them (ValueError otherwise).
+        """
+        if player_id is None:
+            return await self.resolve_city_id(city_id)
+        lines = await self.conn.execute_write(
+            lq.build_city_names_query(owner=player_id)
+        )
+        return resolve_city_in(
+            city_id,
+            lq.parse_city_names(lines),
+            f"Player {player_id}'s cities",
+        )
+
+    async def assign_governor(
+        self, governor_type: str, city_id: int | str, player_id: int | None = None
+    ) -> str:
+        cid = await self._governor_city_id(city_id, player_id)
+        lua = lq.build_assign_governor(governor_type, cid, player_id)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
         if not result.startswith("ASSIGNED|"):
@@ -1639,7 +2238,7 @@ class GameState:
         for _ in range(6):
             await asyncio.sleep(0.3)
             check = await self.conn.execute_write(
-                lq.build_assign_governor_check(governor_type, city_id)
+                lq.build_assign_governor_check(governor_type, cid, player_id)
             )
             state = lq.parse_assigned_to(check)
             if state is not None and state[0]:
@@ -1807,9 +2406,54 @@ class GameState:
 
     async def upgrade_unit(self, unit_id: int) -> str:
         unit_index = unit_id % 65536
+        # Strategic cost of the upgrade target and our stock. The game still decides the order;
+        # this line says what it needs, so a refusal for lack of a resource is clear.
+        strategic = ""
+        try:
+            res = lq.parse_upgrade_resource(
+                await self.conn.execute_write(lq.build_upgrade_resource_query(unit_index))
+            )
+            if res is not None and res[2] > 0:
+                strategic = (
+                    f"|strategic:{res[2]} {res[1]} for {res[0]} (game data), stock {res[3]}"
+                )
+        except Exception:
+            log.debug("Upgrade resource read failed", exc_info=True)
         lua = lq.build_upgrade_unit(unit_index)
         lines = await self.conn.execute_write(lua)
-        return _action_result(lines)
+        result = _action_result(lines)
+        before = lq.parse_upgrade_before(lines)
+        if result.startswith("Error:"):
+            return result + strategic
+        if not result.startswith("UPGRADED|") or before is None:
+            return result
+        x, y, old_id, up_type, same_type_before = before
+        # The upgraded unit comes back with a new id on the same tile
+        new = None
+        waited = 0.0
+        while True:
+            try:
+                units = lq.parse_upgraded_units(
+                    await self.conn.execute_write(
+                        lq.build_upgrade_readback(x, y, up_type)
+                    )
+                )
+                fresh = [u for u in units if u[0] not in same_type_before]
+                if fresh:
+                    new = fresh[0]
+                    break
+            except Exception as e:
+                log.debug("Upgrade readback failed: %s", e)
+            if waited >= _ATTACK_POLL_MAX:
+                break
+            await asyncio.sleep(_ATTACK_POLL_STEP)
+            waited += _ATTACK_POLL_STEP
+        if new is None:
+            return (
+                f"{result}{strategic}|new unit not found on ({x},{y}) yet; re-read get_units "
+                f"(old id {old_id})"
+            )
+        return f"{result}{strategic}|new_id:{new[0]}|moves:{new[1]}"
 
     # ------------------------------------------------------------------
     # Dedications / Commemorations
@@ -1969,6 +2613,15 @@ class GameState:
         lines = await self.conn.execute_write(lua)
         return lq.parse_great_people_response(lines)
 
+    async def get_owned_great_people(self) -> list["OwnedGreatPerson"]:
+        from civ_mcp.lua.great_people import (
+            build_owned_great_people_query,
+            parse_owned_great_people_response,
+        )
+
+        lines = await self.conn.execute_write(build_owned_great_people_query())
+        return parse_owned_great_people_response(lines)
+
     async def get_gp_advisor(self, unit_index: int) -> lq.GPAdvisorResult | None:
         lua = lq.build_gp_advisor_query(unit_index)
         lines = await self.conn.execute_write(lua)
@@ -2033,6 +2686,128 @@ class GameState:
         lua = lq.build_spread_religion(unit_index, allow_last)
         lines = await self.conn.execute_write(lua)
         return _action_result(lines)
+
+    async def remove_heresy(self, unit_index: int) -> str:
+        """Inquisitor removes heresy; reports the city's religion counts before and after."""
+        lines = await self.conn.execute_write(lq.build_remove_heresy(unit_index))
+        result = _action_result(lines)
+        if not result.startswith("HERESY_REMOVAL|"):
+            return result
+        _, label, city, before, ux, uy = result.split("|")
+        msg = f"{label} removed heresy in {city}. Followers before: {before}."
+        try:
+            await asyncio.sleep(1.0)
+            after = [
+                l
+                for l in await self.conn.execute_write(
+                    lq.build_city_religion_counts(int(ux), int(uy))
+                )
+                if l.startswith("CITYREL|")
+            ]
+            parts = after[0].split("|") if after else []
+            if len(parts) >= 3:
+                msg += f" After: {parts[2]} (the game may apply it at turn end)."
+        except Exception:
+            log.debug("Heresy readback failed", exc_info=True)
+        return msg
+
+    async def launch_inquisition(self, unit_index: int) -> str:
+        lines = await self.conn.execute_write(lq.build_launch_inquisition(unit_index))
+        return _action_result(lines)
+
+    async def pillage_unit(self, unit_index: int) -> str:
+        """Pillage the improvement or district on the unit's tile, then read back what changed."""
+        lines = await self.conn.execute_write(lq.build_pillage_unit(unit_index))
+        result = _action_result(lines)
+        sent = lq.parse_pillage_sent(result) if result.startswith("PILLAGE_SENT|") else None
+        if sent is None:
+            return result
+        after = None
+        for _ in range(4):
+            await asyncio.sleep(0.25)
+            try:
+                after = lq.parse_pillage_state(
+                    await self.conn.execute_write(
+                        lq.build_pillage_readback(unit_index, sent["x"], sent["y"])
+                    )
+                )
+            except Exception:
+                log.debug("Pillage readback failed", exc_info=True)
+                after = None
+            if after and (
+                after["imp_pillaged"] != sent["imp_pillaged"]
+                or after["district_pillaged"] != sent["district_pillaged"]
+                or not after["alive"]
+            ):
+                break
+        head = f"Pillage ordered on {sent['target']} at ({sent['x']},{sent['y']})."
+        if after is None:
+            return (
+                f"{head} The pillage could not be read back; re-read get_units and the tile "
+                f"before counting it. Accepted, not verified."
+            )
+        if not after["alive"]:
+            return f"{head} The unit is gone after the order (check get_units)."
+        pillaged = []
+        if after["imp_pillaged"] and not sent["imp_pillaged"]:
+            pillaged.append("improvement")
+        if after["district_pillaged"] and not sent["district_pillaged"]:
+            pillaged.append("district")
+        if pillaged:
+            verdict = f"PILLAGED: {' and '.join(pillaged)}."
+        else:
+            verdict = (
+                "ACCEPTED BUT NOT PILLAGED: the game's check passed and the order was sent, "
+                "but the tile still reads unpillaged after ~1s (a Holy Site did this in game 2, "
+                "T38; check the tile in the game before retrying)."
+            )
+        parts = [
+            head,
+            verdict,
+            f"HP {sent['hp']:.0f}/{sent['max_hp']:.0f} -> {after['hp']:.0f}/{after['max_hp']:.0f}",
+            f"moves {sent['moves']:.0f} -> {after['moves']:.0f}",
+            f"gold {after['gold'] - sent['gold']:+.1f}",
+            f"faith {after['faith'] - sent['faith']:+.1f}",
+            f"science {after['science'] - sent['science']:+.1f} (current research)",
+        ]
+        return " | ".join(parts)
+
+    async def condemn_heretic(self, unit_index: int, target_x: int, target_y: int) -> str:
+        """A military unit on (x, y) condemns the rival religious unit there, then checks it is gone."""
+        lines = await self.conn.execute_write(
+            lq.build_condemn_heretic(unit_index, target_x, target_y)
+        )
+        result = _action_result(lines)
+        if not result.startswith("CONDEMN_SENT|"):
+            return result
+        parts = result.split("|")
+        if len(parts) != 6:
+            return result
+        _, uname, label, hname, owner, hid = parts
+        gone = False
+        for _ in range(4):
+            await asyncio.sleep(0.25)
+            try:
+                state = await self.conn.execute_write(
+                    lq.build_condemn_readback(
+                        int(owner), int(hid), target_x, target_y
+                    )
+                )
+            except Exception:
+                log.debug("Condemn readback failed", exc_info=True)
+                break
+            if any(l == "CONDEMN_STATE|0" for l in state):
+                gone = True
+                break
+        if gone:
+            return (
+                f"CONDEMNED: {uname} condemned {label} ({hname}, owner {owner}) at "
+                f"({target_x},{target_y}); the religious unit is gone."
+            )
+        return (
+            f"CONDEMN ACCEPTED BUT {hname} still on ({target_x},{target_y}) after ~1s "
+            f"(owner {owner}). Re-read get_units before counting it as dead."
+        )
 
     # ------------------------------------------------------------------
     # Trader teleport (InGame context)
@@ -2146,17 +2921,20 @@ class GameState:
         """
         parsed = lq.normalize_special_votes(votes)
         lua = lq.build_special_session_vote(parsed, confirm_war, submit)
+        turn_before = await self._read_turn_quiet() if submit else None
         result = _action_result(await self.conn.execute_write(lua))
         if not result.startswith("SPECIAL_VOTES|"):
             return result
         parts = result.split("|")
-        count, cost, before = int(parts[1]), int(parts[2]), int(parts[3])
+        props, cost, before = int(parts[1]), int(parts[2]), int(parts[3])
+        count = sum(abs(n) for _, _, n in parsed)
         msg = (
-            f"Special session: sent {count} vote(s), expected cost {cost} favor "
-            f"(favor before: {before})."
+            f"Special session: sent {count} vote(s) on {props} proposal(s), "
+            f"expected cost {cost} favor (favor before: {before})."
         )
         if not submit:
             return msg + " Not submitted yet; call again with submit=True to finish."
+        self._special_resumed = True
         await asyncio.sleep(1.0)
         try:
             state = lq.parse_special_session_state(
@@ -2168,7 +2946,14 @@ class GameState:
         msg += " Submitted and resumed the congress (ACTION_ENDTURN)."
         if state is None:
             return msg + " Readback failed; check get_world_congress."
-        msg += f" Favor now {state['favor']} (spent {before - state['favor']})."
+        spent = before - state["favor"]
+        msg += f" Favor now {state['favor']} (spent {spent})."
+        if spent != cost:
+            msg += (
+                f" Note: expected cost was {cost}; the game may charge when the "
+                "session resolves, or not have applied every vote. Re-check favor "
+                "after the turn."
+            )
         blocker = state["blocker"].replace("ENDTURN_BLOCKING_", "")
         if state["session_blocked"]:
             msg += (
@@ -2184,12 +2969,52 @@ class GameState:
                 " Note: the blocker scan failed, so this used the first-blocker "
                 "API only; confirm with get_world_congress."
             )
-        return msg + f" Turn {state['turn']}. Call end_turn() to continue."
+        turn_now = state["turn"]
+        ending = not state["session_blocked"] and not blocker
+        if turn_before is None:
+            turn_before = turn_now
+        # The ACTION_ENDTURN finishes the turn once no blocker is left, and the AI
+        # turns can take a while; wait for the turn to settle before reporting it.
+        if ending and turn_now <= turn_before:
+            for _ in range(30):
+                await asyncio.sleep(1.5)
+                seen = await self._read_turn_quiet()
+                if seen is not None and seen > turn_before:
+                    turn_now = seen
+                    break
+        if turn_now > turn_before:
+            return (
+                f"{msg} Turn advanced to {turn_now}; the special session ended "
+                f"turn {turn_before}. Play turn {turn_now} before calling end_turn."
+            )
+        if ending:
+            return (
+                f"{msg} Turn {turn_now}. ACTION_ENDTURN was sent with nothing "
+                "blocking, so the game may still be ending this turn. Check "
+                "get_game_overview for the turn; if it moved on, play the new "
+                "turn before calling end_turn."
+            )
+        return msg + f" Turn {turn_now}. Call end_turn() to continue."
+
+    async def _read_turn_quiet(self) -> int | None:
+        """Current game turn via a GameCore read, or None if unreadable."""
+        try:
+            lines = await self.conn.execute_read(
+                'print(Game.GetCurrentGameTurn()); print("---END---")'
+            )
+            return int(lines[0]) if lines else None
+        except Exception:
+            return None
+
+    async def now_turn_line(self) -> str:
+        """Turn line for replies from calls that can advance the turn."""
+        turn = await self._read_turn_quiet()
+        return f"Now turn {turn}" if turn is not None else "Now turn unknown"
 
     async def cast_wc_votes_now(self, allow_recast: bool = False) -> str:
         """Cast queued World Congress votes if a session is open right now.
 
-        Returns ``WC_VOTES_CAST|resolutions|favor_spent`` or one of
+        Returns ``WC_VOTES_CAST|resolutions|favor_spent[|proposals_yes:N]`` or one of
         WC_ALREADY_VOTED, WC_NO_VOTER, WC_NOT_IN_PROGRESS, WC_SPECIAL_SESSION,
         WC_NO_MATCH (queued hashes match no resolution), or
         ``WC_BAD_TARGET|hash|value[|hash|value...]`` (a target is not on its
@@ -2389,10 +3214,60 @@ class GameState:
     ) -> list[lq.TurnEvent]:
         """Compare two snapshots and generate events."""
         events: list[lq.TurnEvent] = []
+        merged_claimed: set[int] = set()
 
         # --- Unit events ---
+        merged_units: list[lq.UnitInfo] = []
         for uid, ub in before.units.items():
-            if uid not in after.units:
+            recycled = reused_by(ub, after.units.get(uid))
+            if uid not in after.units or recycled:
+                if (
+                    merged_survivor(ub, before.units, after.units, merged_claimed)
+                    is not None
+                ):
+                    merged_units.append(ub)
+                    events.append(
+                        lq.TurnEvent(
+                            priority=3,
+                            category="unit",
+                            message=f"Your {ub.name} ({ub.unit_type}) at ({ub.x},{ub.y}) merged into a corps/army.",
+                        )
+                    )
+                    continue
+                if recycled:
+                    ua = after.units[uid]
+                    where = f"({ub.x},{ub.y})"
+                    if (ua.x, ua.y) == (ub.x, ub.y):
+                        events.append(
+                            lq.TurnEvent(
+                                priority=3,
+                                category="unit",
+                                message=f"Your {ub.name} #{uid} at {where} was replaced by {ua.name} on the same tile (upgrade or id reuse).",
+                            )
+                        )
+                    else:
+                        events.append(
+                            lq.TurnEvent(
+                                priority=1,
+                                category="unit",
+                                message=f"Your {ub.name} #{uid} at {where} was lost (id reused by {ua.name}): likely killed.",
+                            )
+                        )
+                    continue
+                if used_last_charge(ub):
+                    where = f"({ub.x},{ub.y})"
+                    if threats is not None and hostile_near(
+                        ub, [(t.x, t.y) for t in threats]
+                    ):
+                        prio = 1
+                        msg = f"Your {ub.name} ({ub.unit_type}) vanished at {where} with a hostile unit within 2 tiles: likely killed or captured."
+                    else:
+                        prio = 3
+                        msg = f"Your {ub.name} ({ub.unit_type}) at {where} is gone with its last charge: used up, or lost to theological combat."
+                    events.append(
+                        lq.TurnEvent(priority=prio, category="unit", message=msg)
+                    )
+                    continue
                 if ub.unit_type == "UNIT_SETTLER":
                     city = next(
                         (
@@ -2466,6 +3341,17 @@ class GameState:
                         message=f"New unit: {ua.name} ({ua.unit_type}) at ({ua.x},{ua.y}).",
                     )
                 )
+
+        for ctype, b_n, a_n, lost in unexplained_losses(
+            before.units, after.units, merged_units
+        ):
+            events.append(
+                lq.TurnEvent(
+                    priority=2,
+                    category="unit",
+                    message=f"Military count: {ctype} {b_n} -> {a_n}, {lost} lost with no upgrade or merge to explain it.",
+                )
+            )
 
         # --- City events ---
         for cid, cb in before.cities.items():
@@ -2926,6 +3812,9 @@ _TRADE_FOREIGN_WARNING = (
 )
 _CLEAR_ATTEMPTS = 3
 _SESSION_POLL_S = 0.25
+_WAR_CONFIRM_TRIES = 4
+_WAR_CONFIRM_STEP_S = 0.5
+_DIPLO_VERIFY_S = 1.0
 _SESSION_RECLOSE_S = 1.5
 _SESSION_WAIT_S = 3.0
 _QUEUE_SETTLE_POLLS = 6
@@ -2953,6 +3842,12 @@ def _parse_id_list(text: str, what: str) -> list[int]:
         except ValueError:
             raise ValueError(f"{what}: {tok!r} is not an integer unit id") from None
     return out
+
+
+def _game_reason_text(raw: str) -> str:
+    """Game reasons ("; "-joined) with no trailing period on each, for the caller to end."""
+    parts = (p.strip().rstrip(".").rstrip() for p in raw.split(";"))
+    return "; ".join(p for p in parts if p)
 
 
 def _action_result(lines: list[str]) -> str:
@@ -2991,6 +3886,8 @@ def _hex_distance(x1: int, y1: int, x2: int, y2: int) -> int:
 
 _ATTACK_POLL_STEP = 0.25
 _ATTACK_POLL_MAX = 1.0
+_DISTRICT_READBACK_TRIES = 6
+_DISTRICT_READBACK_STEP_S = 0.3
 
 
 def _extract_attacker_hp(result: str) -> int | None:
@@ -3060,6 +3957,52 @@ def _attack_resolved(
     return pre_enemy_hp is not None and post_hp is not None and post_hp != pre_enemy_hp
 
 
+def _stopped_short_landed(
+    followup: list[str],
+    target: tuple[int, int],
+    attacker_owner: int,
+    *,
+    pre_my_hp: int | None,
+    pre_enemy_hp: int | None,
+    owner_before: int | None,
+) -> bool:
+    """True once a STOPPED_SHORT move-attack shows its effect.
+
+    Unlike _attack_resolved, a unit that is only off its start tile does not
+    count: a mid-path read shows it next to the target with moves left.
+    """
+    if not followup:
+        return False
+    attacker = _parse_attacker(followup)
+    if attacker == "gone":
+        return True
+    if isinstance(attacker, tuple):
+        hp, _, pos = attacker
+        if pos == target or (pre_my_hp is not None and hp != pre_my_hp):
+            return True
+    if owner_before is not None:
+        owner = _extract_city_owner(followup)
+        if owner is not None and owner != owner_before:
+            return True
+        garrison = _extract_city_defense(followup)
+        return (
+            garrison is not None
+            and pre_enemy_hp is not None
+            and garrison[2] != pre_enemy_hp
+        )
+    if pre_enemy_hp is None:
+        return False
+    enemy_units = [
+        l
+        for l in followup
+        if l.startswith("UNIT|") and f"owner:{attacker_owner}" not in l
+    ]
+    if not enemy_units:
+        return True
+    post_hp = _extract_post_hp(followup, attacker_owner)
+    return post_hp is not None and post_hp != pre_enemy_hp
+
+
 def _attacker_status(attacker: tuple[int, int, tuple[int, int]] | str) -> str:
     if isinstance(attacker, str):
         return "|your unit is gone (killed)"
@@ -3093,6 +4036,42 @@ def _fill_melee_readback(
         mine = "unconfirmed"
     result = re.sub(r"(enemy HP:\d+ -> )\?/(\d+)", enemy_text, result)
     return re.sub(r"(your HP:\d+ -> )\?", lambda m: m.group(1) + mine, result)
+
+
+def _attacker_text(attacker: tuple[int, int, tuple[int, int]] | str | None) -> str:
+    """Our unit's outcome after a ground strike on a district."""
+    if attacker is None:
+        return "your HP not read"
+    if isinstance(attacker, str):
+        return "your unit is gone (killed)"
+    return f"your HP now {attacker[0]}/{attacker[1]}"
+
+
+def _describe_district_strike(
+    pre: lq.DistrictState,
+    post: lq.DistrictState,
+    changed: bool,
+    attacker_text: str | None = None,
+) -> str:
+    """Garrison, walls and newly pillaged parts after a strike on a district."""
+    parts: list[str] = []
+    if pre.garrison[1] > 0:
+        parts.append(
+            f"garrison {post.garrison[0]}/{post.garrison[1]} "
+            f"(was {pre.garrison[0]}/{pre.garrison[1]})"
+        )
+    if pre.outer[1] > 0:
+        parts.append(
+            f"walls {post.outer[0]}/{post.outer[1]} (was {pre.outer[0]}/{pre.outer[1]})"
+        )
+    new = sorted(post.pillaged - pre.pillaged)
+    parts.append("pillaged: " + (", ".join(new) if new else "nothing new"))
+    if attacker_text is not None:
+        parts.append(attacker_text)
+    text = "; ".join(parts)
+    if not changed:
+        text += " (no change seen in ~1s: the strike may have been dropped; re-read get_cities)"
+    return text
 
 
 def _format_attack_followup(lines: list[str], attacker_owner: int = 0) -> str:

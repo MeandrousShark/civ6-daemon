@@ -49,6 +49,12 @@ if civicIdx < 0 then
     end
 end
 print("IDLE|" .. techIdx .. "|" .. civicIdx .. "|" .. techOpen .. "|" .. civicOpen)
+local okCost, cost = pcall(function() return cu:GetCostToUnlockPolicies() end)
+print("POLFREE|" .. ((okCost and type(cost) == "number") and tostring(cost) or "?"))
+local okChg, chg = pcall(function() return cu:PolicyChangeMade() end)
+local chgState = "?"
+if okChg and type(chg) == "boolean" then chgState = chg and "1" or "0" end
+print("POLCHG|" .. chgState)
 print("{lq.SENTINEL}")
 """
 
@@ -229,9 +235,11 @@ async def _cast_wc_votes_if_in_session(gs: GameState) -> tuple[str | None, bool]
         parts = result.split("|")
         n = parts[1] if len(parts) > 1 else "?"
         spent = parts[2] if len(parts) > 2 else "?"
+        yes = next((p.split(":", 1)[1] for p in parts[3:] if p.startswith("proposals_yes:")), None)
+        voted = f", voted yes on {yes} proposal(s)," if yes is not None else ""
         return (
             f"World Congress was already in session: cast queued votes on {n} "
-            f"resolution(s) ({spent} favor) and submitted. The congress resolves "
+            f"resolution(s) ({spent} favor){voted} and submitted. The congress resolves "
             "now; check get_game_overview, and if the turn has not advanced, call "
             "end_turn() again."
         ), True
@@ -429,6 +437,10 @@ async def _idle_slot_refusal(gs: GameState) -> str | None:
     except Exception:
         log.debug("Idle research/civic check failed", exc_info=True)
         return None
+    # Re-slotting is free only at unlock cost 0 and before any policy change this turn
+    # (the government screen hides both policy buttons after one; it needs an explicit false).
+    got = {line.strip() for line in lines or []}
+    policies_free = "POLFREE|0" in got and "POLCHG|0" in got
     for line in lines or []:
         p = line.split("|")
         if p[0] != "IDLE" or len(p) != 5:
@@ -450,11 +462,14 @@ async def _idle_slot_refusal(gs: GameState) -> str | None:
                 "(get_tech_civics, then set_research), then end_turn again."
             )
         if no_civic:
-            return (
+            msg = (
                 "Cannot end turn: no civic is being progressed. Choose one "
                 "(get_tech_civics, then set_research with category=civic), "
                 "then end_turn again."
             )
+            if policies_free:
+                msg += " Policy changes are free this turn: re-slot cards (get_policies)."
+            return msg
     return None
 
 
@@ -729,6 +744,26 @@ async def _check_victory_proximity(gs: GameState) -> list[lq.TurnEvent]:
     return events
 
 
+def _embassy_gap_events(civs: list[lq.CivInfo]) -> list[lq.TurnEvent]:
+    """Low-priority warning per civ at peace when a delegation or embassy is offered now.
+
+    Same rule as the review digest (scripting/orders.py, _diplomacy_lines).
+    """
+    events: list[lq.TurnEvent] = []
+    for c in civs:
+        if not c.has_met or c.is_at_war or c.has_embassy:
+            continue
+        offered = c.available_actions or []
+        if not c.has_delegation and "DIPLOMATIC_DELEGATION" in offered:
+            gap = f"No delegation with {c.civ_name} (25g)"
+        elif "RESIDENT_EMBASSY" in offered:
+            gap = f"No embassy with {c.civ_name} (50g)"
+        else:
+            continue
+        events.append(lq.TurnEvent(priority=3, category="diplomacy", message=gap))
+    return events
+
+
 async def _check_empire_warnings(
     gs: GameState,
     snap: lq.TurnSnapshot | None,
@@ -911,6 +946,11 @@ async def _check_empire_warnings(
         except Exception:
             log.debug("Rival snapshot for warnings failed", exc_info=True)
 
+    try:
+        events += _embassy_gap_events(await gs.get_diplomacy())
+    except Exception:
+        log.debug("Diplomacy check for warnings failed", exc_info=True)
+
     return events, game_score
 
 
@@ -1050,7 +1090,8 @@ async def execute_end_turn(gs: GameState) -> str:
 
     # 1b. Check for incoming trade deal offers (e.g. delegations from other civs)
     try:
-        deals = await gs.get_pending_deals()
+        # Only an open session holds the turn; a deal without one is just reported
+        deals = [d for d in await gs.get_pending_deals() if d.session_open]
         if deals:
             return (
                 "Cannot end turn: incoming trade deal pending.\n"
@@ -1536,26 +1577,13 @@ async def execute_end_turn(gs: GameState) -> str:
                     hard_blockers.append((blocking_type, blocking_msg))
                     continue
 
-                # --- Spy escape route: auto-pick fastest district ---
+                # --- Spy escape route: the user picks it in the game UI ---
+                # Choosing it from Lua crashed the game (T141), so stop here.
                 if blocking_type == "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE":
-                    try:
-                        escape_lines = await gs.conn.execute_write(
-                            lq.build_spy_escape_route()
-                        )
-                        if any("OK:ESCAPE_ROUTE" in l for l in escape_lines):
-                            log.info(
-                                "Auto-resolved spy escape: %s",
-                                next(
-                                    (l for l in escape_lines if "OK:" in l),
-                                    "",
-                                ),
-                            )
-                            resolved_any = True
-                            continue
-                    except Exception:
-                        log.debug("Spy escape auto-resolve failed", exc_info=True)
-                    hard_blockers.append((blocking_type, blocking_msg))
-                    continue
+                    return (
+                        "Turn paused: a spy needs an escape route. Ask the user to pick "
+                        "it in the game UI, then call end_turn again."
+                    )
 
                 # --- Unrecognized blocker → always hard ---
                 hard_blockers.append((blocking_type, blocking_msg))
@@ -1606,6 +1634,34 @@ async def execute_end_turn(gs: GameState) -> str:
             log.debug("Blocking check failed, proceeding anyway", exc_info=True)
             break
 
+    # A special session vote resumed the congress and the paused end_turn
+    # finished on its own. If the turn is already past it, that request is
+    # done: end the current turn from a fresh baseline instead of reporting
+    # the old transition and leaving this turn unended.
+    stale_from: int | None = None
+    stale_snap = None
+    resumed = getattr(gs, "_special_resumed", False)
+    gs._special_resumed = False
+    if (
+        resumed
+        and gs._pending_end_turn
+        and gs._pending_end_turn_from is not None
+        and turn_at_entry is not None
+        and turn_at_entry > gs._pending_end_turn_from
+    ):
+        stale_from = gs._pending_end_turn_from
+        stale_snap = gs._last_snapshot
+        log.info(
+            "Special session resume already advanced T%s -> T%s; ending the current turn",
+            stale_from,
+            turn_at_entry,
+        )
+        gs._pending_end_turn = False
+        gs._pending_end_turn_from = None
+        if gs._pending_unit_ids is not None:
+            gs._known_unit_ids = gs._pending_unit_ids or None
+            gs._pending_unit_ids = None
+
     # Take pre-turn snapshot.
     # When re-entering after mid-turn diplomacy (_pending_end_turn=True),
     # the turn may have already advanced. Use the previous call's snapshot
@@ -1622,6 +1678,11 @@ async def execute_end_turn(gs: GameState) -> str:
         except Exception:
             log.debug("Pre-turn snapshot failed", exc_info=True)
             snap_before = gs._last_snapshot
+    carried: list[lq.TurnEvent] = []
+    if stale_from is not None and stale_snap is not None and snap_before is not None:
+        if snap_before is not stale_snap:
+            carried = gs._diff_snapshots(stale_snap, snap_before)
+            gs._last_snapshot = snap_before
     # Last good fallout scan; the post-turn scan is compared against it.
     nuke_base = getattr(gs, "_nuke_baseline", None)
 
@@ -1668,6 +1729,15 @@ async def execute_end_turn(gs: GameState) -> str:
         if refused:
             return refused
         unit_ids = await _read_unit_ids(gs)
+        # The request and its advance polling are bound to the live turn, not
+        # the snapshot's: a failed fresh snapshot can leave an older one here.
+        live_turn = await _get_turn_number(gs)
+        if live_turn is None:
+            return (
+                "Couldn't read the current turn number, so the end turn request "
+                "was not sent. Call end_turn again."
+            )
+        turn_before = live_turn
         await gs.conn.execute_write(lua)
         gs._pending_end_turn = True
         gs._pending_end_turn_from = turn_before
@@ -1851,7 +1921,7 @@ async def execute_end_turn(gs: GameState) -> str:
     if not advanced:
         # Check for incoming trade deals
         try:
-            mid_deals = await gs.get_pending_deals()
+            mid_deals = [d for d in await gs.get_pending_deals() if d.session_open]
             if mid_deals:
                 return (
                     "Turn paused — incoming trade deal:\n"
@@ -1978,6 +2048,13 @@ async def execute_end_turn(gs: GameState) -> str:
             )
         return f"End turn requested (turn is still {turn_num}). Check get_pending_diplomacy or dismiss_popup."
 
+    # Diplomacy-path advances don't refresh turn_after: re-read it so the
+    # header never shows a stale "Turn N -> N".
+    if turn_before is not None and (turn_after is None or turn_after <= turn_before):
+        refreshed = await _get_turn_number(gs)
+        if refreshed is not None and refreshed > turn_before:
+            turn_after = refreshed
+
     # Turn advanced — clear the pending flag
     gs._pending_end_turn = False
     gs._pending_end_turn_from = None
@@ -2077,6 +2154,7 @@ async def execute_end_turn(gs: GameState) -> str:
         nuke_base,
         getattr(snap_after, "nukes", None),
         [(n.type_name, n.x, n.y) for n in notifications],
+        snapshot_failed=snap_after is None,
     )
     events.extend(blast_events)
 
@@ -2222,6 +2300,18 @@ async def execute_end_turn(gs: GameState) -> str:
         stockpiles=snap_after.stockpiles if snap_after else None,
         score=game_score,
     )
+    if stale_from is not None and snap_before is not None:
+        report += (
+            f"\n\nNote: the special session vote had already advanced the game to "
+            f"turn {snap_before.turn}; this call ended turn {snap_before.turn}."
+        )
+    if carried:
+        icons = {1: "!!!", 2: ">>", 3: "--"}
+        report += (
+            f"\n\n== Carried over: Turn {stale_from} -> {snap_before.turn} "
+            "(finished by the special session vote) ==\n"
+            + "\n".join(f"  {icons.get(e.priority, '--')} {e.message}" for e in carried)
+        )
     return f"{banner}\n\n{report}" if banner else report
 
 
@@ -2229,20 +2319,24 @@ def _nuke_report(
     base: dict | None,
     fresh: dict | None,
     notifications: list | None = None,
+    snapshot_failed: bool = False,
 ) -> tuple[str, list[lq.TurnEvent]]:
     """(siren banner or '', events) for a fresh scan vs the last good one.
 
     ``fresh`` must be this call's own scan (None when it failed); a failed
-    scan yields no nuke events, only a quiet note.
+    scan yields no nuke events, only a quiet note. ``snapshot_failed`` says
+    the whole post-turn snapshot raised before the scan ran, so the note
+    names that instead of the fallout scan.
     """
     try:
         if not nuke_watch_valid(fresh):
             if nuke_watch_valid(base):
+                why = "post-turn snapshot failed" if snapshot_failed else "fallout scan failed"
                 return "", [
                     lq.TurnEvent(
                         priority=3,
                         category="city",
-                        message="Nuke watch unavailable this turn (fallout scan failed)",
+                        message=f"Nuke watch unavailable this turn ({why})",
                     )
                 ]
             return "", []

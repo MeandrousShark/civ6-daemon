@@ -118,19 +118,25 @@ Active only inside `civ run` (and `civ orders`):
 - `--gold-cap N`: total gold a run may spend (purchases, tiles, patronage,
   upgrades, delegations/embassies). Faith purchases don't count.
 - `--dry-run`: writes are recorded, not executed; read-only Lua still runs.
+- Tool guards apply everywhere, scripts included. `unit_action move` refuses to take
+  a city's last land military unit out while a visible hostile is within 2 tiles
+  (`CITY_LEFT_EMPTY`; attacks are exempt). Units can't stack in a city, so a
+  garrison swap is this move with `leave_city_empty=true`, then the replacement
+  in, in the same turn.
 - A save is made before the run where the platform supports custom saves
   (`0_MCPPRE_NNNN`, last 3 kept). On Linux these silently fail, so the game's
   latest AutoSave is the rollback point.
 
 ## Snapshot and tripwires
 
-`civ snapshot` makes about 18 Lua round-trips (one more for fuel stock when a city is unpowered). Distances come from the game's
+`civ snapshot` makes about 19 Lua round-trips (one more for fuel stock when a city is unpowered). Distances come from the game's
 `Map.GetPlotDistance`, not Python math, since the map is an offset hex grid.
 The same call reads the map size and east-west wrap into `report["map"]`, which
 the Python fallback distance checks use.
 
 - **AI-turn diff:** the daemon snapshots right before `end_turn`; the next
-  snapshot compares against it (units lost or damaged, cities lost or damaged,
+  snapshot compares against it (units lost, merged into a corps/army, used up
+  on their last charge, or damaged, cities lost or damaged,
   pillage, loyalty, new wars, diplomatic changes, new threats, rival military
   jumps) and includes `end_turn`'s own event text. If an `end_turn` was
   blocked and retried, the diff can span two turns; `report["diff_since_turn"]`
@@ -143,13 +149,31 @@ the Python fallback distance checks use.
   by appointing its governor, permanent and one only), `ERA_DARK_RISK` (era
   score below the Dark Age threshold, any turn, with cheap moments listed),
   `CAVALRY_EXPOSED` (our cavalry within 2 tiles of a hostile anti-cavalry
-  unit), `GOODY_HUT` (a revealed hut within 4 tiles of one of our land units).
-  Two compare against the stored pre-`end_turn` snapshot: `NEW_UNIT` (our
+  unit; units standing in one of our city centers are skipped), `GOODY_HUT` (a
+  revealed hut within 4 tiles of one of our land units), `RELIGIOUS_UNIT_NEAR`
+  (a rival apostle or missionary within 2 tiles of one of our cities).
+  Three compare against the stored pre-`end_turn` snapshot: `NEW_UNIT` (our
   military units that weren't there last turn: give them orders before
   skipping) and `IDLE_BUILDER` (builders that ended last turn on the tile and
   with the charges they started it with; it needs a snapshot taken earlier in
-  that turn, so it stays quiet after a daemon restart).
-  Printed first.
+  that turn, so it stays quiet after a daemon restart) and
+  `OWN_CITY_CONVERTED` (a city's majority religion changed away from our
+  founded religion or to a rival religion; needs both scans to have read),
+  `GREAT_PERSON_IDLE` (a GP other than a General/Admiral on the same tile with
+  full moves since last turn) and `ERA_CHANGED` (high priority: dedication,
+  empty policy slots, idle research/civic). Printed first.
+- **Watch scan** (one extra InGame read): `EMPTY_POLICY_SLOT` (says whether
+  changes are free), `GOVERNOR_POINT_IDLE` (unspent governor points: appoint or
+  promote), `ERA_ENDING_SOON` (era score between the Dark and Golden
+  thresholds within 10 turns of the era's end), `CITY_NOT_OUR_RELIGION` (our
+  cities without our religion's majority, once we founded one),
+  `SIEGE_RING_GAP` (an enemy city at war with 3+ of our military within 2
+  tiles and unzoned ring tiles; rivers stop ZoC, ships zone only water, and
+  the engine's `IsUnderSiege` on the city's district silences the wire when
+  true), `WOUNDED_EXPOSED` also for units under 60% HP
+  within 3 tiles of a walled enemy city, and `RELIGIOUS_UNIT_NEAR` for our Guru
+  within 4 tiles of another religion's apostle, missionary or inquisitor (no
+  war needed for theological combat).
 - **Huts and pins:** the report lists revealed goody huts within 8 tiles of
   our units (nearest unit and nearest scout) and the user's map pins.
 - **Script helpers:** `idle_builders(report)` (builders with charges and moves
@@ -315,23 +339,22 @@ the exact terms of the deal this call built:
 
 ## Known issues
 
-Open as of the end of the Rome game (T213); tool-fix batches B and C
-(December 2026) didn't cover these.
+Open after game 2 (India, T241):
 
-- `assign_governor` can't target a city-state (for Amani); assign her in the
-  game UI or with Lua where `PARAM_PLAYER_ONE` is the city-state's owner.
-- A `march` standing order reports OK for a target the unit can't reach (for
-  example a sea-domain admiral sent inland). Check with
-  `get_pathing_estimate` first.
-- A march's `then` action fires the turn after arrival, not on arrival with
-  moves left.
-- A move onto a tile with any foreign unit, including an ally's, is sent with
-  the attack modifier and reported as `CAPTURE_MOVE`.
+- `assign_governor` with a city-state target (Amani) has a `player_id`
+  parameter but hasn't been checked live.
+- `send_diplomatic_action` delegation, embassy and friendship report ACCEPTED only after a ~1s re-read of gold and the flags (REJECTED or UNCONFIRMED otherwise); the old same-frame "accepted" was wrong (game 3 Russia).
 - `get_world_congress` can't show the agenda before the session opens; read it
   with `Game.GetWorldCongress():GetResolutions(Game.GetLocalPlayer())`
-  (InGame) the turn before (see `rules/lessons.md`).
-- `get_builder_tasks` can suggest mines on forested or rainforest hills.
-- `Plan.load` crashes if `commit_window` in the plan file isn't an object.
+  (InGame) the turn before.
+- Wave-2 guards from December 2026 (pathing moves-left, naval water check,
+  set_map_pin, upgrade resource cost, spy sources gate, floodplain buy guard,
+  hotseat probe, owned-GP modifiers) passed stub tests only; watch them on the
+  first live turns of the next game.
+- Hotseat probe: 4319 listens in single-player too, so the probe only runs on
+  a first-ever connect after 4318 refused 4 times (0.5s apart); once a
+  handshake succeeded, a refused connect is a plain "Cannot connect" error.
+  Live 2026-12-17 at the main menu, an instant reconnect tripped the old probe.
 
 ## Dev notes
 

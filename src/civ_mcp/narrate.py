@@ -5,7 +5,13 @@ All functions are pure: data in, string out. No side effects, no I/O.
 
 from __future__ import annotations
 
+import math
+from typing import TYPE_CHECKING
+
 from civ_mcp import lua as lq
+
+if TYPE_CHECKING:
+    from civ_mcp.lua.great_people import OwnedGreatPerson
 
 
 def narrate_overview(ov: lq.GameOverview) -> str:
@@ -402,11 +408,10 @@ def narrate_cities(
             defense = f" | Gar:{garrison_str}"
         loyalty_str = ""
         if c.loyalty_per_turn < 0 or c.loyalty < 75:
-            flip_info = (
-                f", flips in {c.turns_to_loyalty_flip} turns"
-                if c.turns_to_loyalty_flip > 0
-                else ""
-            )
+            flip_info = ""
+            if c.loyalty_per_turn < 0:
+                turns_to_flip = max(1, math.ceil(c.loyalty / -c.loyalty_per_turn))
+                flip_info = f", flips in {turns_to_flip} turns"
             loyalty_str = f" | !! Loyalty: {c.loyalty:.0f}/{c.loyalty_max:.0f} ({c.loyalty_per_turn:+.1f}/turn{flip_info})"
         # Growth display: show surplus and progress, not just turns
         if c.turns_to_grow <= 0 or c.food_surplus <= 0:
@@ -480,7 +485,10 @@ def narrate_cities(
                 f"    !! PILLAGED TILES: {', '.join(pill_imps)} (send builder to repair)"
             )
         if c.unimproved_resources:
-            res_names = [r.split("@")[0] for r in c.unimproved_resources]
+            res_names = []
+            for r in c.unimproved_resources:
+                name, _, xy = r.partition("@")
+                res_names.append(f"{name} ({xy})" if xy else name)
             lines.append(f"    Needs builder: {', '.join(res_names)} (unimproved)")
     if distances:
         lines.append("")
@@ -515,11 +523,13 @@ def _fmt_range(rng: tuple[int, int]) -> str:
 
 def narrate_combat_estimate(est: lq.CombatEstimate) -> str:
     atk_type = "Ranged" if est.is_ranged else "Melee"
+    if any(m.startswith("theological combat") for m in est.modifiers):
+        atk_type = "Theological"
     mods_str = ", ".join(est.modifiers) if est.modifiers else "none"
     lines = [
         f"Combat Estimate ({atk_type}):",
-        f"  {est.attacker_type} (CS:{est.attacker_cs}, HP:{est.attacker_hp}) vs "
-        f"{est.defender_type} (CS:{est.defender_cs}, HP:{est.defender_hp})",
+        f"  {est.attacker_type} ({'RS' if atk_type == 'Theological' else 'CS'}:{est.attacker_cs}, HP:{est.attacker_hp}) vs "
+        f"{est.defender_type} ({'RS' if atk_type == 'Theological' else 'CS'}:{est.defender_cs}, HP:{est.defender_hp})",
         f"  Modifiers: {mods_str}",
         f"  Est damage to defender: ~{est.est_damage_to_defender}"
         f"{_fmt_range(est.damage_to_defender_range)}",
@@ -529,9 +539,20 @@ def narrate_combat_estimate(est: lq.CombatEstimate) -> str:
             f"  Est damage to attacker: ~{est.est_damage_to_attacker}"
             f"{_fmt_range(est.damage_to_attacker_range)}"
         )
-    if est.est_damage_to_defender >= est.defender_hp:
+    if est.sim:
+        sim = est.sim
+        sim_line = (
+            f"  Engine sim: CS {sim.attacker_cs} vs {sim.defender_cs}, "
+            f"damage to defender {sim.damage_to_defender}"
+        )
+        if not est.is_ranged:
+            sim_line += f", to attacker {sim.damage_to_attacker}"
+        lines.append(sim_line)
+    if est.expected_damage_to_defender >= est.defender_hp:
         lines.append("  -> LIKELY KILL")
-    elif not est.is_ranged and est.est_damage_to_attacker >= est.attacker_hp:
+    elif (
+        not est.is_ranged and est.expected_damage_to_attacker >= est.attacker_hp
+    ):
         lines.append("  -> WARNING: attacker likely dies!")
     return "\n".join(lines)
 
@@ -551,11 +572,14 @@ def narrate_city_production(options: list[lq.ProductionOption]) -> str:
             return f"  {o.item_name} [BUILDING NOW: {o.progress}/{o.cost}{t}]"
         t = f", {o.turns} turns" if o.turns > 0 else ""
         buy = f", buy: {o.gold_cost}g" if o.gold_cost > 0 else ""
+        if o.faith_cost > 0:
+            buy += f", buy: {o.faith_cost} faith"
         tag = " [REPAIR]" if o.is_repair else ""
         coords = ""
         if o.is_repair and o.repair_x is not None:
             coords = f" at ({o.repair_x},{o.repair_y})"
-        return f"  {o.item_name}{tag}{coords} (cost {o.cost}{t}{buy})"
+        no_tile = " (no valid tile)" if o.no_tile else ""
+        return f"  {o.item_name}{tag}{coords} (cost {o.cost}{t}{buy}){no_tile}"
 
     lines = []
     for o in projects:
@@ -907,6 +931,45 @@ def narrate_diplomacy(civs: list[lq.CivInfo]) -> str:
     return "\n".join(lines)
 
 
+def narrate_war_options(w: lq.WarOptions) -> str:
+    def yes_no(flag: bool) -> str:
+        return "yes" if flag else "no"
+
+    lines = [f"WAR OPTIONS vs {w.civ_name} (player {w.player_id})"]
+    lines.append(
+        f"  At war: {yes_no(w.at_war)} | met: {yes_no(w.met)} | "
+        f"can declare war: {yes_no(w.can_declare_war)}"
+    )
+    denounce = "valid" if w.can_denounce else "not valid"
+    if w.can_denounce and w.denounce_grievances >= 0:
+        denounce += f", {w.denounce_grievances} grievances"
+    lines.append(f"  Denounce: {denounce}")
+
+    valid = sorted(
+        (o for o in w.options if o.valid and o.available),
+        key=lambda o: (o.grievances < 0, o.grievances),
+    )
+    if valid:
+        lines.append("  Valid now:")
+        for o in valid:
+            cost = f"{o.grievances} grievances" if o.grievances >= 0 else "cost unknown"
+            mark = " <-- cheapest" if o.cheapest else ""
+            lines.append(f"    DECLARE_{o.war_type}: {cost}{mark}")
+    else:
+        lines.append("  Valid now: none")
+    invalid = [o.war_type for o in w.options if o.available and not o.valid]
+    if invalid:
+        lines.append("  Not valid now: " + ", ".join(invalid))
+    gone = [o.war_type for o in w.options if not o.available]
+    if gone:
+        lines.append("  Not in this ruleset: " + ", ".join(gone))
+    lines.append(
+        'Declare with send_diplomatic_action(player_id, "DECLARE_<TYPE>"); '
+        'denounce with "DENOUNCE".'
+    )
+    return "\n".join(lines)
+
+
 def narrate_diplomacy_sessions(sessions: list[lq.DiplomacySession]) -> str:
     if not sessions:
         return "No pending diplomacy sessions."
@@ -1027,6 +1090,12 @@ def narrate_pending_deals(deals: list[lq.PendingDeal]) -> str:
         lines.append(
             f"\n  From: {d.other_player_name} ({d.other_leader_name}) [player {d.other_player_id}]"
         )
+        if not d.session_open:
+            lines.append(
+                "  (no open diplomacy session found: the offer is queued or its "
+                "screen is up; respond_to_trade needs an open session, so if it "
+                "errors, answer it on screen)"
+            )
 
         # Detect mutual items (same name on both sides — alliances, open borders, joint wars)
         their_names = {i.name for i in d.items_from_them}
@@ -1208,6 +1277,11 @@ def _exclusive_tag(exclusive_to: list[str], gov_type: str) -> str:
     return f" [GOV only: {'/'.join(exclusive_to)}{ours}]"
 
 
+def _civic_established(ch: dict) -> bool:
+    # The engine can flag a completed civic with no civic behind it (civic_type "").
+    return bool(ch.get("civic_done")) and ch.get("civic_type") != ""
+
+
 def _policy_change_line(gov: lq.GovernmentStatus) -> str | None:
     ch = gov.change
     free = lq.policy_change_free(ch)
@@ -1215,7 +1289,7 @@ def _policy_change_line(gov: lq.GovernmentStatus) -> str | None:
         return None
     if free:
         why = (
-            "civic completed" if ch.get("civic_done")
+            "civic completed" if _civic_established(ch)
             else "government changed" if ch.get("gov_changed")
             else "no unlock cost"
         )
@@ -1294,6 +1368,11 @@ def narrate_policies(gov: lq.GovernmentStatus) -> str:
     return "\n".join(lines)
 
 
+def _era_lock(p: lq.GovernorPromotion) -> str:
+    """Prefix for a promotion the game still gates by era; empty once it's open."""
+    return f"[LOCKED until {p.locked_until}] " if p.locked_until else ""
+
+
 def narrate_governors(gov: lq.GovernorStatus) -> str:
     lines = [
         f"Governor Points: {gov.points_available} available, {gov.points_spent} spent"
@@ -1319,7 +1398,7 @@ def narrate_governors(gov: lq.GovernorStatus) -> str:
                 lines.append("    Available promotions:")
                 for p in g.available_promotions:
                     lines.append(
-                        f"      {p.name} ({p.promotion_type}): {p.description}"
+                        f"      {_era_lock(p)}{p.name} ({p.promotion_type}): {p.description}"
                     )
 
     if gov.available_to_appoint:
@@ -1333,7 +1412,7 @@ def narrate_governors(gov: lq.GovernorStatus) -> str:
             if g.promotions:
                 for p in sorted(g.promotions, key=lambda x: (x.level, x.column)):
                     lines.append(
-                        f"    L{p.level}: {p.name} ({p.promotion_type}) — {p.description}"
+                        f"    {_era_lock(p)}L{p.level}: {p.name} ({p.promotion_type}): {p.description}"
                     )
 
     if gov.societies:
@@ -1373,6 +1452,12 @@ def _narrate_societies(societies: list[lq.SecretSociety]) -> list[str]:
 def narrate_unit_promotions(status: lq.UnitPromotionStatus) -> str:
     if not status.promotions:
         if status.xp_needed and status.xp >= status.xp_needed:
+            if status.moves is not None and status.moves <= 0:
+                return (
+                    f"{status.unit_type} (id:{status.unit_id}) is at the XP threshold "
+                    f"({status.xp}/{status.xp_needed}) but has no moves left this turn, "
+                    "so the game offers no promotion now. Promote next turn."
+                )
             return (
                 f"The game offers no promotion for {status.unit_type} (id:{status.unit_id}) "
                 f"right now, though XP is at the threshold ({status.xp}/{status.xp_needed})."
@@ -1401,8 +1486,9 @@ def narrate_city_states(status: lq.EnvoyStatus) -> str:
                 if cs.can_send_envoy and status.tokens_available > 0
                 else ""
             )
+            city = f" (city: {cs.capital_name})" if cs.capital_name else ""
             lines.append(
-                f"  {cs.name} ({cs.city_state_type}) — {cs.envoys_sent} envoys{suz}{can} [player {cs.player_id}]"
+                f"  {cs.name}{city} ({cs.city_state_type}) - {cs.envoys_sent} envoys{suz}{can} [player {cs.player_id}]"
             )
     if status.tokens_available > 0:
         lines.append("\nUse send_envoy(player_id) to send an envoy.")
@@ -1502,8 +1588,14 @@ def narrate_district_advisor(
     for i, p in enumerate(placements, 1):
         adj_parts = [f"{v} {k}" for k, v in p.adjacency.items()]
         adj_str = ", ".join(adj_parts) if adj_parts else "no adjacency"
+        cover = ""
+        if p.regional_range > 0:
+            cover = (
+                f" - covers {p.covers} of our {p.our_cities} cities"
+                f" within {p.regional_range}"
+            )
         lines.append(
-            f"  #{i} ({p.x},{p.y}) Adj: +{p.total_adjacency} ({adj_str}) - {p.terrain_desc}"
+            f"  #{i} ({p.x},{p.y}) Adj: +{p.total_adjacency} ({adj_str}) - {p.terrain_desc}{cover}"
         )
     return "\n".join(lines)
 
@@ -1655,10 +1747,13 @@ def narrate_citizen_audit(audits: list[lq.CitizenAudit]) -> str:
     return "\n".join(lines)
 
 
-def narrate_great_people(gp: list[lq.GreatPersonInfo]) -> str:
-    if not gp:
+def narrate_great_people(
+    gp: list[lq.GreatPersonInfo],
+    owned: "list[OwnedGreatPerson] | None" = None,
+) -> str:
+    if not gp and not owned:
         return "No Great People in timeline."
-    lines = [f"{len(gp)} Great People:"]
+    lines = [f"{len(gp)} Great People:"] if gp else []
     for g in gp:
         progress = f"{g.player_points}/{g.cost}"
         recruit_tag = " [CAN RECRUIT]" if g.can_recruit else ""
@@ -1679,6 +1774,11 @@ def narrate_great_people(gp: list[lq.GreatPersonInfo]) -> str:
         if costs:
             entry += f"\n    Patronize: {' / '.join(costs)}"
         lines.append(entry)
+    if owned:
+        lines.append(f"Owned Great People units ({len(owned)}):")
+        for o in owned:
+            aura = o.aura or "no passive or aura"
+            lines.append(f"  {o.name} at ({o.x},{o.y}): {aura}")
     return "\n".join(lines)
 
 
@@ -1905,8 +2005,14 @@ def _wc_max_votes(status: lq.WorldCongressStatus, favor: int) -> int:
 
 def _wc_rival_line(status: lq.WorldCongressStatus) -> str | None:
     """Each met rival's max votes, and the count that beats the strongest of them."""
-    if not status.rival_favor or len(status.favor_costs) < 2:
+    if not status.rival_favor:
         return None
+    if len(status.favor_costs) < 2:
+        rivals = "; ".join(f"{name} {favor} favor" for name, favor in status.rival_favor)
+        return (
+            f"Rivals: {rivals}. No vote cost table, so max votes and the count "
+            "to beat them are unknown."
+        )
     maxes = [(name, favor, _wc_max_votes(status, favor)) for name, favor in status.rival_favor]
     top = max(m for _, _, m in maxes)
     rivals = "; ".join(f"{name} {favor} favor -> max {m} votes" for name, favor, m in maxes)
@@ -1971,6 +2077,17 @@ def _narrate_special_proposals(proposals: list[lq.CongressProposal]) -> list[str
             f'"target": {p.target_id}, "votes": 1}}]\')'
         )
     return lines
+
+
+def _wc_proposal_vote_tag(p: lq.CongressProposal) -> str:
+    """What the congress does with a regular-session proposal (see __civmcp_wc_cast)."""
+    if p.hostile:
+        return "(not auto-voted: hostile)"
+    if p.hostile_unknown:
+        return "(not auto-voted: could not confirm terms, treated as hostile)"
+    if not p.can_upvote:
+        return "(not auto-voted: up vote blocked)"
+    return "(auto YES)"
 
 
 def narrate_world_congress(status: lq.WorldCongressStatus) -> str:
@@ -2063,7 +2180,10 @@ def narrate_world_congress(status: lq.WorldCongressStatus) -> str:
         else:
             lines.append("\nProposals:")
             for p in status.proposals:
-                lines.append(f"  {p.sender_name} -> {p.target_name}: {p.description}")
+                lines.append(
+                    f"  {p.sender_name} -> {p.target_name}: {p.description} "
+                    f"{_wc_proposal_vote_tag(p)}"
+                )
     elif status.special_session:
         lines.append("")
         lines.append("No proposals are listed for this special session.")
@@ -2092,6 +2212,53 @@ def _space_summary(p: lq.VictoryPlayerProgress) -> str:
     if exo_launched or p.science_vp > 0:
         parts.append(f"Exoplanet ship {p.science_vp:g}/{p.science_vp_needed:g} light years")
     return " | ".join(parts)
+
+
+def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
+    """Original capital of every major civ ever alive, then held/remaining.
+
+    Only living rival civs with a found capital count toward the total,
+    the same set the game's domination check looks at.
+    """
+    caps = vp.original_capitals
+    if not caps:
+        return ["  Original capital data unavailable this turn."]
+    military = {p.player_id: p.military_strength for p in vp.players}
+    me_id = next((c.player_id for c in caps if c.is_us), None)
+    out: list[str] = []
+    for c in caps:
+        if c.city_name:
+            owner = "us" if c.owner_id == me_id else c.owner_name
+            where = f"{c.city_name} ({c.x},{c.y}) owned by {owner}"
+        else:
+            where = "original capital not found"
+        tags = []
+        if c.is_us:
+            tags.append("you")
+        if not c.alive:
+            tags.append("eliminated")
+        if not c.met and not c.is_us:
+            tags.append("not met")
+        tag = f" ({', '.join(tags)})" if tags else ""
+        mil = f" | military {military[c.player_id]}" if c.player_id in military else ""
+        marker = " <--" if c.is_us else ""
+        out.append(f"  {c.civ_name}{tag}: {where}{mil}{marker}")
+
+    rivals = [c for c in caps if not c.is_us and c.alive and c.city_name]
+    held = [c for c in rivals if c.owner_id == me_id]
+    remaining = [c for c in rivals if c.owner_id != me_id]
+    rest = ", ".join(
+        f"{c.city_name} ({c.x},{c.y}) owned by {c.owner_name}" for c in remaining
+    )
+    summary = (
+        f"  Original capitals held: {len(held)}/{len(rivals)}; "
+        f"remaining: {rest or 'none'}"
+    )
+    missing = [c.civ_name for c in caps if not c.is_us and c.alive and not c.city_name]
+    if missing:
+        summary += f" (no capital found for: {', '.join(missing)})"
+    out.append(summary)
+    return out
 
 
 def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
@@ -2178,13 +2345,7 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
     if all_enabled or "VICTORY_CONQUEST" in ev:
         lines.append("")
         lines.append("DOMINATION (own all original capitals)")
-        for p in vp.players:
-            holds = vp.capitals_held.get(p.name, True)
-            status = "holds own capital" if holds else "CAPITAL LOST"
-            marker = " <--" if us and p.player_id == us.player_id else ""
-            lines.append(
-                f"  {p.name}: {status} | military {p.military_strength}{marker}"
-            )
+        lines.extend(_domination_lines(vp))
 
     # --- Culture Victory ---
     if all_enabled or "VICTORY_CULTURE" in ev:

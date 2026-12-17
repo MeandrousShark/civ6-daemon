@@ -263,6 +263,120 @@ print("{SENTINEL}")
 """
 
 
+# City helpers (no braces, so they can sit in f-strings): the city on or next to a tile
+# and its "Religion:followers" list.
+_LUA_CITY_RELIGION = """
+local function civmcpCityNear(x, y)
+    local c = nil
+    pcall(function() c = Cities.GetCityInPlot(x, y) end)
+    if c then return c end
+    for d = 0, 5 do
+        local p = Map.GetAdjacentPlot(x, y, d)
+        if p then
+            pcall(function() c = Cities.GetCityInPlot(p:GetX(), p:GetY()) end)
+            if c then return c end
+        end
+    end
+    return nil
+end
+local function civmcpCityCounts(c)
+    local parts = {}
+    pcall(function()
+        for _, r in ipairs(c:GetReligion():GetReligionsInCity() or {}) do
+            if r.Religion >= 0 then
+                local rn = GameInfo.Religions[r.Religion]
+                table.insert(parts, (rn and Locale.Lookup(rn.Name) or "Unknown") .. ":" .. r.Followers)
+            end
+        end
+    end)
+    if #parts == 0 then return "none" end
+    return table.concat(parts, ",")
+end
+"""
+
+
+def build_remove_heresy(unit_index: int) -> str:
+    """Inquisitor removes other religions from the city it stands in or next to (InGame).
+
+    Prints ``OK:HERESY_REMOVAL|label|city|before counts|x|y``. The followers change
+    after the turn processes the order, so the after-counts come from
+    build_city_religion_counts.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+{_LUA_CITY_RELIGION}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+if unit:GetMovesRemaining() <= 0 then
+    {_bail_lua('"ERR:NO_MOVES|" .. uName .. " has no moves remaining; wait until next turn"')}
+end
+local opRow = GameInfo.UnitOperations["UNITOPERATION_REMOVE_HERESY"]
+if not opRow then {_bail("ERR:CANNOT_REMOVE_HERESY|UNITOPERATION_REMOVE_HERESY not found in GameInfo")} end
+if not UnitManager.CanStartOperation(unit, opRow.Hash, nil, true) then
+    {_bail_lua('"ERR:CANNOT_REMOVE_HERESY|" .. uName .. " at (" .. ux .. "," .. uy .. ") cannot remove heresy: it must be an Inquisitor in or next to a city that has followers of another religion, with moves left."')}
+end
+local city = civmcpCityNear(ux, uy)
+local cityName = city and Locale.Lookup(city:GetName()) or "unknown city"
+local before = city and civmcpCityCounts(city) or "unknown"
+local uLabel = Locale.Lookup(unit:GetName())
+UnitManager.RequestOperation(unit, opRow.Hash)
+print("OK:HERESY_REMOVAL|" .. uLabel .. "|" .. cityName .. "|" .. before .. "|" .. ux .. "|" .. uy)
+print("{SENTINEL}")
+"""
+
+
+def build_city_religion_counts(x: int, y: int) -> str:
+    """Followers per religion in the city on or next to (x, y) (InGame).
+
+    Prints ``CITYREL|name|Religion:n,Religion:n`` or ``CITYREL|none``.
+    """
+    return f"""
+{_LUA_CITY_RELIGION}
+local city = civmcpCityNear({int(x)}, {int(y)})
+if city then
+    print("CITYREL|" .. Locale.Lookup(city:GetName()) .. "|" .. civmcpCityCounts(city))
+else
+    print("CITYREL|none")
+end
+print("{SENTINEL}")
+"""
+
+
+def build_launch_inquisition(unit_index: int) -> str:
+    """Apostle launches the Inquisition and is consumed (InGame).
+
+    Needs an Apostle with all its spread charges, and refuses before sending
+    anything if the engine says the operation is not available.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+if uName ~= "UNIT_APOSTLE" then
+    {_bail_lua('"ERR:CANNOT_LAUNCH_INQUISITION|Only an Apostle can launch the Inquisition, not " .. uName')}
+end
+local charges = unit:GetSpreadCharges()
+local maxCharges = uInfo.SpreadCharges or 3
+if charges < maxCharges then
+    {_bail_lua('"ERR:NOT_FRESH|The Apostle has used " .. (maxCharges - charges) .. " of its " .. maxCharges .. " spread charges; launching the Inquisition needs a fresh Apostle."')}
+end
+if unit:GetMovesRemaining() <= 0 then
+    {_bail("ERR:NO_MOVES|Apostle has no moves remaining; wait until next turn")}
+end
+local opRow = GameInfo.UnitOperations["UNITOPERATION_LAUNCH_INQUISITION"]
+if not opRow then {_bail("ERR:CANNOT_LAUNCH_INQUISITION|UNITOPERATION_LAUNCH_INQUISITION not found in GameInfo")} end
+if not UnitManager.CanStartOperation(unit, opRow.Hash, nil, true) then
+    {_bail_lua('"ERR:CANNOT_LAUNCH_INQUISITION|Cannot launch the Inquisition from (" .. ux .. "," .. uy .. "): the Inquisition may already be launched, or the Apostle must be in a valid city (check the in-game action)."')}
+end
+local uLabel = Locale.Lookup(unit:GetName())
+UnitManager.RequestOperation(unit, opRow.Hash)
+print("OK:INQUISITION_LAUNCHED|" .. uLabel .. " launched the Inquisition at (" .. ux .. "," .. uy .. "); the Apostle is consumed. Inquisitors can now be bought.")
+print("{SENTINEL}")
+"""
+
+
 def parse_pantheon_status_response(lines: list[str]) -> PantheonStatus:
     """Parse STATUS| and BELIEF| lines from build_pantheon_status_query."""
     has_pantheon = False
@@ -400,3 +514,89 @@ def parse_religion_status_response(lines: list[str]) -> ReligionStatus:
                     )
                 )
     return ReligionStatus(cities=cities, summary=summary)
+
+
+# A foreign religious unit this close to one of our cities is worth a warning.
+RELIGIOUS_UNIT_NEAR_DIST = 2
+
+
+def build_religion_watch_query() -> str:
+    """InGame: our founded religion, each city's majority, rival religious units near our cities.
+
+    Prints ``RELFOUNDED|religion_type`` (empty when we founded none),
+    ``RELCITY|city_id|majority_type`` (empty for no majority), and
+    ``RELUNIT|owner_id|owner|unit_type|x|y|religion_type|city_id|dist`` for each
+    visible foreign unit with ReligiousStrength within RELIGIOUS_UNIT_NEAR_DIST
+    of one of our cities. ``RELWATCH|1`` ends a complete scan.
+    """
+    return """
+local me = Game.GetLocalPlayer()
+local function relType(idx)
+    if idx == nil or idx < 0 then return "" end
+    local r = GameInfo.Religions[idx]
+    return r and r.ReligionType or ""
+end
+print("RELFOUNDED|" .. relType(Players[me]:GetReligion():GetReligionTypeCreated()))
+local mine = {}
+for _, c in Players[me]:GetCities():Members() do
+    local ok, maj = pcall(function() return c:GetReligion():GetMajorityReligion() end)
+    if ok then print("RELCITY|" .. c:GetID() .. "|" .. relType(maj)) end
+    mine[#mine + 1] = {c:GetID(), c:GetX(), c:GetY()}
+end
+local vis = PlayersVisibility[me]
+for pid = 0, 62 do
+    local p = Players[pid]
+    if pid ~= me and p and p:IsAlive() then
+        local cfg = PlayerConfigurations[pid]
+        local owner = cfg and Locale.Lookup(cfg:GetCivilizationShortDescription()) or "?"
+        for _, u in p:GetUnits():Members() do
+            local ux, uy = u:GetX(), u:GetY()
+            local e = GameInfo.Units[u:GetType()]
+            if ux ~= -9999 and e and (e.ReligiousStrength or 0) > 0 and vis:IsVisible(ux, uy) then
+                local bc, bd = nil, 999
+                for _, m in ipairs(mine) do
+                    local d = Map.GetPlotDistance(ux, uy, m[2], m[3])
+                    if d < bd then bc, bd = m[1], d end
+                end
+                if bc and bd <= {NEAR} then
+                    local ok, rel = pcall(function() return u:GetReligionType() end)
+                    print("RELUNIT|" .. pid .. "|" .. owner:gsub("|", "/") .. "|" .. e.UnitType .. "|" .. ux .. "|" .. uy .. "|" .. relType(ok and rel or -1) .. "|" .. bc .. "|" .. bd)
+                end
+            end
+        end
+    end
+end
+print("RELWATCH|1")
+print("{SENTINEL}")
+""".replace("{NEAR}", str(RELIGIOUS_UNIT_NEAR_DIST)).replace("{SENTINEL}", SENTINEL)
+
+
+def parse_religion_watch(lines: list[str]) -> dict | None:
+    """Parse build_religion_watch_query; None when the scan did not finish."""
+    out: dict = {"founded": "", "cities": [], "units": []}
+    done = False
+    for line in lines:
+        p = line.strip().split("|")
+        try:
+            if p[0] == "RELFOUNDED" and len(p) >= 2:
+                out["founded"] = p[1]
+            elif p[0] == "RELCITY" and len(p) >= 3:
+                out["cities"].append({"city_id": int(p[1]), "majority": p[2]})
+            elif p[0] == "RELUNIT" and len(p) >= 9:
+                out["units"].append(
+                    {
+                        "owner_id": int(p[1]),
+                        "owner": p[2],
+                        "unit_type": p[3],
+                        "x": int(p[4]),
+                        "y": int(p[5]),
+                        "religion": p[6],
+                        "city_id": int(p[7]),
+                        "distance": int(p[8]),
+                    }
+                )
+            elif p[0] == "RELWATCH" and len(p) >= 2 and p[1] == "1":
+                done = True
+        except ValueError:
+            continue
+    return out if done else None

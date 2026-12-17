@@ -300,7 +300,7 @@ BLOCKING_TOOL_MAP: dict[str, str] = {
     "ENDTURN_BLOCKING_FILL_CIVIC_SLOT": "Use get_policies() then set_policies()",
     "ENDTURN_BLOCKING_PRODUCTION": "Use set_city_production()",
     "ENDTURN_BLOCKING_RESEARCH": "Use set_research()",
-    "ENDTURN_BLOCKING_CIVIC": "Use set_research(category='civic')",
+    "ENDTURN_BLOCKING_CIVIC": "Use set_research(category='civic'). Policy changes are free this turn: re-slot cards (get_policies).",
     "ENDTURN_BLOCKING_UNITS": "Move or skip remaining units",
     "ENDTURN_BLOCKING_PANTHEON": "Use get_pantheon_beliefs() then choose_pantheon(belief_type=...)",
     "ENDTURN_BLOCKING_STACKED_UNITS": "Move units — cannot stack military units",
@@ -312,5 +312,5 @@ BLOCKING_TOOL_MAP: dict[str, str] = {
     "ENDTURN_BLOCKING_CONSIDER_RAZE_CITY": "Use city_action(city_id=..., action='keep') or 'raze'/'liberate'",
     "ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY": "Use city_action(city_id=..., action='keep') or 'reject'",
     "ENDTURN_BLOCKING_GIVE_INFLUENCE_TOKEN": "Use get_city_states() then send_envoy(player_id=...)",
-    "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE": "Auto-resolved: spy chooses fastest escape route",
+    "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE": "Ask the user to pick the spy's escape route in the game UI",
 }

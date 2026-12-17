@@ -78,6 +78,20 @@ def test_siege_ring_gaps():
     assert "GetAdjacentPlot(5, 5, d)" in code and code.rstrip().endswith('print("---END---")')
 
 
+def test_siege_ring_query_asks_the_engine_siege_flag_of_the_city_district():
+    code = helpers.siege_ring_query(5, 5)
+    assert "Cities.GetCityInPlot(5, 5)" in code and "GetDistrictID()" in code
+    assert "IsUnderSiege()" in code and 'print("SIEGE|" .. verdict)' in code
+    assert "IsRiverCrossingToPlot" in code and "IsWater()" in code
+
+
+def test_parse_siege_verdict():
+    assert helpers.parse_siege_verdict(["GAP|1|2", "SIEGE|1", "---END---"]) is True
+    assert helpers.parse_siege_verdict(["SIEGE|0", "---END---"]) is False
+    for lines in (["SIEGE|?", "---END---"], ["---END---"], ["SIEGE|1|x"], ["siege|1"], []):
+        assert helpers.parse_siege_verdict(lines) is None, lines
+
+
 def test_river_safe_tiles():
     civ = FakeCiv(["SAFE|1|2", "SAFE|3|4", "---END---"])
     assert helpers.river_safe_tiles(civ, 2, 2) == [(1, 2), (3, 4)]

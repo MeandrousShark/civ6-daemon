@@ -10,13 +10,14 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from civ_mcp.lua.models import UNWORKABLE_PRIORITIES
-from civ_mcp.scripting import helpers
+from civ_mcp.scripting import helpers, stats
 
 PRIORITY_ORDER = {"amenity": -1, "urgent": 0, "high": 1, "normal": 2}
 DIGEST_DIPLOMACY_LINES = 40
@@ -101,10 +102,19 @@ class Plan:
             if strict:
                 raise PlanError(f"plan file {plan.path} is not a JSON object")
             return plan
+        # A hand-edited non-dict section is kept under "raw" rather than crashing.
         strat = _default_strategy()
-        strat.update(data.get("strategy") or {})
+        raw_strat = data.get("strategy") or {}
+        if isinstance(raw_strat, dict):
+            strat.update(raw_strat)
+        else:
+            strat["raw"] = raw_strat
         cw = _default_strategy()["commit_window"]
-        cw.update(strat.get("commit_window") or {})
+        raw_cw = strat.get("commit_window") or {}
+        if isinstance(raw_cw, dict):
+            cw.update(raw_cw)
+        else:
+            cw["raw"] = raw_cw
         strat["commit_window"] = cw
         plan.strategy = strat
         plan.city_queues = {str(k): list(v) for k, v in (data.get("city_queues") or {}).items()}
@@ -261,6 +271,24 @@ def prune_user_units(plan: Plan, unit_ids: Any) -> list[str]:
             plan.user_units.remove(uid)
             lines.append(f"DROP user unit {uid}: no longer exists")
     return lines
+
+
+def _unreachable_reason(civ: Any, uid: Any, tx: int, ty: int) -> str | None:
+    """Why a march target can't be reached, or None when it can or the check can't run."""
+    try:
+        # Same unit_index the server derives from a composite unit id
+        rows = civ.q("get_pathing_estimates", pairs=f"{int(uid) % 65536}:{tx}:{ty}") or []
+    except Exception:
+        return None
+    if rows and _get(rows[0], "turns") == -1:
+        return f"no path to ({tx},{ty})"
+    return None
+
+
+def _arrived_at(res: Any, tx: int, ty: int) -> bool:
+    """True when a move result reports the unit standing on the target."""
+    m = re.search(r"now_at:(\d+),(\d+)", str(res))
+    return bool(m) and (int(m.group(1)), int(m.group(2))) == (tx, ty)
 
 
 def apply_standing_orders(
@@ -456,31 +484,38 @@ def apply_standing_orders(
                 continue
             tx, ty = o.get("x"), o.get("y")
             ux, uy = _get(u, "x"), _get(u, "y")
-            if (ux, uy) == (tx, ty):
-                then = o.get("then")
-                if then:
-                    res = civ.tool("unit_action", unit_id=uid, action=then)
-                    if _is_error(res):
-                        lines.append(
-                            f"FAIL unit {uid} at ({tx},{ty}): {then} ({_head(res)}); "
-                            "order kept"
-                        )
-                        continue
-                del plan.unit_orders[uid_s]
-                dirty = True
-                lines.append(f"ARRIVED unit {uid} at ({tx},{ty})" + (f", {then}" if then else ""))
-                continue
-            if (ux, uy) in hot or (tx, ty) in hot:
-                lines.append(f"SKIP march unit {uid}: hot zone")
-                continue
-            if (_get(u, "moves") or 0) <= 0:
-                lines.append(f"WAIT unit {uid}: no moves left")
-                continue
-            res = civ.tool("unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty)
-            lines.append(
-                f"{'FAIL' if _is_error(res) else 'OK'} march unit {uid} -> ({tx},{ty})"
-                + (f" {_head(res)}" if _is_error(res) else "")
-            )
+            if (ux, uy) != (tx, ty):
+                if (ux, uy) in hot or (tx, ty) in hot:
+                    lines.append(f"SKIP march unit {uid}: hot zone")
+                    continue
+                if (_get(u, "moves") or 0) <= 0:
+                    lines.append(f"WAIT unit {uid}: no moves left")
+                    continue
+                why = _unreachable_reason(civ, uid, tx, ty)
+                if why:
+                    lines.append(f"FAIL march unit {uid} -> ({tx},{ty}): {why}; order kept")
+                    continue
+                res = civ.tool("unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty)
+                failed = _is_error(res) or "|BLOCKED" in str(res)
+                lines.append(
+                    f"{'FAIL' if failed else 'OK'} march unit {uid} -> ({tx},{ty})"
+                    + (f" {_head(res)}" if failed else "")
+                )
+                # A unit that arrived this turn runs its "then" now, not next turn
+                if failed or not _arrived_at(res, tx, ty):
+                    continue
+            then = o.get("then")
+            if then:
+                res = civ.tool("unit_action", unit_id=uid, action=then)
+                if _is_error(res):
+                    lines.append(
+                        f"FAIL unit {uid} at ({tx},{ty}): {then} ({_head(res)}); "
+                        "order kept"
+                    )
+                    continue
+            del plan.unit_orders[uid_s]
+            dirty = True
+            lines.append(f"ARRIVED unit {uid} at ({tx},{ty})" + (f", {then}" if then else ""))
 
     if dirty and not dry_run:
         plan.save()
@@ -531,12 +566,13 @@ def _diplomacy_lines(civs: list[Any]) -> list[str]:
             continue
         pid, name = _get(c, "player_id"), _get(c, "civ_name")
         offered = _get(c, "available_actions") or []
-        if not (_get(c, "has_delegation") or _get(c, "has_embassy")) and not _get(c, "is_at_war"):
-            if "DIPLOMATIC_DELEGATION" in offered:
+        if not _get(c, "has_embassy") and not _get(c, "is_at_war"):
+            has_del = _get(c, "has_delegation")
+            if not has_del and "DIPLOMATIC_DELEGATION" in offered:
                 out.append(f"- send DIPLOMATIC_DELEGATION (25g) to {name} (player {pid})")
             elif "RESIDENT_EMBASSY" in offered:
                 out.append(f"- send RESIDENT_EMBASSY (50g) to {name} (player {pid})")
-            else:
+            elif not has_del:
                 out.append(f"- {name} (player {pid}): no delegation or embassy, none offered now")
         if _get(c, "diplomatic_state") == "FRIENDLY":
             out.append(
@@ -551,6 +587,63 @@ def _diplomacy_block(civ: Any) -> list[str]:
     except Exception as e:
         return [f"Diplomacy: unavailable ({_head(e)})"]
     return ["Diplomacy:"] + lines if lines else ["Diplomacy: nothing pending"]
+
+
+def _city_line(turn: int, cities: Any) -> str:
+    if cities is None:
+        return "Cities: unknown"
+    marks = []
+    for bt, need, label in stats.BENCHMARKS:
+        if turn < bt:
+            marks.append(f"T{bt} {label} due")
+        else:
+            marks.append(f"T{bt} {label} {'ok' if cities >= need else 'BEHIND'}")
+    return f"Cities {cities} at T{turn} (Deity): " + ", ".join(marks)
+
+
+def _focus_line(civ: Any) -> str:
+    try:
+        rows = civ.q("get_citizen_audit") or []
+    except Exception as e:
+        return f"Focus: unavailable ({_head(e)})"
+    if not rows:
+        return "Focus: no city data"
+    off = [
+        str(_get(r, "name"))
+        for r in rows
+        if not {"FOOD", "PRODUCTION"} <= set(_get(r, "favored") or [])
+    ]
+    if not off:
+        return f"Focus: all {len(rows)} cities on food + production"
+    more = "..." if len(off) > 5 else ""
+    return (
+        f"Focus: {len(off)} of {len(rows)} not on food + production "
+        f"({', '.join(off[:5])}{more})"
+    )
+
+
+def _swap_line(civ: Any) -> str:
+    try:
+        rows = civ.q("get_tile_swap_audit") or []
+    except Exception as e:
+        return f"Tile swaps: unavailable ({_head(e)})"
+    n = sum(1 for r in rows if _get(r, "swappable") is True)
+    if not n:
+        return "Tile swaps: no ring-4+ tiles to take"
+    return f"Tile swaps: {n} ring-4+ tile(s) another city can take (swap_tile)"
+
+
+def _spy_line(civ: Any) -> str:
+    try:
+        spies, cap = civ.q("get_spies_with_capacity")
+        count, capacity = (cap[0], cap[1]) if cap is not None else (len(spies), None)
+    except Exception as e:
+        return f"Spies: unavailable ({_head(e)})"
+    if capacity is None:
+        return f"Spies: {count} (capacity unreadable)"
+    if count < capacity:
+        return f"Spies: {count} of {capacity} capacity, {capacity - count} slot(s) empty"
+    return f"Spies: {count} of {capacity} capacity"
 
 
 def review_digest(civ: Any, plan: Plan | None = None) -> str:
@@ -570,6 +663,10 @@ def review_digest(civ: Any, plan: Plan | None = None) -> str:
         f"cities {_get(ov, 'num_cities')}, research {_get(ov, 'current_research')}, "
         f"era {_get(ov, 'era_name')} {_get(ov, 'era_score')}"
     )
+    out.append(_city_line(turn, _get(ov, "num_cities")))
+    out.append(_focus_line(civ))
+    out.append(_swap_line(civ))
+    out.append(_spy_line(civ))
     out.append("-- Victory progress --")
     out.append(str(civ.tool("get_victory_progress")).strip())
     out += _diplomacy_block(civ)

@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from civ_mcp.lua.diplomacy import DIPLO_ACTION_ALIASES
+
 PRE_SAVE_PREFIX = "0_MCPPRE_"
 PRE_SAVE_KEEP = 3
 
@@ -48,6 +50,11 @@ def _is_war_or_denounce(action: str) -> bool:
     )
 
 
+def _diplo_action(params: dict[str, Any]) -> str:
+    a = _s(params, "action").upper()
+    return DIPLO_ACTION_ALIASES.get(a, a)
+
+
 def result_head(result: Any) -> str:
     text = str(result).strip()
     first = text.splitlines()[0] if text else ""
@@ -81,7 +88,7 @@ def is_spending(name: str, params: dict[str, Any]) -> bool:
     if name in ("purchase_item", "patronize_great_person"):
         return _s(params, "yield_type", "YIELD_GOLD").upper() != FAITH
     if name == "send_diplomatic_action":
-        return _s(params, "action").upper() in FIXED_PRICES
+        return _diplo_action(params) in FIXED_PRICES
     if name == "respond_to_trade":
         return _accepts(params)
     return True
@@ -89,7 +96,7 @@ def is_spending(name: str, params: dict[str, Any]) -> bool:
 
 def fixed_price(name: str, params: dict[str, Any]) -> int | None:
     if name == "send_diplomatic_action":
-        return FIXED_PRICES.get(_s(params, "action").upper())
+        return FIXED_PRICES.get(_diplo_action(params))
     if name == "propose_trade":
         return _offer_gold(params)
     return None

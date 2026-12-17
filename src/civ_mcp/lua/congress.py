@@ -667,6 +667,9 @@ def parse_special_session_state(lines: list[str]) -> dict | None:
 # from prefs (or the default spread), submits like WorldCongressPopup OnAccept,
 # and records the vote turn. resume=true also sends ACTION_ENDTURN, which
 # OnAccept uses to move the congress turn segment on.
+# Also casts a free yes on each non-hostile proposal, and returns that count as
+# the 5th value (nil when the proposal list can't be read). Needs
+# _LUA_PROPOSAL_HELPERS defined earlier in the same chunk.
 # Returns cast, spent, held, info. When prefs were given but match no resolution
 # (held "nomatch"), or a matched pref names a target that is not on its
 # resolution (held "badtarget", info = list of "hash|value"), nothing is voted or
@@ -766,6 +769,34 @@ function __civmcp_wc_cast(prefs, resume)
         cast = cast + 1
     end
 
+    -- A free yes on each proposal that is not hostile. Same pair-keyed vote as the
+    -- special session. A pair with any hostile, unreadable or blocked proposal gets none.
+    local propYes = nil
+    local agenda = getAgenda(wc, me)
+    if agenda then
+        propYes = 0
+        local yes, skip = {}, {}
+        forEachIn(agenda, function(prop)
+            if prop.Disabled then return end
+            local k = propKey(prop)
+            local canUp = voteRights(prop)
+            if canUp and warRisk(prop, false) == "no" then
+                if not skip[k] then yes[k] = {s = propSender(prop), t = propTarget(prop)} end
+            else
+                skip[k] = true
+                yes[k] = nil
+            end
+        end)
+        for _, pv in pairs(yes) do
+            local kParams = {}
+            kParams[PlayerOperations.PARAM_PLAYER_ONE] = (pv.s ~= -1) and pv.s or nil
+            kParams[PlayerOperations.PARAM_PLAYER_TWO] = (pv.t ~= -1) and pv.t or nil
+            kParams[PlayerOperations.PARAM_WORLD_CONGRESS_VOTES] = 1
+            UI.RequestPlayerOperation(me, PlayerOperations.WORLD_CONGRESS_DISCUSSION_VOTE, kParams)
+            propYes = propYes + 1
+        end
+    end
+
     UI.RequestPlayerOperation(me, PlayerOperations.WORLD_CONGRESS_SUBMIT_TURN, {})
     if resume then UI.RequestAction(ActionTypes.ACTION_ENDTURN) end
 
@@ -774,7 +805,7 @@ function __civmcp_wc_cast(prefs, resume)
     __civmcp_wc_votes = nil
     pcall(function() Events.WorldCongressStage1.Remove(__civmcp_wc_handler) end)
     __civmcp_wc_handler = nil
-    return cast, spent, nil, {}
+    return cast, spent, nil, {}, propYes
 end
 """
 
@@ -792,8 +823,8 @@ def build_cast_wc_votes_now(allow_recast: bool = False) -> str:
     already voted this turn but the game is still in the first session stage
     (the earlier submit did not resolve it). end_turn never re-casts.
 
-    Prints one of: ``OK:WC_VOTES_CAST|resolutions|favor_spent``,
-    ``WC_ALREADY_VOTED``, ``WC_NO_VOTER``, ``WC_NOT_IN_PROGRESS``,
+    Prints one of: ``OK:WC_VOTES_CAST|resolutions|favor_spent[|proposals_yes:N]``
+    (the suffix only when the game gave a proposal list), ``WC_ALREADY_VOTED``, ``WC_NO_VOTER``, ``WC_NOT_IN_PROGRESS``,
     ``WC_SPECIAL_SESSION`` (stage 2, proposals; not handled here),
     ``WC_NO_MATCH`` (queued hashes match nothing on the agenda; nothing cast), or
     ``WC_BAD_TARGET|hash|value`` lines (a target is not on its resolution; nothing cast).
@@ -818,13 +849,15 @@ if stage ~= 1 then print("WC_NOT_IN_PROGRESS") print("{SENTINEL}") return end
 if __civmcp_wc_handler == nil or type(__civmcp_wc_cast) ~= "function" then
     print("WC_NO_VOTER") print("{SENTINEL}") return
 end
-local cast, spent, held, info = __civmcp_wc_cast(__civmcp_wc_votes, true)
+local cast, spent, held, info, propYes = __civmcp_wc_cast(__civmcp_wc_votes, true)
 if held == "nomatch" then
     print("WC_NO_MATCH")
 elseif held == "badtarget" then
     for _, b in ipairs(info) do print("WC_BAD_TARGET|" .. b) end
 else
-    print("OK:WC_VOTES_CAST|" .. cast .. "|" .. spent)
+    local line = "OK:WC_VOTES_CAST|" .. cast .. "|" .. spent
+    if propYes then line = line .. "|proposals_yes:" .. propYes end
+    print(line)
 end
 print("{SENTINEL}")
 """
@@ -952,6 +985,7 @@ if __civmcp_wc_handler then
 end
 
 __civmcp_wc_votes = {prefs_lua}
+{_LUA_PROPOSAL_HELPERS}
 {_WC_CAST_LUA}
 
 local function handler()

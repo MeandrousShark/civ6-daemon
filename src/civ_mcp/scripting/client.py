@@ -111,11 +111,11 @@ class Civ:
     def tools(self) -> list[Obj]:
         return wrap(self.call("tools"))
 
-    def tool(self, name: str, **params: Any) -> str:
+    def tool(self, name: str, /, **params: Any) -> str:
         clean = {k: v for k, v in params.items() if v is not None}
         return self.call("tool", name=name, params=clean)
 
-    def q(self, method: str, **params: Any) -> Any:
+    def q(self, method: str, /, **params: Any) -> Any:
         clean = {k: v for k, v in params.items() if v is not None}
         return wrap(self.call("query", method=method, params=clean))
 

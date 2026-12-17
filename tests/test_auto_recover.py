@@ -161,18 +161,18 @@ class TestConnectionFailures:
             assert AUTO_RECOVER_ENV in r
             assert "EnableTuner=1" in r
             assert "call any tool again" in r
-            assert 'restart_and_load("0_MCP_0042")' in r
+            assert "ask the user to reload 0_MCP_0042" in r
         assert "5 tool calls in a row" in results[4]
         assert "7 tool calls in a row" in results[6]
 
     def test_default_without_a_known_turn_suggests_latest_save(self, harness):
         harness.ctx.request_context.lifespan_context.logger._turn = None
         (harness.tmp / "0_MCP_0007.Civ6Save").touch()
-        assert 'restart_and_load("0_MCP_0007")' in failing_read(harness, 5)[-1]
+        assert "ask the user to reload 0_MCP_0007" in failing_read(harness, 5)[-1]
 
     def test_default_with_no_saves_still_gives_advice(self, harness):
         harness.ctx.request_context.lifespan_context.logger._turn = None
-        assert "restart_and_load() kills it" in failing_read(harness, 5)[-1]
+        assert "ask the user to reload the most recent autosave" in failing_read(harness, 5)[-1]
 
     def test_success_resets_the_count(self, harness):
         async def ok():
@@ -216,7 +216,7 @@ class TestEndTurnHang:
         assert not result.startswith("HANG:")
         assert "turn is still 57" in result
         assert "Nothing was restarted" in result
-        assert 'restart_and_load("0_MCP_0057")' in result
+        assert "ask the user to reload 0_MCP_0057" in result
         assert "not found" not in result
         # the game-over recheck still ran on the raw marker
         harness.game.check_game_over.assert_awaited()
@@ -285,5 +285,5 @@ class TestEndTurnHang:
 class TestHangHelp:
     def test_linux_style_save_name(self):
         text = server._hang_help("HANG:9:AutoSave_0009|whatever", True)
-        assert 'restart_and_load("AutoSave_0009")' in text
+        assert "ask the user to reload AutoSave_0009" in text
         assert "turn is still 9" in text

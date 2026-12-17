@@ -12,6 +12,8 @@ from civ_mcp.lua._helpers import (
     _lua_get_city,
     _lua_get_unit,
     lua_ident,
+    lua_int,
+    lua_str,
 )
 from civ_mcp.lua.models import (
     DistrictPlacement,
@@ -634,11 +636,28 @@ local function engineAdj(plot, yIdx)
     if ok and type(v) == "number" then return v end
     return nil
 end
+-- Regional range: the widest RegionalRange among this district's buildings (Factory 6, Aquarium 9)
+local regRange = 0
+pcall(function()
+    for b in GameInfo.Buildings() do
+        if b.PrereqDistrict == "{district_type}" and (b.RegionalRange or 0) > regRange then regRange = b.RegionalRange end
+    end
+end)
+local ourCityXY = {{}}
+if regRange > 0 then
+    pcall(function()
+        for _, c in Players[Game.GetLocalPlayer()]:GetCities():Members() do
+            table.insert(ourCityXY, {{c:GetX(), c:GetY()}})
+        end
+    end)
+end
 local results = {{}}
 local dType = "{district_type}"
+-- Coast districts (Harbor, Water Park) are placed on water; land districts skip it
+local dCoast = dist.Coast == true or dist.Coast == 1
 for _, pIdx in ipairs(plotIndices) do
     local plot = Map.GetPlotByIndex(pIdx)
-    if plot and not plot:IsWater() and not plot:IsImpassable() and not plot:IsMountain() then
+    if plot and (dCoast or not plot:IsWater()) and not plot:IsImpassable() and not plot:IsMountain() then
         local px, py = plot:GetX(), plot:GetY()
         local adj_s, adj_p, adj_g, adj_f, adj_c = 0, 0, 0, 0, 0
         local mountains, jungles, forests, districts, rivers = 0, 0, 0, 0, 0
@@ -731,13 +750,21 @@ for _, pIdx in ipairs(plotIndices) do
         local fInfo2 = nil
         if plot:GetFeatureType() >= 0 then fInfo2 = GameInfo.Features[plot:GetFeatureType()] end
         if fInfo2 then terrain = terrain .. " " .. Locale.Lookup(fInfo2.Name) end
-        table.insert(results, {{x=px, y=py, total=total, yields=table.concat(parts, ";"), terrain=terrain}})
+        local cover = ""
+        if regRange > 0 then
+            local cnt = 0
+            for _, cxy in ipairs(ourCityXY) do
+                if Map.GetPlotDistance(px, py, cxy[1], cxy[2]) <= regRange then cnt = cnt + 1 end
+            end
+            cover = cnt .. "/" .. #ourCityXY .. "/" .. regRange
+        end
+        table.insert(results, {{x=px, y=py, total=total, yields=table.concat(parts, ";"), terrain=terrain, cover=cover}})
     end
 end
 table.sort(results, function(a, b) return a.total > b.total end)
 for i = 1, math.min(#results, 10) do
     local r = results[i]
-    print("DPLOT|" .. r.x .. "," .. r.y .. "|" .. string.format("%d", r.total) .. "|" .. r.yields .. "|" .. r.terrain)
+    print("DPLOT|" .. r.x .. "," .. r.y .. "|" .. string.format("%d", r.total) .. "|" .. r.yields .. "|" .. r.terrain .. "|" .. r.cover)
 end
 print("{SENTINEL}")
 """
@@ -1328,13 +1355,18 @@ if hut ~= nil and #mine > 0 then
             local plot = Map.GetPlotByIndex(idx)
             if plot:GetImprovementType() == hut.Index then
                 local hx, hy = plot:GetX(), plot:GetY()
-                local near, scout, nd, sd = nil, nil, 999, 999
+                local near, nd = nil, 999
                 for _, m in ipairs(mine) do
                     local d = Map.GetPlotDistance(hx, hy, m[3], m[4])
                     if d < nd then near, nd = m, d end
-                    if m[5] and d < sd then scout, sd = m, d end
                 end
                 if near and nd <= {MAXD} then
+                    -- a recon unit that is already the nearest is not listed again as the scout
+                    local scout, sd = nil, 999
+                    for _, m in ipairs(mine) do
+                        local d = Map.GetPlotDistance(hx, hy, m[3], m[4])
+                        if m[5] and m[1] ~= near[1] and d < sd then scout, sd = m, d end
+                    end
                     local s = "||"
                     if scout and sd <= {MAXD} then s = scout[1] .. "|" .. scout[2] .. "|" .. sd end
                     print("HUT|" .. hx .. "|" .. hy .. "|" .. near[1] .. "|" .. near[2] .. "|" .. nd .. "|" .. s)
@@ -1388,6 +1420,171 @@ if ok and pins then
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
+
+
+def build_set_map_pin(x: int, y: int, name: str, icon: str, overwrite: bool) -> str:
+    """InGame: name a map pin at (x, y) with an icon, as the game's pin popup does.
+
+    An existing pin at the tile with another name is refused unless overwrite is set, and so is a
+    pin list that can't be read (its existing name can't be checked). A tile off the map is refused
+    either way. Pins are read with pairs over GetMapPins (``#pins`` reports 0). Prints
+    ``OK:PIN|x,y|name`` or an ERR line.
+    """
+    lua_ident(icon, "icon")
+    tx = lua_int(x, "x")
+    ty = lua_int(y, "y")
+    ow = "true" if overwrite else "false"
+    return f"""
+local me = Game.GetLocalPlayer()
+local cfg = PlayerConfigurations[me]
+local wanted = {lua_str(name)}
+local found = nil
+local existing = false
+local readOk = pcall(function()
+    for _, p in pairs(cfg:GetMapPins()) do
+        if p:GetHexX() == {tx} and p:GetHexY() == {ty} then
+            existing = true
+            found = tostring(p:GetName() or "")
+        end
+    end
+end)
+if Map.GetPlot({tx}, {ty}) == nil then
+    {_bail(f"ERR:BAD_PLOT|({tx},{ty}) is not on the map, so no pin can go there.")}
+end
+if not readOk and not {ow} then
+    {_bail(f"ERR:PIN_UNREADABLE|Could not read the pins already set, so a pin at ({tx},{ty}) can't be checked for an existing name. Pass overwrite=True to set it anyway.")}
+end
+if existing and found ~= wanted and not {ow} then
+    {_bail_lua(f'"ERR:PIN_EXISTS|A pin at ({tx},{ty}) is already named " .. (found ~= "" and found or "(no name)") .. ". Pass overwrite=True to rename it to " .. wanted .. "."')}
+end
+local pin = cfg:GetMapPin({tx}, {ty})
+pin:SetName(wanted)
+pin:SetIconName({lua_str(icon)})
+pin:SetVisibility(ChatTargetTypes.CHATTARGET_ALL)
+Network.BroadcastPlayerInfo()
+print("OK:PIN|{tx},{ty}|" .. wanted)
+print("{SENTINEL}")
+"""
+
+
+def build_city_naval_water_query(city_id: int, unit_name: str) -> str:
+    """GameCore read: the water a city can launch a ship into, for a sea unit queued there.
+
+    Land units print ``NAVAL|0``. A sea unit prints ``NAVAL|1|coast|coast_id|main|main_id``: the
+    largest water area touching the launch tile (plot count and area id; 0 and -1 when none touches
+    it) and the largest water area on the map. The launch tile is the city's Harbor, or a Harbor
+    replacement from GameInfo.DistrictReplaces, when it has one; otherwise the city center. A ship
+    can only leave through its own area. A failed read prints ``NAVAL|ERR|reason``.
+    """
+    lua_ident(unit_name, "unit_name")
+    cid = lua_int(city_id, "city_id")
+    return f"""
+local me = Game.GetLocalPlayer()
+local uInfo = GameInfo.Units["{unit_name}"]
+local pCity = Players[me]:GetCities():FindID({cid} % 65536)
+if uInfo == nil or uInfo.Domain ~= "DOMAIN_SEA" or pCity == nil then
+    print("NAVAL|0")
+    print("{SENTINEL}")
+    return
+end
+local okN, coast, coastId, main, mainId = pcall(function()
+    -- The Harbor's own tile is the launch tile; a city without one launches from its center.
+    local launch = {{}}
+    local harbor = GameInfo.Districts["DISTRICT_HARBOR"]
+    if harbor ~= nil then launch[harbor.Index] = true end
+    pcall(function()
+        for row in GameInfo.DistrictReplaces() do
+            if row.ReplacesDistrictType == "DISTRICT_HARBOR" then
+                local u = GameInfo.Districts[row.CivUniqueDistrictType]
+                if u ~= nil then launch[u.Index] = true end
+            end
+        end
+    end)
+    local sx, sy = pCity:GetX(), pCity:GetY()
+    for _, d in pCity:GetDistricts():Members() do
+        if launch[d:GetType()] then sx, sy = d:GetX(), d:GetY() break end
+    end
+    -- The game's map scripts treat plot:GetArea() as an id (Pangaea.lua); other code calls
+    -- GetID on it. Handle both: an id is counted over the map (once per query), an object is asked.
+    local idCounts = nil
+    local function areaId(a)
+        if type(a) == "number" then return a end
+        return a:GetID()
+    end
+    local function areaSize(a)
+        if type(a) ~= "number" then return a:GetPlotCount() end
+        if idCounts == nil then
+            idCounts = {{}}
+            for i = 0, Map.GetPlotCount() - 1 do
+                local p = Map.GetPlotByIndex(i)
+                if p and p:IsWater() then
+                    local pa = p:GetArea()
+                    if type(pa) == "number" then idCounts[pa] = (idCounts[pa] or 0) + 1 end
+                end
+            end
+        end
+        return idCounts[a] or 0
+    end
+    -- The water touching a tile, the tile itself included when it is water.
+    local function touchingWater(x, y)
+        local best, bestId = 0, -1
+        local function consider(p)
+            if p and p:IsWater() then
+                local a = p:GetArea()
+                if a ~= nil and areaSize(a) > best then best, bestId = areaSize(a), areaId(a) end
+            end
+        end
+        consider(Map.GetPlot(x, y))
+        for d = 0, 5 do consider(Map.GetAdjacentPlot(x, y, d)) end
+        return best, bestId
+    end
+    local coast, coastId = touchingWater(sx, sy)
+    local main, mainId = 0, -1
+    for i = 0, Map.GetPlotCount() - 1 do
+        local p = Map.GetPlotByIndex(i)
+        if p and p:IsWater() then
+            local a = p:GetArea()
+            if a ~= nil and areaSize(a) > main then main, mainId = areaSize(a), areaId(a) end
+        end
+    end
+    return coast, coastId, main, mainId
+end)
+if not okN then
+    print("NAVAL|ERR|" .. (tostring(coast):gsub("[|\\n]", "/")))
+else
+    print("NAVAL|1|" .. coast .. "|" .. coastId .. "|" .. main .. "|" .. mainId)
+end
+print("{SENTINEL}")
+"""
+
+
+def parse_city_naval_water(lines: list[str]) -> tuple[int, int, int, int] | None:
+    """(coast plots, coast area id, main sea plots, main area id); None for land units or no reply."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "NAVAL" and len(parts) == 6 and parts[1] == "1":
+            try:
+                return int(parts[2]), int(parts[3]), int(parts[4]), int(parts[5])
+            except ValueError:
+                return None
+    return None
+
+
+def naval_water_warning(water: tuple[int, int, int, int] | None) -> str:
+    """Warning text for a ship queued in a city whose water is a lake, a small sea or a side sea."""
+    if water is None:
+        return ""
+    coast, coast_id, main, main_id = water
+    if coast == 0:
+        return "Warning: no water touches this city, so a ship built here can't reach the sea."
+    if coast <= 40:
+        return f"Warning: this city's water is a lake/inland sea of {coast} tiles; ships can't leave."
+    if coast_id != main_id:
+        return (
+            f"Warning: this city's water is a separate sea of {coast} tiles (the largest "
+            f"on the map is {main}); a ship built here can't reach the main ocean."
+        )
+    return ""
 
 
 def parse_pins(lines: list[str]) -> list[dict]:
@@ -1469,14 +1666,18 @@ def parse_district_advisor_response(lines: list[str]) -> list[DistrictPlacement]
     results: list[DistrictPlacement] = []
     for line in lines:
         if line.startswith("DPLOT|"):
-            parts = line.split("|", 4)
-            if len(parts) == 5:
+            parts = line.split("|", 5)
+            if len(parts) >= 5:
                 x_str, y_str = parts[1].split(",")
                 adjacency: dict[str, int] = {}
                 for item in parts[3].split(";"):
                     key, sep, val = item.partition("=")
                     if sep and int(val) > 0:
                         adjacency[key] = int(val)
+                regional_range = covers = our_cities = 0
+                cover = parts[5].split("/") if len(parts) == 6 else []
+                if len(cover) == 3:
+                    covers, our_cities, regional_range = (int(v) for v in cover)
                 results.append(
                     DistrictPlacement(
                         x=int(x_str),
@@ -1484,6 +1685,9 @@ def parse_district_advisor_response(lines: list[str]) -> list[DistrictPlacement]
                         adjacency=adjacency,
                         total_adjacency=int(parts[2]),
                         terrain_desc=parts[4],
+                        regional_range=regional_range,
+                        covers=covers,
+                        our_cities=our_cities,
                     )
                 )
     return results

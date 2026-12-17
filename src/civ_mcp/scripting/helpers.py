@@ -150,32 +150,50 @@ def idle_builders(src: Any, builder_types: Iterable[str] | None = None) -> list:
     return out
 
 
-def siege_ring_gaps(civ: Any, cx: int, cy: int) -> list[tuple[int, int]]:
-    """Ring tiles neither occupied by our military nor next to one of our ZoC units.
+def siege_ring_query(cx: int, cy: int) -> str:
+    """InGame Lua printing ``GAP|x|y`` for each unzoned ring tile around (cx, cy).
 
-    Any military unit occupies a tile, but only units with ZoneOfControl in
-    the game data (melee, anti-cavalry, cavalry, recon; not ranged or siege)
-    cover the tiles next to them.
+    A ring tile is covered by our military on it, or by a ZoC unit on an adjacent
+    tile with no river between them (rivers block ZoC for every unit). Units
+    without ZoC (ranged, siege, air) cover nothing; a naval ZoC unit covers only
+    water tiles. Also prints ``SIEGE|1``, ``SIEGE|0`` or ``SIEGE|?``: the engine's
+    IsUnderSiege on the city's district, ``?`` when unreadable.
     """
-    code = f"""
+    return f"""
 local me = Game.GetLocalPlayer()
 local mil, zoc = {{}}, {{}}
 for _, u in Players[me]:GetUnits():Members() do
     local ux, uy = u:GetX(), u:GetY()
     if ux ~= -9999 then
         local e = GameInfo.Units[u:GetType()]
-        if e and ((e.Combat or 0) > 0 or (e.RangedCombat or 0) > 0) then
+        if e and e.Domain ~= "DOMAIN_AIR" and ((e.Combat or 0) > 0 or (e.RangedCombat or 0) > 0) then
             local key = ux .. "," .. uy
             mil[key] = true
-            if e.ZoneOfControl then zoc[key] = true end
+            if e.ZoneOfControl and zoc[key] ~= "DOMAIN_LAND" then
+                zoc[key] = e.Domain == "DOMAIN_SEA" and "DOMAIN_SEA" or "DOMAIN_LAND"
+            end
         end
     end
+end
+local function openEdge(a, b)
+    local ok1, r1 = pcall(function() return a:IsRiverCrossingToPlot(b) end)
+    local ok2, r2 = pcall(function() return b:IsRiverCrossingToPlot(a) end)
+    return ok1 and ok2 and r1 == false and r2 == false
+end
+local function zonedBy(n, p)
+    local domain = zoc[n:GetX() .. "," .. n:GetY()]
+    if not domain then return false end
+    if domain == "DOMAIN_SEA" then
+        local ok, water = pcall(function() return p:IsWater() end)
+        if not (ok and water == true) then return false end
+    end
+    return openEdge(n, p)
 end
 local function covered(p)
     if mil[p:GetX() .. "," .. p:GetY()] then return true end
     for d = 0, 5 do
         local n = Map.GetAdjacentPlot(p:GetX(), p:GetY(), d)
-        if n and zoc[n:GetX() .. "," .. n:GetY()] then return true end
+        if n and zonedBy(n, p) then return true end
     end
     return false
 end
@@ -188,9 +206,35 @@ for d = 0, 5 do
         end
     end
 end
+local verdict = "?"
+pcall(function()
+    local c = Cities.GetCityInPlot({int(cx)}, {int(cy)})
+    local d = Players[c:GetOwner()]:GetDistricts():FindID(c:GetDistrictID())
+    local s = d:IsUnderSiege()
+    if s == true then verdict = "1" elseif s == false then verdict = "0" end
+end)
+print("SIEGE|" .. verdict)
 print("{SENTINEL}")
 """
-    return _pairs(civ.lua(code, context="ingame", readonly=True), "GAP")
+
+
+def parse_siege_gaps(lines: list[str]) -> list[tuple[int, int]]:
+    """The ``GAP|x|y`` tiles from a siege_ring_query reply."""
+    return _pairs(lines, "GAP")
+
+
+def parse_siege_verdict(lines: list[str]) -> bool | None:
+    """The engine's IsUnderSiege for the city from a siege_ring_query reply; None if unreadable."""
+    for line in lines:
+        parts = line.strip().split("|")
+        if len(parts) == 2 and parts[0] == "SIEGE" and parts[1] in ("0", "1"):
+            return parts[1] == "1"
+    return None
+
+
+def siege_ring_gaps(civ: Any, cx: int, cy: int) -> list[tuple[int, int]]:
+    """Ring tiles neither occupied by our military nor next to one of our ZoC units."""
+    return parse_siege_gaps(civ.lua(siege_ring_query(cx, cy), context="ingame", readonly=True))
 
 
 def river_safe_tiles(civ: Any, tx: int, ty: int) -> list[tuple[int, int]]:

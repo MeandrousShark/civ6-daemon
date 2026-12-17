@@ -516,10 +516,9 @@ def _connection_lost_help(error: str, failures: int, turn: Any) -> str:
     except Exception:
         log.debug("Could not work out a recovery save", exc_info=True)
     restart = (
-        f'restart_and_load("{save}") kills it, relaunches it and loads that save'
+        f"ask the user to reload {save}"
         if save
-        else "restart_and_load() kills it, relaunches it and loads the most "
-        "recent autosave"
+        else "ask the user to reload the most recent autosave"
     )
     return (
         f"{error}\n\n"
@@ -549,8 +548,8 @@ def _hang_help(hang_result: str, save_exists: bool) -> str:
         f"{_NOT_RESTARTED}\n"
         "A long AI turn can look like this. Call end_turn again to keep "
         "waiting, and check get_pending_diplomacy and dismiss_popup.\n"
-        f'If the game is frozen: restart_and_load("{save}") kills it, '
-        "relaunches it and loads the autosave for this turn." + missing
+        f"If the game is frozen, ask the user to reload {save} (the autosave "
+        "for this turn)." + missing
     )
 
 
@@ -798,6 +797,7 @@ async def spy_action(
     action: str,
     target_x: int,
     target_y: int,
+    confirm: bool = False,
 ) -> str:
     """Send a spy to a city or launch a spy mission.
 
@@ -809,6 +809,8 @@ async def spy_action(
             NEUTRALIZE_GOVERNOR, FABRICATE_SCANDAL, DISRUPT_ROCKETRY (hits the rival Spaceport district)
         target_x: X coordinate of the target city tile
         target_y: Y coordinate of the target city tile
+        confirm: True to launch an offensive mission when the target's owning city or its
+            Gain Sources boost can't be read (refused otherwise)
 
     Travel notes:
         - Valid targets: your own cities and city-states only.
@@ -828,12 +830,13 @@ async def spy_action(
         "action": action,
         "target_x": target_x,
         "target_y": target_y,
+        "confirm": confirm,
     }
 
     async def _run():
         if action.lower() == "travel":
             return await gs.spy_travel(unit_index, target_x, target_y)
-        return await gs.spy_mission(unit_index, action.upper(), target_x, target_y)
+        return await gs.spy_mission(unit_index, action.upper(), target_x, target_y, confirm)
 
     result = await _logged(ctx, "spy_action", params, _run)
     _get_camera(ctx).push(target_x, target_y, f"spy {action}")
@@ -946,14 +949,23 @@ async def get_pathing_estimate(
         target_x: Destination X coordinate
         target_y: Destination Y coordinate
 
-    Returns estimated turns, path length, and reachable tiles this turn.
+    Returns estimated turns, path length, reachable tiles this turn, and the moves
+    left on arrival at the last turn (an estimate from terrain step costs).
     """
     gs = _get_game(ctx)
     unit_index = unit_id % 65536
 
     async def _run():
-        est = await gs.get_pathing_estimate(unit_index, target_x, target_y)
-        return nr.narrate_pathing_estimate(est)
+        est, arrive_moves = await gs.get_pathing_estimate_with_moves(
+            unit_index, target_x, target_y
+        )
+        text = nr.narrate_pathing_estimate(est)
+        if arrive_moves is not None and est.turns >= 0:
+            text += (
+                f"\n  Arrives on the last turn with ~{arrive_moves:g} moves left "
+                "(estimated from terrain step costs)."
+            )
+        return text
 
     return await _logged(
         ctx,
@@ -1194,12 +1206,18 @@ async def appoint_governor(ctx: Context, governor_type: str) -> str:
 
 
 @mcp.tool()
-async def assign_governor(ctx: Context, governor_type: str, city_id: int | str) -> str:
+async def assign_governor(
+    ctx: Context, governor_type: str, city_id: int | str, player_id: int | None = None
+) -> str:
     """Assign an appointed governor to a city.
 
     Args:
         governor_type: The governor type (from get_governors output)
         city_id: The city ID (from get_cities output) or city name
+        player_id: Only for a city-state's city: the city-state's player ID
+            (from get_city_states). Then city_id is an id or name from that
+            city-state's cities. Only governors the game lets govern
+            city-states can take it (Amani).
 
     Governor must already be appointed. Takes several turns to establish.
     """
@@ -1207,8 +1225,8 @@ async def assign_governor(ctx: Context, governor_type: str, city_id: int | str) 
     return await _logged(
         ctx,
         "assign_governor",
-        {"governor_type": governor_type, "city_id": city_id},
-        lambda: _with_city(gs, city_id, lambda cid: gs.assign_governor(governor_type, cid)),
+        {"governor_type": governor_type, "city_id": city_id, "player_id": player_id},
+        lambda: gs.assign_governor(governor_type, city_id, player_id),
     )
 
 
@@ -1241,7 +1259,8 @@ async def get_unit_promotions(ctx: Context, unit_id: int) -> str:
         unit_id: The unit's composite ID (from get_units output)
 
     Lists only the promotions the game offers this unit right now (the
-    unit panel's list). Units below the XP threshold get none.
+    unit panel's list). Units below the XP threshold get none, and so do
+    units with no moves left this turn: promote those next turn.
     """
     gs = _get_game(ctx)
 
@@ -1409,6 +1428,8 @@ async def upgrade_unit(ctx: Context, unit_id: int) -> str:
 
     Requires the right technology, enough gold, and the unit must have
     moves remaining. The unit's movement is consumed by upgrading.
+
+    The result gives the new unit id (an upgrade replaces the unit) and its moves left.
     """
     gs = _get_game(ctx)
     return await _logged(
@@ -1510,6 +1531,10 @@ def _parse_trade_resources(spec: str) -> list[dict]:
     return items
 
 
+# Trade sends stay off until a live test of the event-paced flow passes (lessons.md).
+TRADE_SEND_ENV = "CIV_MCP_TRADE_SEND"
+
+
 @mcp.tool()
 async def propose_trade(
     ctx: Context,
@@ -1599,6 +1624,13 @@ async def propose_trade(
             lambda: gs.test_trade(other_player_id, offer_items, request_items),
         )
 
+    if not env_flag(TRADE_SEND_ENV):
+        return (
+            f"Error: propose_trade sends are off until a live trade test passes "
+            f"(set {TRADE_SEND_ENV}=1 to enable). Trade by hand in the game for now; "
+            'mode="test" still works.'
+        )
+
     return await _logged(
         ctx,
         "propose_trade",
@@ -1637,6 +1669,7 @@ async def set_policies(ctx: Context, assignments: str) -> str:
     Args:
         assignments: Comma-separated slot assignments, e.g.
             "0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING"
+            or a JSON object, e.g. '{"0": "POLICY_AGOGE"}'.
             Slots not listed keep their current policy. Use NONE to
             explicitly clear a slot (e.g. "2=NONE"). Use get_policies to
             see available policies and slot indices.
@@ -1648,13 +1681,10 @@ async def set_policies(ctx: Context, assignments: str) -> str:
     gs = _get_game(ctx)
 
     async def _run():
-        parsed: dict[int, str] = {}
-        for pair in assignments.split(","):
-            pair = pair.strip()
-            if "=" not in pair:
-                continue
-            idx_str, policy = pair.split("=", 1)
-            parsed[int(idx_str.strip())] = policy.strip()
+        try:
+            parsed = lq.parse_policy_assignments(assignments)
+        except ValueError as e:
+            return f"Error: {e}. Format: '0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING' or '{{\"0\": \"POLICY_AGOGE\"}}'"
         if not parsed:
             return "Error: no valid assignments. Format: '0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING'"
         return await gs.set_policies(parsed)
@@ -1702,9 +1732,13 @@ async def send_diplomatic_action(
 
     Delegations cost 25 gold and can be rejected if the civ dislikes you.
     Resident embassies require the Diplomatic Service civic and cost 50 gold.
+    DELEGATION and EMBASSY are accepted as aliases. Delegations, embassies and
+    friendship declarations are read back after ~1s: ACCEPTED, REJECTED (no gold
+    spent) or UNCONFIRMED (check get_diplomacy next turn).
     Use get_diplomacy to see available actions.
     Surprise war is always available if not allied/friends. Other war types
-    (casus belli) require specific civics and conditions.
+    (casus belli) require specific civics and conditions. Use get_war_options
+    first to see which war types are valid now and what each costs in grievances.
     """
     gs = _get_game(ctx)
     return await _logged(
@@ -1713,6 +1747,28 @@ async def send_diplomatic_action(
         {"other_player_id": other_player_id, "action": action},
         lambda: gs.send_diplomatic_action(other_player_id, action),
     )
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_war_options(ctx: Context, player_id: int) -> str:
+    """List the war types you can declare on a civ right now, with their cost.
+
+    Args:
+        player_id: The player ID (from get_diplomacy output)
+
+    Shows whether each war type (SURPRISE, FORMAL, HOLY, LIBERATION, RECONQUEST,
+    PROTECTORATE, COLONIAL, TERRITORIAL, GOLDEN_AGE, WAR_OF_RETRIBUTION,
+    IDEOLOGICAL) is valid now and its grievance cost, marks the cheapest valid
+    one, and says whether you can denounce or declare war on the civ.
+    Read-only. Declare with send_diplomatic_action(player_id, "DECLARE_<TYPE>").
+    """
+    gs = _get_game(ctx)
+
+    async def _run():
+        opts = await gs.get_war_options(player_id)
+        return nr.narrate_war_options(opts)
+
+    return await _logged(ctx, "get_war_options", {"player_id": player_id}, _run)
 
 
 @mcp.tool()
@@ -1756,7 +1812,9 @@ async def city_action(
     For attack: city must have walls and not have fired this turn.
     Range is 2 tiles from city center.
 
-    For captured/disloyal city decisions (city_id is ignored, uses pending city):
+    For captured/disloyal city decisions (uses the pending city; city_id is only
+    used when nothing is pending, to report a city the game already handed back
+    to a city-state as auto-liberated):
     - 'keep': Keep the city (works for both captured and loyalty-flipped cities)
     - 'reject': Reject/free a disloyal city (loyalty flip only)
     - 'raze': Raze a captured city (military conquest only)
@@ -1782,8 +1840,8 @@ async def city_action(
             return await _logged(
                 ctx,
                 "resolve_city_capture",
-                {"action": action},
-                lambda: gs.resolve_city_capture(action),
+                {"action": action, "city_id": city_id},
+                lambda: gs.resolve_city_capture(action, city_id),
             )
         case _:
             return f"Error: Unknown city action '{action}'. Available: attack, keep, reject, raze, liberate_founder, liberate_previous"
@@ -1799,16 +1857,22 @@ async def unit_action(
     improvement: Optional[str] = None,
     target_unit_id: Optional[int] = None,
     allow_last: bool = False,
+    allow_embark: bool = False,
+    leave_city_empty: bool = False,
 ) -> str:
     """Issue a command to a unit.
 
     Args:
         unit_id: The unit's composite ID (from get_units output)
-        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, spread_religion, form_corps, form_army
-        target_x: Target X coordinate (required for move/attack/trade_route/teleport)
-        target_y: Target Y coordinate (required for move/attack/trade_route/teleport)
+        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic
+        target_x: Target X coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
+        target_y: Target Y coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
         target_unit_id: Partner unit id for form_corps/form_army (instead of target_x/target_y)
         allow_last: spread_religion only. An Apostle with 1 charge left keeps it (combat needs it) unless True.
+        allow_embark: move only. A land military unit ordered onto a water tile (lake or sea) is refused
+            unless True, because it would embark and lose its land defense.
+        leave_city_empty: move only. A city's last land military unit is refused leaving while a hostile unit
+            (at war or barbarian) is within 2 tiles, which would leave the city open to capture. True skips that check.
         improvement: Improvement type for builders (required for improve), e.g.
             IMPROVEMENT_FARM, IMPROVEMENT_MINE, IMPROVEMENT_QUARRY,
             IMPROVEMENT_PLANTATION, IMPROVEMENT_CAMP, IMPROVEMENT_PASTURE,
@@ -1817,6 +1881,9 @@ async def unit_action(
     For move/attack: provide target_x and target_y.
     For trade_route: provide target_x and target_y of destination city.
     For teleport: provide target_x and target_y of destination city. Traders only, must be idle (not on active route).
+    For rebase: provide target_x and target_y of the base. Air units only. The base must be one the game lists
+        for the unit (an Aerodrome, Airstrip or carrier, or a city with room); anything else is refused with the
+        nearest valid bases. The result reports the unit's position after the move.
     For improve: provide improvement name. Builder must be on the tile. Optional
         target_x/target_y: if given and the builder is elsewhere, refuses with
         NOT_AT_TARGET and builds nothing.
@@ -1828,10 +1895,26 @@ async def unit_action(
         owns the district the builder stands on. Once per city per turn. Reports
         project progress before/after and charges left.
     For spread_religion: spreads religion at current tile. Missionaries/Apostles only.
+    For attack with a religious unit (Apostle, Inquisitor): theological combat on the rival-religion
+        religious unit at target_x/target_y. No war needed; the engine decides if it can reach.
+    For remove_heresy: an Inquisitor in or next to a city removes other religions there; reports
+        the city's followers before and after.
+    For launch_inquisition: a fresh Apostle (no spread charges used) launches the Inquisition and
+        is consumed.
     For form_corps/form_army: merges a unit of the same type (target_unit_id, or the
         unit on target_x/target_y, adjacent) into this one. Needs Nationalism (corps)
         or Mobilization (army); a refusal gives the game's reasons and the legal partners.
     For build_route: builds road/railroad on current tile. Military Engineers only. No charges used; costs 1 Iron + 1 Coal per railroad tile.
+    For pillage: pillages the improvement or district on the unit's current tile (needs moves; enemy tiles only).
+        Reports HP, moves and the gold/faith/science change, and reads the tile back. Says so when the
+        game accepts the order but the tile stays unpillaged.
+    For condemn_heretic: a military unit standing on target_x/target_y (move there first) condemns the
+        rival religious unit on that tile, then checks it is gone. Refuses if the unit is elsewhere.
+    For move: a land military unit ordered onto a water tile is refused unless allow_embark=True.
+        A move that ends within 2 tiles of visible enemy military adds an EXPOSED warning line
+        (warning only, the move still happens).
+    For move: a religious unit is refused on a foreign city center (spread from an adjacent tile or inside its borders).
+    For automate: refused while visible hostile military (at war or barbarian) is within 4 tiles; move the unit by hand.
     For fortify/skip/found_city/automate/heal/alert/sleep/delete: no target needed.
     heal = fortify until healed (auto-wake at full HP).
     alert = sleep but auto-wake when enemy enters sight range.
@@ -1850,13 +1933,23 @@ async def unit_action(
         params["target_unit_id"] = target_unit_id
     if allow_last:
         params["allow_last"] = True
+    if allow_embark:
+        params["allow_embark"] = True
+    if leave_city_empty:
+        params["leave_city_empty"] = True
 
     async def _run():
         match action.lower():
             case "move":
                 if target_x is None or target_y is None:
                     return "Error: move requires target_x and target_y"
-                return await gs.move_unit(unit_index, target_x, target_y)
+                return await gs.move_unit(
+                    unit_index,
+                    target_x,
+                    target_y,
+                    allow_embark=allow_embark,
+                    leave_city_empty=leave_city_empty,
+                )
             case "attack":
                 if target_x is None or target_y is None:
                     return "Error: attack requires target_x and target_y"
@@ -1899,10 +1992,24 @@ async def unit_action(
                 return await gs.project_production(unit_index)
             case "spread_religion":
                 return await gs.spread_religion(unit_index, allow_last)
+            case "remove_heresy":
+                return await gs.remove_heresy(unit_index)
+            case "launch_inquisition":
+                return await gs.launch_inquisition(unit_index)
+            case "pillage":
+                return await gs.pillage_unit(unit_index)
+            case "condemn_heretic":
+                if target_x is None or target_y is None:
+                    return "Error: condemn_heretic requires target_x and target_y of the religious unit's tile"
+                return await gs.condemn_heretic(unit_index, target_x, target_y)
             case "teleport":
                 if target_x is None or target_y is None:
                     return "Error: teleport requires target_x and target_y of the destination city"
                 return await gs.teleport_to_city(unit_index, target_x, target_y)
+            case "rebase":
+                if target_x is None or target_y is None:
+                    return "Error: rebase requires target_x and target_y of the base (city, airstrip, aerodrome or carrier)"
+                return await gs.rebase_unit(unit_index, target_x, target_y)
             case "form_corps" | "form_army":
                 if target_unit_id is None and (target_x is None or target_y is None):
                     return f"Error: {action} requires target_unit_id or target_x and target_y"
@@ -1914,7 +2021,7 @@ async def unit_action(
                     target_unit_id,
                 )
             case _:
-                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, spread_religion, form_corps, form_army"
+                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic"
 
     result = await _logged(ctx, "unit_action", params, _run)
     if (
@@ -1977,15 +2084,50 @@ async def set_city_production(
     if target_x is not None:
         params["target_x"] = target_x
         params["target_y"] = target_y
+
+    async def _set(cid: int) -> str:
+        result = await gs.set_city_production(cid, item_type, item_name, target_x, target_y)
+        if result.startswith("PRODUCING") and item_type.upper() == "UNIT":
+            result += await gs.naval_city_warning(cid, item_name)
+        return result
+
     return await _logged(
         ctx,
         "set_city_production",
         params,
-        lambda: _with_city(
-            gs,
-            city_id,
-            lambda cid: gs.set_city_production(cid, item_type, item_name, target_x, target_y),
-        ),
+        lambda: _with_city(gs, city_id, _set),
+    )
+
+
+@mcp.tool()
+async def set_map_pin(
+    ctx: Context,
+    x: int,
+    y: int,
+    name: str,
+    icon: str = "ICON_MAP_PIN_STRENGTH",
+    overwrite: bool = False,
+) -> str:
+    """Put a named map pin at (x, y) so the user can see the target or settle site.
+
+    Args:
+        x: X coordinate of the tile
+        y: Y coordinate of the tile
+        name: Pin text, e.g. "Settle: fresh water" or "Attack: Tervanna"
+        icon: Pin icon name (default ICON_MAP_PIN_STRENGTH); ICON_DISTRICT_CITY_CENTER for settle sites
+        overwrite: Rename a pin already at that tile. Without it, a pin with another name is kept and the call refuses
+
+    Pin every target, attack tile and settle site you plan around.
+    """
+    gs = _get_game(ctx)
+    name = name.strip()
+    if not name:
+        return "Error: name is empty"
+    return await _logged(
+        ctx,
+        "set_map_pin",
+        {"x": x, "y": y, "name": name, "icon": icon, "overwrite": overwrite},
+        lambda: gs.set_map_pin(x, y, name, icon, overwrite),
     )
 
 
@@ -1996,16 +2138,27 @@ async def purchase_item(
     item_type: str,
     item_name: str,
     yield_type: str = "YIELD_GOLD",
+    target_x: int | None = None,
+    target_y: int | None = None,
+    confirm: bool = False,
 ) -> str:
-    """Purchase a unit or building instantly with gold or faith.
+    """Purchase a unit, building or district instantly with gold or faith.
 
     Args:
         city_id: City ID (from get_cities output) or city name
-        item_type: UNIT or BUILDING
-        item_name: e.g. UNIT_WARRIOR, BUILDING_MONUMENT
+        item_type: UNIT, BUILDING or DISTRICT
+        item_name: e.g. UNIT_WARRIOR, BUILDING_MONUMENT, DISTRICT_AERODROME
         yield_type: YIELD_GOLD (default) or YIELD_FAITH
+        target_x: X of the tile for a district (required for DISTRICT)
+        target_y: Y of the tile for a district (required for DISTRICT)
+        confirm: True to buy a price over 25% of your balance (refused otherwise)
 
-    Costs gold/faith immediately. Use get_city_production to see what's available.
+    Costs gold/faith immediately. A purchase over 25% of the balance of that
+    yield is refused with its price, the balance and the turns it would take to
+    build; pass confirm=True to buy anyway. A building in a district on unprotected
+    floodplains (no Dam of ours on that river) is refused the same way.
+    Districts are only faith-buyable with a faith purchase unlock (Moksha's Divine
+    Architect). Use get_city_production to see what's available.
     """
     gs = _get_game(ctx)
     return await _logged(
@@ -2016,9 +2169,16 @@ async def purchase_item(
             "item_type": item_type,
             "item_name": item_name,
             "yield_type": yield_type,
+            "target_x": target_x,
+            "target_y": target_y,
+            "confirm": confirm,
         },
         lambda: _with_city(
-            gs, city_id, lambda cid: gs.purchase_item(cid, item_type, item_name, yield_type)
+            gs,
+            city_id,
+            lambda cid: gs.purchase_item(
+                cid, item_type, item_name, yield_type, target_x, target_y, confirm
+            ),
         ),
     )
 
@@ -2820,7 +2980,8 @@ async def get_great_people(ctx: Context) -> str:
 
     async def _run():
         gp = await gs.get_great_people()
-        return nr.narrate_great_people(gp)
+        owned = await gs.get_owned_great_people()
+        return nr.narrate_great_people(gp, owned)
 
     return await _logged(ctx, "get_great_people", {}, _run)
 
@@ -2961,7 +3122,8 @@ async def queue_wc_votes(ctx: Context, votes: str) -> str:
     vote_list = json.loads(votes)
 
     async def _run():
-        return await gs.queue_wc_votes(vote_list)
+        result = await gs.queue_wc_votes(vote_list)
+        return f"{result}\n{await gs.now_turn_line()}"
 
     return await _logged(ctx, "queue_wc_votes", {"votes": vote_list}, _run)
 
@@ -2995,7 +3157,8 @@ async def vote_special_session(
     vote_list = json.loads(votes)
 
     async def _run():
-        return await gs.vote_special_session(vote_list, confirm_war, submit)
+        result = await gs.vote_special_session(vote_list, confirm_war, submit)
+        return f"{result}\n{await gs.now_turn_line()}"
 
     return await _logged(
         ctx,
@@ -3235,12 +3398,15 @@ async def load_game_save(ctx: Context, save_name: str) -> str:
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def kill_game(ctx: Context) -> str:
+async def kill_game(ctx: Context, confirm: bool = False) -> str:
     """Kill the Civ 6 game process and wait for Steam to deregister.
 
     Only kills Civ 6 processes. Waits ~10 seconds for Steam to deregister
-    so the game can be relaunched cleanly.
+    so the game can be relaunched cleanly. Refused unless confirm=True:
+    restarts are the user's call, so ask them first.
     """
+    if not confirm:
+        return "Error: Restarts and reloads are the user's call; ask them."
     _get_game(ctx).disarm_diplomacy_watch()
     return await game_launcher.kill_game()
 
@@ -3283,7 +3449,9 @@ async def load_save_from_menu(ctx: Context, save_name: str | None = None) -> str
 
 
 @mcp.tool(annotations=DESTRUCTIVE)
-async def restart_and_load(ctx: Context, save_name: str | None = None) -> str:
+async def restart_and_load(
+    ctx: Context, save_name: str | None = None, confirm: bool = False
+) -> str:
     """Full game recovery: kill, relaunch, and load a save.
 
     Args:
@@ -3298,7 +3466,11 @@ async def restart_and_load(ctx: Context, save_name: str | None = None) -> str:
     4. Navigates menus via OCR to load the save (~30-60s)
 
     After completion, wait ~10 seconds then call get_game_overview to verify.
+    Refused unless confirm=True: restarts and reloads are the user's call,
+    so ask them first.
     """
+    if not confirm:
+        return "Error: Restarts and reloads are the user's call; ask them."
     gs = _get_game(ctx)
     identity_before = gs._game_identity
     gs.disarm_diplomacy_watch()

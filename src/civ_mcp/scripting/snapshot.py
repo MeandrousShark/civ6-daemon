@@ -32,7 +32,12 @@ from civ_mcp.lua.cities import (
 )
 from civ_mcp.lua.diplomacy import build_nuke_watch_query, parse_nuke_watch
 from civ_mcp.lua.espionage import build_spy_capacity_query, parse_spy_capacity
-from civ_mcp.lua.governance import build_society_query, parse_society_lines
+from civ_mcp.lua.governance import (
+    build_society_query,
+    parse_policies_response,
+    parse_society_lines,
+    policy_change_free,
+)
 from civ_mcp.lua.map import (
     build_huts_query,
     build_pins_query,
@@ -41,11 +46,23 @@ from civ_mcp.lua.map import (
     parse_pins,
     parse_stockpile_response,
 )
+from civ_mcp.lua.religion import build_religion_watch_query, parse_religion_watch
 from civ_mcp.lua.units import build_unit_class_query, parse_unit_classes
 from civ_mcp.lua.victory import SPACE_PROJECT_LABELS
 from civ_mcp.nukes import banner_lines, classify, event_line, valid, wmd_war_line
-from civ_mcp.scripting.helpers import BUILDER_TYPES
+from civ_mcp.scripting.helpers import (
+    BUILDER_TYPES,
+    parse_siege_gaps,
+    parse_siege_verdict,
+    siege_ring_query,
+)
 from civ_mcp.space_race import fetch_space_race
+from civ_mcp.unit_fate import (
+    hostile_near,
+    merged_survivor,
+    reused_by,
+    used_last_charge,
+)
 
 log = logging.getLogger(__name__)
 
@@ -60,8 +77,22 @@ ERA_MOMENTS = (
 
 # Our cavalry this close (hex distance) to a hostile anti-cavalry unit is exposed.
 CAVALRY_DIST = 2
+# A rival apostle or missionary this close (hex distance) to our city is a tripwire.
+RELIGIOUS_UNIT_WIRE_DIST = 2
 # A goody hut this close to one of our land units is a tripwire.
 HUT_WIRE_DIST = 4
+# Our wounded unit this close to a walled enemy city is exposed to its garrison.
+WALLED_CITY_DIST = 3
+# Our military this close (hex distance) to an enemy city counts toward a siege.
+SIEGE_UNIT_DIST = 2
+# A siege needs this many of our military in SIEGE_UNIT_DIST before its ring is checked.
+SIEGE_MIN_UNITS = 3
+# A rival apostle, missionary or inquisitor this close to our Guru is a tripwire.
+GURU_WIRE_DIST = 4
+# Rival religious units the Guru must stay away from (theological combat).
+RIVAL_RELIGIOUS_TYPES = ("UNIT_APOSTLE", "UNIT_MISSIONARY", "UNIT_INQUISITOR")
+# Great Person unit types that are not idle-checked (their aura is the point).
+GP_AURA_TYPES = ("UNIT_GREAT_GENERAL", "UNIT_GREAT_ADMIRAL")
 
 # A hostile unit this close (hex distance) to one of our cities is a tripwire.
 ENEMY_NEAR_CITY_DIST = 4
@@ -191,6 +222,305 @@ def parse_distances(lines: list[str]) -> dict[str, list[list[Any]]]:
             continue
         out["city_threat" if parts[0] == "CT" else "unit_threat"].append(row)
     return out
+
+
+_WAR_WATCH_LUA = """
+local me = Game.GetLocalPlayer()
+local pCulture = Players[me]:GetCulture()
+local pDiplo = Players[me]:GetDiplomacy()
+local vis = PlayersVisibility[me]
+local rival = {RIVAL}
+local function flag(f)
+    local ok, v = pcall(f)
+    if not ok or v == nil then return "?" end
+    if type(v) == "boolean" then return v and "1" or "0" end
+    return tostring(v)
+end
+local function ownerName(pid)
+    local cfg = PlayerConfigurations[pid]
+    local name = "?"
+    if cfg then name = Locale.Lookup(cfg:GetCivilizationShortDescription()) end
+    return (name:gsub("|", "/"))
+end
+local function atWar(pid)
+    local ok, war = pcall(function() return pDiplo:IsAtWarWith(pid) end)
+    return ok and war == true
+end
+local function section(name, fn)
+    local ok = pcall(fn)
+    if not ok then print("WERR|" .. name) end
+end
+local cities, mine, gurus = {}, {}, {}
+section("policy", function()
+    local numSlots = pCulture:GetNumPolicySlots()
+    local slotNames = {[0]="SLOT_ECONOMIC", [1]="SLOT_MILITARY", [2]="SLOT_DIPLOMATIC", [3]="SLOT_WILDCARD", [4]="SLOT_WILDCARD"}
+    print("POLSLOTS|" .. numSlots)
+    print("POLCHANGE|" .. flag(function() return pCulture:CivicCompletedThisTurn() end)
+        .. "|" .. flag(function() return pCulture:GovernmentChangeMade() end)
+        .. "|" .. flag(function() return pCulture:PolicyChangeMade() end)
+        .. "|" .. flag(function() return pCulture:GetCostToUnlockPolicies() end)
+        .. "|" .. flag(function() return pCulture:GetNumPolicySlotsOpen() end))
+    for s = 0, numSlots - 1 do
+        local slotType = slotNames[pCulture:GetSlotType(s)] or ("SLOT_" .. pCulture:GetSlotType(s))
+        local policyIdx = pCulture:GetSlotPolicy(s)
+        if policyIdx < 0 then
+            print("SLOT|" .. s .. "|" .. slotType .. "|NONE|Empty||")
+        else
+            local pe = GameInfo.Policies[policyIdx]
+            local ptype = "UNKNOWN"
+            local pname = "?"
+            if pe then
+                ptype = pe.PolicyType
+                pname = Locale.Lookup(pe.Name):gsub("|", "/")
+            end
+            print("SLOT|" .. s .. "|" .. slotType .. "|" .. ptype .. "|" .. pname .. "||")
+        end
+    end
+end)
+section("policy_fit", function()
+    local numSlots = pCulture:GetNumPolicySlots()
+    local slotNames = {[0]="SLOT_ECONOMIC", [1]="SLOT_MILITARY", [2]="SLOT_DIPLOMATIC", [3]="SLOT_WILDCARD", [4]="SLOT_WILDCARD"}
+    local slotted = {}
+    for s = 0, numSlots - 1 do
+        local idx = pCulture:GetSlotPolicy(s)
+        if idx >= 0 then slotted[idx] = true end
+    end
+    local filled = {}
+    for policy in GameInfo.Policies() do
+        if pCulture:IsPolicyUnlocked(policy.Index) and not slotted[policy.Index] then
+            local pType = policy.GovernmentSlotType or "SLOT_WILDCARD"
+            for s = 0, numSlots - 1 do
+                local sType = slotNames[pCulture:GetSlotType(s)]
+                local typeOk = sType == nil or sType == "SLOT_WILDCARD" or pType == "SLOT_WILDCARD" or sType == pType
+                if typeOk and not filled[s] and pCulture:GetSlotPolicy(s) < 0 and pCulture:CanSlotPolicy(policy.Index, s) then
+                    filled[s] = true
+                    print("POLFIT|" .. s)
+                end
+            end
+        end
+    end
+    print("POLFIT_END|1")
+end)
+section("dedication", function()
+    local pEras = Game.GetEras()
+    local allowed = pEras:GetPlayerNumAllowedCommemorations(me) or 0
+    local n = 0
+    local choices = pEras:GetPlayerCommemorateChoices(me)
+    if choices then
+        for _ in ipairs(choices) do n = n + 1 end
+    end
+    print("DED|" .. allowed .. "|" .. n)
+end)
+section("governor", function()
+    if GameInfo.Governors == nil then return end
+    local pGovs = Players[me]:GetGovernors()
+    print("GOVPTS|" .. (pGovs:GetGovernorPoints() - pGovs:GetGovernorPointsSpent()))
+end)
+section("cities", function()
+    for pid = 0, 62 do
+        local p = Players[pid]
+        if pid ~= me and p and p:IsAlive() and atWar(pid) then
+            local owner = ownerName(pid)
+            for _, ec in p:GetCities():Members() do
+                local ex, ey = ec:GetX(), ec:GetY()
+                if vis:IsVisible(ex, ey) then
+                    local wHP, wMax = 0, 0
+                    pcall(function()
+                        for _, d in ec:GetDistricts():Members() do
+                            local di = GameInfo.Districts[d:GetType()]
+                            if di and di.DistrictType == "DISTRICT_CITY_CENTER" then
+                                wMax = d:GetMaxDamage(DefenseTypes.DISTRICT_OUTER) or 0
+                                wHP = wMax - (d:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0)
+                                break
+                            end
+                        end
+                    end)
+                    local cid = ec:GetID()
+                    local cname = Locale.Lookup(ec:GetName()):gsub("|", "/")
+                    print("WCITY|" .. pid .. "|" .. owner .. "|" .. cid .. "|" .. cname .. "|" .. ex .. "|" .. ey .. "|" .. wHP .. "|" .. wMax)
+                    cities[#cities + 1] = {cid, ex, ey, pid}
+                end
+            end
+        end
+    end
+end)
+section("units", function()
+    for _, u in Players[me]:GetUnits():Members() do
+        local ux, uy = u:GetX(), u:GetY()
+        if ux ~= -9999 then
+            local e = GameInfo.Units[u:GetType()]
+            if e and ((e.Combat or 0) > 0 or (e.RangedCombat or 0) > 0) then
+                mine[#mine + 1] = {u:GetID(), ux, uy}
+            end
+            if e and e.UnitType == "UNIT_GURU" then
+                local grel = -1
+                pcall(function() grel = u:GetReligionType() end)
+                gurus[#gurus + 1] = {u:GetID(), ux, uy, grel}
+            end
+        end
+    end
+    for _, c in ipairs(cities) do
+        for _, m in ipairs(mine) do
+            local d = Map.GetPlotDistance(m[2], m[3], c[2], c[3])
+            if d <= {WALLED} then print("WUNIT|" .. c[1] .. "|" .. m[1] .. "|" .. d .. "|" .. c[4]) end
+        end
+    end
+end)
+section("guru", function()
+    if #gurus == 0 then return end
+    for pid = 0, 62 do
+        local p = Players[pid]
+        if pid ~= me and p and p:IsAlive() then
+            local owner = ownerName(pid)
+            for _, u in p:GetUnits():Members() do
+                local ux, uy = u:GetX(), u:GetY()
+                local e = GameInfo.Units[u:GetType()]
+                if ux ~= -9999 and e and rival[e.UnitType] and vis:IsVisible(ux, uy) then
+                    -- Theological combat needs no war, only a different religion.
+                    local urel = -1
+                    pcall(function() urel = u:GetReligionType() end)
+                    for _, g in ipairs(gurus) do
+                        local d = Map.GetPlotDistance(ux, uy, g[2], g[3])
+                        if d <= {GURU} and urel ~= g[4] then
+                            print("GFOE|" .. g[1] .. "|" .. pid .. "|" .. owner .. "|" .. e.UnitType .. "|" .. ux .. "|" .. uy .. "|" .. d .. "|" .. g[2] .. "|" .. g[3])
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+print("WATCH_END|1")
+print("{SENTINEL}")
+"""
+
+
+def build_war_watch_query() -> str:
+    """InGame: policy slots, dedication status, enemy cities at war, and rival religious units near our Gurus.
+
+    Lines: ``POLSLOTS|n`` (only when the slots were read) with the governance
+    ``SLOT|`` and ``POLCHANGE|`` lines, then ``POLFIT|slot`` per empty slot an unlocked
+    card can fill and ``POLFIT_END|1`` when that read finished; ``DED|allowed|choices`` (only when the
+    dedication read worked); ``GOVPTS|unspent`` (only when the governor read worked);
+    ``WCITY|pid|owner|city_id|name|x|y|walls_hp|walls_max``
+    for each visible city of a player at war with us; ``WUNIT|city_id|unit_id|dist|pid``
+    for our military within WALLED_CITY_DIST of such a city; ``GFOE|guru_id|pid|owner|
+    unit_type|x|y|dist|guru_x|guru_y`` for apostles, missionaries and inquisitors
+    of another religion (no war needed) within GURU_WIRE_DIST of one of our Gurus. ``WERR|section`` marks a
+    section that raised. ``WATCH_END|1`` ends a complete scan.
+    """
+    rival = ", ".join(f"{t}=true" for t in RIVAL_RELIGIOUS_TYPES)
+    return (
+        _WAR_WATCH_LUA.replace("{RIVAL}", "{" + rival + "}")
+        .replace("{WALLED}", str(WALLED_CITY_DIST))
+        .replace("{GURU}", str(GURU_WIRE_DIST))
+        .replace("{SENTINEL}", SENTINEL)
+    )
+
+
+def parse_war_watch(lines: list[str]) -> dict | None:
+    """Parse build_war_watch_query; None when the scan did not finish.
+
+    Returns ``policy`` (slots and POLCHANGE, None when unread), ``dedication``
+    (``allowed``/``choices``, None when unread), ``governor_points`` (unspent
+    points, None when unread), ``cities`` (with ``units`` as
+    ``[unit_id, dist]`` pairs), ``guru_threats`` and ``errors`` (failed sections).
+    """
+    done = False
+    has_policy = False
+    fill: set[int] = set()
+    fill_known = False
+    ded: dict | None = None
+    governor_points: int | None = None
+    # City ids repeat across players, so rows are keyed by (player_id, city_id).
+    cities: dict[tuple[int, int], dict] = {}
+    unit_hits: list[tuple[int | None, int, int, int]] = []
+    guru_threats: list[dict] = []
+    errors: list[str] = []
+    for line in lines:
+        p = line.strip().split("|")
+        try:
+            if p[0] == "POLSLOTS":
+                has_policy = True
+            elif p[0] == "POLFIT" and len(p) >= 2:
+                fill.add(int(p[1]))
+            elif p[0] == "POLFIT_END" and len(p) >= 2 and p[1] == "1":
+                fill_known = True
+            elif p[0] == "DED" and len(p) >= 3:
+                ded = {"allowed": int(p[1]), "choices": int(p[2])}
+            elif p[0] == "GOVPTS" and len(p) >= 2:
+                governor_points = int(p[1])
+            elif p[0] == "WCITY" and len(p) >= 9:
+                cid = int(p[3])
+                cities[(int(p[1]), cid)] = {
+                    "player_id": int(p[1]),
+                    "owner": p[2],
+                    "city_id": cid,
+                    "name": p[4],
+                    "x": int(p[5]),
+                    "y": int(p[6]),
+                    "walls_hp": int(p[7]),
+                    "walls_max": int(p[8]),
+                    "units": [],
+                }
+            elif p[0] == "WUNIT" and len(p) >= 4:
+                owner_pid = int(p[4]) if len(p) >= 5 and p[4] != "" else None
+                unit_hits.append((owner_pid, int(p[1]), int(p[2]), int(p[3])))
+            elif p[0] == "GFOE" and len(p) >= 10:
+                guru_threats.append(
+                    {
+                        "guru_id": int(p[1]),
+                        "owner_id": int(p[2]),
+                        "owner": p[3],
+                        "unit_type": p[4],
+                        "x": int(p[5]),
+                        "y": int(p[6]),
+                        "distance": int(p[7]),
+                        "guru_x": int(p[8]),
+                        "guru_y": int(p[9]),
+                    }
+                )
+            elif p[0] == "WERR" and len(p) >= 2:
+                errors.append(p[1])
+            elif p[0] == "WATCH_END" and len(p) >= 2 and p[1] == "1":
+                done = True
+        except ValueError:
+            continue
+    if not done:
+        return None
+    for pid, cid, uid, d in unit_hits:
+        if pid is not None:
+            if (pid, cid) in cities:
+                cities[(pid, cid)]["units"].append([uid, d])
+        else:
+            # Older rows carry no owner: match by city id alone
+            for (_, c_id), row in cities.items():
+                if c_id == cid:
+                    row["units"].append([uid, d])
+    policy = None
+    if has_policy:
+        status = parse_policies_response(lines)
+        policy = {
+            "slots": [
+                {
+                    "index": s.slot_index,
+                    "slot_type": s.slot_type,
+                    "empty": s.current_policy is None,
+                }
+                for s in status.slots
+            ],
+            "change": status.change,
+            # Empty slots an unlocked card can fill now; None when the scan did not say.
+            "fill_slots": sorted(fill) if fill_known else None,
+        }
+    return {
+        "policy": policy,
+        "dedication": ded,
+        "governor_points": governor_points,
+        "cities": list(cities.values()),
+        "guru_threats": guru_threats,
+        "errors": errors,
+    }
 
 
 async def capture(gs: Any) -> dict:
@@ -345,6 +675,51 @@ async def capture(gs: Any) -> dict:
     except Exception as e:
         errors.append(f"pins: {e}")
 
+    religion: dict | None = None
+    try:
+        religion = parse_religion_watch(
+            await gs.conn.execute_write(build_religion_watch_query())
+        )
+        if religion is None:
+            errors.append("religion: scan did not finish")
+    except Exception as e:
+        errors.append(f"religion: {e}")
+
+    watch: dict | None = None
+    try:
+        watch = parse_war_watch(await gs.conn.execute_write(build_war_watch_query()))
+        if watch is None:
+            errors.append("watch: scan did not finish")
+        else:
+            errors.extend(f"watch: {sec} section failed" for sec in watch.pop("errors"))
+    except Exception as e:
+        errors.append(f"watch: {e}")
+
+    siege: list[dict] = []
+    for city in (watch or {}).get("cities") or []:
+        n = sum(1 for _, d in city["units"] if d <= SIEGE_UNIT_DIST)
+        if n < SIEGE_MIN_UNITS:
+            continue
+        try:
+            reply = await gs.conn.execute_write(siege_ring_query(city["x"], city["y"]))
+            gaps = parse_siege_gaps(reply)
+            under = parse_siege_verdict(reply)
+        except Exception as e:
+            errors.append(f"siege: {e}")
+            continue
+        siege.append(
+            {
+                "city_id": city["city_id"],
+                "city": city["name"],
+                "owner": city["owner"],
+                "x": city["x"],
+                "y": city["y"],
+                "count": n,
+                "gaps": [list(g) for g in gaps],
+                "under_siege": under,
+            }
+        )
+
     ov_d = _jsonable(ov)
     ov_d.pop("rankings", None)
     unit_rows = []
@@ -383,6 +758,9 @@ async def capture(gs: Any) -> dict:
         "unit_classes": unit_classes,
         "huts": huts,
         "pins": pins,
+        "religion": religion,
+        "watch": watch,
+        "siege": siege,
         "turn_start": _turn_start(gs, ov.turn, builders),
         "errors": errors,
     }
@@ -583,10 +961,66 @@ def _pillaged_set(c: dict) -> set[str]:
 def _diff(cur: dict, prev: dict) -> list[dict]:
     out: list[dict] = []
     cur_units = {u["unit_id"]: u for u in cur.get("units") or []}
+    prev_units = {u["unit_id"]: u for u in prev.get("units") or []}
+    merged_claimed: set[int] = set()
+    cur_civs = _civ_map(cur)
+    hostiles = [
+        (t["x"], t["y"]) for t in cur.get("threats") or [] if _is_hostile(t, cur_civs)
+    ]
+    map_info = cur.get("map")
     for u in prev.get("units") or []:
         now = cur_units.get(u["unit_id"])
         label = f"{u.get('name') or u.get('unit_type')}"
-        if now is None:
+        recycled = reused_by(u, now)
+        if (now is None or recycled) and (
+            merged_survivor(u, prev_units, cur_units, merged_claimed, map_info)
+            is not None
+        ):
+            out.append(
+                {
+                    "kind": "UNIT_MERGED",
+                    "msg": f"{label} at ({u['x']},{u['y']}) merged into a corps/army",
+                    "unit_id": u["unit_id"],
+                    "x": u["x"],
+                    "y": u["y"],
+                }
+            )
+        elif recycled:
+            same_tile = (now["x"], now["y"]) == (u["x"], u["y"])
+            new_label = now.get("name") or now.get("unit_type")
+            if same_tile:
+                kind = "UNIT_REPLACED"
+                msg = (
+                    f"{label} #{u['unit_id']} at ({u['x']},{u['y']}) was replaced by "
+                    f"{new_label} on the same tile (upgrade or id reuse)"
+                )
+            else:
+                kind = "UNIT_LOST"
+                msg = (
+                    f"{label} #{u['unit_id']} at ({u['x']},{u['y']}) was lost "
+                    f"(id reused by {new_label}): likely killed"
+                )
+            out.append(
+                {
+                    "kind": kind,
+                    "msg": msg,
+                    "unit_id": u["unit_id"],
+                    "x": u["x"],
+                    "y": u["y"],
+                }
+            )
+        elif now is None and used_last_charge(u) and not hostile_near(u, hostiles):
+            out.append(
+                {
+                    "kind": "UNIT_USED",
+                    "msg": f"{label} at ({u['x']},{u['y']}) is gone: used up "
+                    "or lost to theological combat (it had its last charge)",
+                    "unit_id": u["unit_id"],
+                    "x": u["x"],
+                    "y": u["y"],
+                }
+            )
+        elif now is None:
             out.append(
                 {
                     "kind": "UNIT_LOST",
@@ -871,19 +1305,30 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
         and score < dark
         and soon
     ):
-        if countdown is not None:
-            ends = f", era ends in {countdown} turn{'s' if countdown != 1 else ''}"
-        elif hi is None:
-            ends = f", era ends in {lo}+ turns"
-        elif lo == hi:
-            ends = f", era ends in {lo} turn{'s' if lo != 1 else ''}"
-        else:
-            ends = f", era ends in {lo}-{hi} turns"
         wires.append(
             {
                 "kind": "ERA_DARK_RISK",
                 "msg": f"{score} era score, {dark - score} short of {dark} "
-                f"(avoid Dark Age){ends}. Cheap moments: {ERA_MOMENTS}",
+                f"(avoid Dark Age){_era_ends(countdown, lo, hi)}. Cheap moments: {ERA_MOMENTS}",
+                "x": None,
+                "y": None,
+            }
+        )
+    # Not Golden yet, but the era is about to end: the Normal band is the wider warning.
+    golden = ov.get("era_golden_threshold")
+    if (
+        isinstance(score, (int, float))
+        and isinstance(dark, (int, float))
+        and isinstance(golden, (int, float))
+        and golden > 0
+        and dark <= score < golden
+        and soon
+    ):
+        wires.append(
+            {
+                "kind": "ERA_ENDING_SOON",
+                "msg": f"{score} era score, {golden - score} short of Golden Age ({golden})"
+                f"{_era_ends(countdown, lo, hi)}. Cheap moments: {ERA_MOMENTS}",
                 "x": None,
                 "y": None,
             }
@@ -993,6 +1438,7 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
             )
 
     by_unit = _min_by(dist.get("unit_threat") or [], 0)
+    walled = _walled_hits(cur)
     for u in cur.get("units") or []:
         mh = u.get("max_health") or 0
         if not mh or not _is_mil(u) or (u.get("health") or 0) >= WOUNDED_HP_FRAC * mh:
@@ -1002,26 +1448,45 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
             for k, d in (by_unit.get(u["unit_id"]) or {}).items()
             if k in threats and d <= WOUNDED_DIST and _is_hostile(threats[k], civs)
         ]
+        city = walled.get(u["unit_id"])
         if near:
             near.sort(key=lambda p: p[0])
             d, t = near[0]
+            wall_note = f", {city[0]} from walls of {city[1]['name']}" if city else ""
             wires.append(
                 {
                     "kind": "WOUNDED_EXPOSED",
                     "msg": f"{u.get('name')} {u.get('health')}/{mh}HP at "
-                    f"({u['x']},{u['y']}), {t.get('unit_type')} {d} away",
+                    f"({u['x']},{u['y']}), {t.get('unit_type')} {d} away{wall_note}",
                     "x": u["x"],
                     "y": u["y"],
                     "unit_id": u["unit_id"],
                     "distance": d,
                 }
             )
+        elif city:
+            d, c = city
+            wires.append(
+                {
+                    "kind": "WOUNDED_EXPOSED",
+                    "msg": f"{u.get('name')} {u.get('health')}/{mh}HP at "
+                    f"({u['x']},{u['y']}), {d} from the walls of {c['name']} ({c['owner']})",
+                    "x": u["x"],
+                    "y": u["y"],
+                    "unit_id": u["unit_id"],
+                    "distance": d,
+                    "city_id": c["city_id"],
+                }
+            )
 
     classes = cur.get("unit_classes") or {}
     cavalry, anti = set(classes.get("cavalry") or []), set(classes.get("anti_cavalry") or [])
+    city_tiles = {(c.get("x"), c.get("y")) for c in cur.get("cities") or []}
     for u in cur.get("units") or []:
         if not (cavalry and anti) or u.get("unit_type") not in cavalry:
             continue
+        if (u.get("x"), u.get("y")) in city_tiles:
+            continue  # garrisoned in our own city center
         near = [
             (d, threats[k])
             for k, d in (by_unit.get(u["unit_id"]) or {}).items()
@@ -1045,6 +1510,32 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
                     "threat_key": t.get("key"),
                 }
             )
+
+    rel = cur.get("religion") or {}
+    city_names = {c.get("city_id"): c.get("name") for c in cur.get("cities") or []}
+    for ru in rel.get("units") or []:
+        if ru.get("distance", 99) > RELIGIOUS_UNIT_WIRE_DIST:
+            continue
+        if ru.get("religion") and ru.get("religion") == rel.get("founded"):
+            continue  # carrying our own religion
+        faith = str(ru.get("religion") or "no religion").removeprefix("RELIGION_")
+        wires.append(
+            {
+                "kind": "RELIGIOUS_UNIT_NEAR",
+                "msg": f"{ru.get('owner')} {str(ru.get('unit_type')).removeprefix('UNIT_')} "
+                f"({faith}) at ({ru['x']},{ru['y']}), {ru['distance']} from "
+                f"{city_names.get(ru.get('city_id'), ru.get('city_id'))}",
+                "x": ru["x"],
+                "y": ru["y"],
+                "city_id": ru.get("city_id"),
+                "distance": ru["distance"],
+            }
+        )
+
+    wires.extend(_empty_policy_wire(cur))
+    wires.extend(_governor_point_wire(cur))
+    wires.extend(_siege_wire(cur))
+    wires.extend(_guru_wires(cur))
 
     for h in cur.get("huts") or []:
         if h["distance"] <= HUT_WIRE_DIST:
@@ -1071,6 +1562,275 @@ def _unit_ref(u: dict) -> dict:
     return {k: u.get(k) for k in ("unit_id", "unit_type", "x", "y")}
 
 
+def _faith_tag(rt: str) -> str:
+    return rt.removeprefix("RELIGION_") if rt else "no majority"
+
+
+def _converted_wires(cur: dict, prev: dict) -> list[dict]:
+    """OWN_CITY_CONVERTED: a city's majority religion changed away from ours or to a rival's."""
+    crel, prel = cur.get("religion"), prev.get("religion")
+    if not crel or not prel:
+        return []  # a scan failed: no guessing
+    founded = crel.get("founded") or ""
+    was = {r["city_id"]: r.get("majority") or "" for r in prel.get("cities") or []}
+    names = {c["city_id"]: c for c in cur.get("cities") or []}
+    wires = []
+    for r in crel.get("cities") or []:
+        cid, now = r["city_id"], r.get("majority") or ""
+        old = was.get(cid)
+        if old is None or old == now or (founded and now == founded):
+            continue
+        if not now and old != founded:
+            continue  # a rival lost its majority: nothing to fix
+        c = names.get(cid) or {}
+        wires.append(
+            {
+                "kind": "OWN_CITY_CONVERTED",
+                "msg": f"{c.get('name', cid)} majority religion {_faith_tag(old)} -> {_faith_tag(now)}"
+                + (f" (ours is {_faith_tag(founded)})" if founded else " (we have no religion)"),
+                "x": c.get("x"),
+                "y": c.get("y"),
+                "city_id": cid,
+            }
+        )
+    return wires
+
+
+def _era_ends(countdown: int | None, lo: int | None, hi: int | None) -> str:
+    """Era end timing as ", era ends in ..." for the era wires."""
+    if countdown is not None:
+        return f", era ends in {countdown} turn{'s' if countdown != 1 else ''}"
+    if hi is None:
+        return f", era ends in {lo}+ turns"
+    if lo == hi:
+        return f", era ends in {lo} turn{'s' if lo != 1 else ''}"
+    return f", era ends in {lo}-{hi} turns"
+
+
+def _walled_hits(cur: dict) -> dict[int, tuple[int, dict]]:
+    """Our military unit id -> (distance, enemy city) for units near a city whose walls stand."""
+    out: dict[int, tuple[int, dict]] = {}
+    for c in (cur.get("watch") or {}).get("cities") or []:
+        if (c.get("walls_hp") or 0) <= 0:
+            continue
+        for uid, d in c.get("units") or []:
+            if d <= WALLED_CITY_DIST and (uid not in out or d < out[uid][0]):
+                out[uid] = (d, c)
+    return out
+
+
+def _empty_policy_wire(cur: dict) -> list[dict]:
+    pol = (cur.get("watch") or {}).get("policy") or {}
+    empty = [s for s in pol.get("slots") or [] if s.get("empty")]
+    fill = pol.get("fill_slots")
+    if fill is not None:
+        # An empty slot no unlocked card fits is not actionable yet (e.g. before the first civic).
+        empty = [s for s in empty if s.get("index") in fill]
+    if not empty:
+        return []
+    free = policy_change_free(pol.get("change"))
+    if free is True:
+        cost = "changes are free this turn"
+    elif free is False:
+        cost = "changes cost gold this turn"
+    else:
+        cost = "change cost unknown"
+    names = ", ".join(
+        f"{str(s.get('slot_type') or '').removeprefix('SLOT_').title()} #{s.get('index')}"
+        for s in empty
+    )
+    n = len(empty)
+    return [
+        {
+            "kind": "EMPTY_POLICY_SLOT",
+            "msg": f"{n} empty policy slot{'s' if n != 1 else ''}: {names}; {cost}",
+            "x": None,
+            "y": None,
+            "count": n,
+        }
+    ]
+
+
+def _governor_point_wire(cur: dict) -> list[dict]:
+    pts = (cur.get("watch") or {}).get("governor_points")
+    if not isinstance(pts, int) or pts <= 0:
+        return []
+    return [
+        {
+            "kind": "GOVERNOR_POINT_IDLE",
+            "msg": f"{pts} unspent governor point{'s' if pts != 1 else ''}: "
+            "appoint_governor or promote_governor",
+            "x": None,
+            "y": None,
+            "count": pts,
+        }
+    ]
+
+
+def _siege_row_text(s: dict) -> str:
+    text = f"{s['city']} ({s['owner']}) with {s['count']} of ours within {SIEGE_UNIT_DIST}, "
+    if s["gaps"]:
+        text += f"open {', '.join(f'({x},{y})' for x, y in s['gaps'][:6])}"
+    else:
+        text += (
+            "no open tile found, yet the engine says not besieged "
+            "(check river edges and naval-only cover)"
+        )
+    if s.get("under_siege") is None:
+        text += " (engine siege state unreadable)"
+    return text
+
+
+def _siege_wire(cur: dict) -> list[dict]:
+    rows = []
+    for s in cur.get("siege") or []:
+        if s.get("under_siege") is True:
+            continue
+        if s.get("gaps") or s.get("under_siege") is False:
+            rows.append(s)
+    if not rows:
+        return []
+    shown = "; ".join(_siege_row_text(s) for s in rows[:3])
+    more = f" (+{len(rows) - 3} more)" if len(rows) > 3 else ""
+    n = len(rows)
+    first = rows[0]
+    return [
+        {
+            "kind": "SIEGE_RING_GAP",
+            "msg": f"{n} siege {'rings' if n != 1 else 'ring'} not holding: "
+            f"{shown}{more}. The garrison can heal there; occupy or zone the gaps",
+            "x": first["x"],
+            "y": first["y"],
+            "count": n,
+        }
+    ]
+
+
+def _guru_wires(cur: dict) -> list[dict]:
+    """RELIGIOUS_UNIT_NEAR for our Guru: one wire per Guru, nearest rival religious unit named."""
+    by_guru: dict[int, list[dict]] = {}
+    for g in (cur.get("watch") or {}).get("guru_threats") or []:
+        by_guru.setdefault(g["guru_id"], []).append(g)
+    wires = []
+    for gid, rows in by_guru.items():
+        rows.sort(key=lambda g: g["distance"])
+        near = rows[0]
+        more = f" (+{len(rows) - 1} more)" if len(rows) > 1 else ""
+        unit = str(near["unit_type"]).removeprefix("UNIT_")
+        wires.append(
+            {
+                "kind": "RELIGIOUS_UNIT_NEAR",
+                "msg": f"Guru #{gid} at ({near['guru_x']},{near['guru_y']}): {near['owner']} "
+                f"{unit} at ({near['x']},{near['y']}), {near['distance']} away{more}; "
+                "keep the Guru out of its reach",
+                "x": near["guru_x"],
+                "y": near["guru_y"],
+                "unit_id": gid,
+                "distance": near["distance"],
+            }
+        )
+    return wires
+
+
+def _not_ours_wires(cur: dict, exclude: set) -> list[dict]:
+    """CITY_NOT_OUR_RELIGION: our cities whose majority religion is not ours (once we have one)."""
+    rel = cur.get("religion") or {}
+    founded = rel.get("founded") or ""
+    if not founded:
+        return []
+    names = {c.get("city_id"): c for c in cur.get("cities") or []}
+    rows = [
+        r
+        for r in rel.get("cities") or []
+        if (r.get("majority") or "") != founded
+        and r.get("city_id") in names
+        and r.get("city_id") not in exclude
+    ]
+    if not rows:
+        return []
+    n = len(rows)
+    shown = ", ".join(
+        f"{names[r['city_id']].get('name')} ({_faith_tag(r.get('majority') or '')})"
+        for r in rows[:8]
+    )
+    more = f" (+{n - 8} more)" if n > 8 else ""
+    return [
+        {
+            "kind": "CITY_NOT_OUR_RELIGION",
+            "msg": f"{n} {'city' if n == 1 else 'cities'} not on our religion "
+            f"{_faith_tag(founded)}: {shown}{more}",
+            "x": None,
+            "y": None,
+            "count": n,
+        }
+    ]
+
+
+def _era_changed_wire(cur: dict, prev: dict) -> list[dict]:
+    now = (cur.get("overview") or {}).get("era_name")
+    was = (prev.get("overview") or {}).get("era_name")
+    if not now or not was or now == was:
+        return []
+    items = []
+    ded = (cur.get("watch") or {}).get("dedication")
+    if isinstance(ded, dict) and ded.get("allowed", 0) > 0 and ded.get("choices", 0) > 0:
+        items.append("dedication to choose (get_dedications, then choose_dedication)")
+    pol = (cur.get("watch") or {}).get("policy") or {}
+    empty = [s for s in pol.get("slots") or [] if s.get("empty")]
+    if empty:
+        items.append(f"{len(empty)} empty policy slot{'s' if len(empty) != 1 else ''}")
+    ov = cur.get("overview") or {}
+    for key, what in (("current_research", "research"), ("current_civic", "civic")):
+        v = ov.get(key)
+        if isinstance(v, str) and v.strip().upper() in ("", "NONE"):
+            items.append(f"no {what} queued")
+    tail = "; ".join(items) if items else "nothing pending"
+    return [
+        {
+            "kind": "ERA_CHANGED",
+            "msg": f"new era {now} (was {was}): {tail}",
+            "x": None,
+            "y": None,
+            "priority": "high",
+        }
+    ]
+
+
+def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
+    """GREAT_PERSON_IDLE: a Great Person on the same tile with full moves last turn."""
+    prev_units = {u["unit_id"]: u for u in prev.get("units") or []}
+    idle = []
+    for u in cur.get("units") or []:
+        ut = str(u.get("unit_type") or "")
+        if not ut.startswith("UNIT_GREAT_") or ut in GP_AURA_TYPES:
+            continue
+        p = prev_units.get(u["unit_id"])
+        if p is None or p.get("unit_type") != ut or (p["x"], p["y"]) != (u["x"], u["y"]):
+            continue
+        if (p.get("moves_remaining") or 0) < (p.get("max_moves") or 0):
+            continue  # moved or acted last turn
+        idle.append(u)
+    if not idle:
+        return []
+    n = len(idle)
+    shown = ", ".join(
+        f"{u.get('name') or u.get('unit_type')} #{u['unit_id']} ({u['x']},{u['y']})"
+        for u in idle[:8]
+    )
+    more = f" (+{n - 8} more)" if n > 8 else ""
+    return [
+        {
+            "kind": "GREAT_PERSON_IDLE",
+            "msg": f"{n} {'Great Person' if n == 1 else 'Great People'} sat idle last turn: "
+            f"{shown}{more}; "
+            "activate each one or move it to a free slot",
+            "x": idle[0]["x"],
+            "y": idle[0]["y"],
+            "units": [_unit_ref(u) for u in idle],
+        }
+    ]
+
+
 def _prev_wires(cur: dict, prev: dict) -> list[dict]:
     """Tripwires that compare against the previous (pre end_turn) snapshot."""
     wires: list[dict] = []
@@ -1092,6 +1852,10 @@ def _prev_wires(cur: dict, prev: dict) -> list[dict]:
                 "units": [_unit_ref(u) for u in new],
             }
         )
+
+    wires.extend(_era_changed_wire(cur, prev))
+    wires.extend(_gp_idle_wires(cur, prev))
+    wires.extend(_converted_wires(cur, prev))
 
     # Start-of-turn builders vs end-of-turn: same tile and charges means no work done.
     start = prev.get("turn_start")
@@ -1235,6 +1999,8 @@ def build_report(
     wires = _tripwires(cur, diff, civs)
     if have_prev and prev is not None:
         wires.extend(_prev_wires(cur, prev))
+    converted = {w.get("city_id") for w in wires if w["kind"] == "OWN_CITY_CONVERTED"}
+    wires.extend(_not_ours_wires(cur, converted))
     if reported_societies is None:
         reported_societies = _aware_types(prev)
     wires.extend(_society_wires(cur, reported_societies))
@@ -1273,6 +2039,8 @@ def build_report(
             },
         )
 
+    # ERA_CHANGED leads the list; NUKE_USED still goes first.
+    wires.sort(key=lambda w: (w["kind"] != "NUKE_USED", w.get("priority") != "high"))
     return {
         "turn": turn,
         "game_id": cur.get("game_id"),

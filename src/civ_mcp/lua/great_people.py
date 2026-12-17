@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from civ_mcp.lua._helpers import (
     SENTINEL,
     _bail,
@@ -13,10 +15,58 @@ from civ_mcp.lua._helpers import (
 from civ_mcp.lua.models import GPAdvisorCity, GPAdvisorResult, GreatPersonInfo
 
 
+# The game's own passive/aura text (the civilopedia's lookup): each birth
+# modifier's "Summary" string, cleaned for one line. Movement-only auras have
+# no Summary row and are covered by the combat aura's text.
+_BIRTH_TEXT_LUA = """
+local function cleanGPText(t)
+    t = tostring(t)
+    if t:sub(1, 4) == "LOC_" then
+        local ok, s = pcall(Locale.Lookup, t)
+        if ok and s then t = s end
+    end
+    t = t:gsub("%[NEWLINE%]", " "):gsub("%[%u[^%]]*%]", ""):gsub("|", "/"):gsub("%s+", " ")
+    return t:match("^%s*(.-)%s*$") or ""
+end
+local function modifierSummary(mid)
+    if GameEffects then
+        local key = GameEffects.GetModifierTextKey(mid, "Summary")
+        if key then
+            local ok, t = pcall(GameEffects.GetModifierText, mid, key)
+            if ok and t and t ~= "" then return cleanGPText(t) end
+        end
+    end
+    if GameInfo.ModifierStrings then
+        for row in GameInfo.ModifierStrings() do
+            if row.ModifierId == mid and row.Context == "Summary" then
+                local ok, t = pcall(Locale.Lookup, row.Text)
+                if ok and t and t ~= "" then return cleanGPText(t) end
+            end
+        end
+    end
+    return nil
+end
+local function birthText(ind)
+    local parts, seen = {}, {}
+    for mod in GameInfo.GreatPersonIndividualBirthModifiers() do
+        if mod.GreatPersonIndividualType == ind.GreatPersonIndividualType then
+            local t = modifierSummary(mod.ModifierId)
+            if t and not seen[t] then
+                seen[t] = true
+                table.insert(parts, t)
+            end
+        end
+    end
+    return table.concat(parts, " ")
+end
+"""
+
+
 def build_great_people_query() -> str:
     """Get available Great People and recruitment progress (InGame context)."""
     return f"""
 local me = Game.GetLocalPlayer()
+{_BIRTH_TEXT_LUA}
 local gp = Game.GetGreatPeople()
 if gp == nil then {_bail("ERR:NO_GP_SYSTEM|Great People system not available")} end
 local timeline = gp:GetTimeline()
@@ -112,19 +162,8 @@ local function getAbility(ind)
             end
         end
     end
-    for mod in GameInfo.GreatPersonIndividualBirthModifiers() do
-        if mod.GreatPersonIndividualType == ind.GreatPersonIndividualType then
-            local mrow = GameInfo.Modifiers[mod.ModifierId]
-            if mrow then
-                local mt = mrow.ModifierType
-                if string.find(mt, "COMBAT_STRENGTH") then table.insert(parts, "combat bonus to nearby units (passive)")
-                elseif string.find(mt, "MOVEMENT") then table.insert(parts, "movement bonus to nearby units (passive)")
-                else
-                    table.insert(parts, mt:gsub("MODIFIER_", "") .. " (passive)")
-                end
-            end
-        end
-    end
+    local passiveText = birthText(ind)
+    if passiveText ~= "" then table.insert(parts, "Passive: " .. passiveText) end
     if ind.GreatWorkCollection and type(ind.GreatWorkCollection) == "table" then
         local n = 0
         for _ in pairs(ind.GreatWorkCollection) do n = n + 1 end
@@ -166,6 +205,7 @@ for _, entry in ipairs(timeline) do
         end
         local ability = gpText(entry.ActionEffectText)
         local passive = gpText(entry.PassiveEffectText)
+        if passive == "" then passive = birthText(indivInfo) end
         if ability ~= "" and (indivInfo.ActionCharges or 0) > 1 then
             ability = ability .. " (" .. indivInfo.ActionCharges .. " charges)"
         end
@@ -258,6 +298,91 @@ print("{SENTINEL}")
 """
 
 
+# Great-work classes activate on a district or wonder with a free slot of their work type
+# (PALACE slots take any type). The engine's activation highlights can be empty for them.
+_SLOT_CLASS_TYPE = {
+    "GREAT_PERSON_CLASS_WRITER": "GREATWORKSLOT_WRITING",
+    "GREAT_PERSON_CLASS_ARTIST": "GREATWORKSLOT_ART",
+    "GREAT_PERSON_CLASS_MUSICIAN": "GREATWORKSLOT_MUSIC",
+}
+_SLOT_TILE_LIMIT = 6
+
+
+def _gp_class_lua() -> str:
+    """Lua: sets gpClassName from GreatPersonClasses by UnitType ("" for non-GP units).
+
+    Unit rows have no class field; the class table is what links a GP unit to its class.
+    """
+    return """
+local gpClassName = ""
+for classRow in GameInfo.GreatPersonClasses() do
+    if uInfo and classRow.UnitType == uInfo.UnitType then gpClassName = classRow.GreatPersonClassType end
+end
+"""
+
+
+def _slot_tiles_lua() -> str:
+    """Lua (InGame, after the unit lookup): sets slotNote, the text for a great-work GP.
+
+    Lists our buildings with a free slot of the GP's type (or PALACE): district
+    tiles and city centers by coordinates, wonders by name (the UI scripts give no
+    wonder location). With no free slot anywhere, the note says so. Empty for
+    classes without great-work slots.
+    """
+    table_rows = ", ".join(f'{k} = "{v}"' for k, v in _SLOT_CLASS_TYPE.items())
+    return f"""
+local slotWantOf = {{ {table_rows} }}
+local slotWant = slotWantOf[gpClassName]
+local slotNote = ""
+if slotWant ~= nil then
+    local slotShort = slotWant:gsub("GREATWORKSLOT_", "")
+    local slotTiles = {{}}
+    local function slotLine(text)
+        if #slotTiles < {_SLOT_TILE_LIMIT} then table.insert(slotTiles, text) end
+    end
+    for _, city in Players[me]:GetCities():Members() do
+        pcall(function()
+            local bldgs = city:GetBuildings()
+            local cname = Locale.Lookup(city:GetName()):gsub("|", "/")
+            for bld in GameInfo.Buildings() do
+                if bldgs:HasBuilding(bld.Index) then
+                    local free = 0
+                    local nSlots = bldgs:GetNumGreatWorkSlots(bld.Index) or 0
+                    for sIdx = 0, nSlots - 1 do
+                        local okS, sType = pcall(function()
+                            return GameInfo.GreatWorkSlotTypes[bldgs:GetGreatWorkSlotType(bld.Index, sIdx)].GreatWorkSlotType
+                        end)
+                        if okS and (sType == slotWant or sType == "GREATWORKSLOT_PALACE") then
+                            local okW, gw = pcall(function() return bldgs:GetGreatWorkInSlot(bld.Index, sIdx) end)
+                            if not okW or gw == nil or gw < 0 then free = free + 1 end
+                        end
+                    end
+                    if free > 0 then
+                        if bld.IsWonder then
+                            slotLine(bld.BuildingType .. " in " .. cname .. " (wonder, tile not readable; " .. free .. " free " .. slotShort .. ")")
+                        else
+                            local px, py, where = city:GetX(), city:GetY(), "CITY_CENTER"
+                            if bld.PrereqDistrict then
+                                local dInfo = GameInfo.Districts[bld.PrereqDistrict]
+                                local dObj = dInfo and city:GetDistricts():GetDistrict(dInfo.Index)
+                                if dObj then px, py, where = dObj:GetX(), dObj:GetY(), dInfo.DistrictType end
+                            end
+                            slotLine(px .. "," .. py .. "=" .. where .. " " .. bld.BuildingType .. " (" .. cname .. ": " .. free .. " free " .. slotShort .. ")")
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    if #slotTiles > 0 then
+        slotNote = " Free " .. slotShort .. " slot tiles: " .. table.concat(slotTiles, "; ") .. "."
+    else
+        slotNote = " No free " .. slotShort .. " or PALACE slot in any of our districts or wonders."
+    end
+end
+"""
+
+
 def build_activate_great_person(unit_index: int) -> str:
     """Activate a Great Person on their matching district (InGame context).
 
@@ -268,6 +393,7 @@ def build_activate_great_person(unit_index: int) -> str:
 {_lua_get_unit(unit_index)}
 local uInfo = GameInfo.Units[unit:GetType()]
 local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+{_gp_class_lua()}
 local ux, uy = unit:GetX(), unit:GetY()
 
 -- Great Prophets use a different activation path
@@ -330,16 +456,18 @@ if not can then
             end
         end
     end
+    {_slot_tiles_lua()}
     local reqStr = #requirements > 0 and " Requirements: " .. table.concat(requirements, "; ") or ""
     local tilesStr = #validTiles > 0 and " Valid tiles: " .. table.concat(validTiles, "; ") or " No valid activation tiles found."
+    if #validTiles == 0 and slotNote ~= "" then tilesStr = slotNote end
     local classStr = ""
     local classHint = ""
     pcall(function()
-        local gpClass = uInfo and uInfo.GreatPersonClass or nil
+        local gpClass = gpClassName ~= "" and gpClassName or nil
         if gpClass then
             classStr = " class=" .. gpClass
             if gpClass == "GREAT_PERSON_CLASS_WRITER" or gpClass == "GREAT_PERSON_CLASS_ARTIST" or gpClass == "GREAT_PERSON_CLASS_MUSICIAN" then
-                classHint = " Hint: Must be on a city center with an empty Great Work slot of the matching type."
+                classHint = " Hint: Must be on a district or wonder with an empty Great Work slot of the matching type."
             end
         end
     end)
@@ -395,6 +523,55 @@ def parse_great_people_response(lines: list[str]) -> list[GreatPersonInfo]:
                         faith_cost=faith_cost,
                         can_recruit=can_recruit,
                         individual_id=individual_id,
+                    )
+                )
+    return results
+
+
+@dataclass
+class OwnedGreatPerson:
+    """A Great Person unit we own, with the passive/aura text it carries."""
+
+    name: str
+    x: int
+    y: int
+    aura: str = ""
+
+
+def build_owned_great_people_query() -> str:
+    """Owned Great Person units and their passive/aura text (InGame context)."""
+    return f"""
+local me = Game.GetLocalPlayer()
+{_BIRTH_TEXT_LUA}
+local ok, err = pcall(function()
+    for _, u in Players[me]:GetUnits():Members() do
+        local gpu = u:GetGreatPerson()
+        if gpu then
+            local ind = GameInfo.GreatPersonIndividuals[gpu:GetIndividual()]
+            if ind then
+                print("GPUNIT|" .. Locale.Lookup(u:GetName()) .. "|" .. u:GetX() .. "|" .. u:GetY() .. "|" .. birthText(ind))
+            end
+        end
+    end
+end)
+if not ok then print("GPUNIT_ERR|" .. tostring(err)) end
+print("{SENTINEL}")
+"""
+
+
+def parse_owned_great_people_response(lines: list[str]) -> list[OwnedGreatPerson]:
+    """Parse GPUNIT| lines from build_owned_great_people_query."""
+    results: list[OwnedGreatPerson] = []
+    for line in lines:
+        if line.startswith("GPUNIT|"):
+            parts = line.split("|")
+            if len(parts) >= 4:
+                results.append(
+                    OwnedGreatPerson(
+                        name=parts[1],
+                        x=_int(parts[2]),
+                        y=_int(parts[3]),
+                        aura=parts[4] if len(parts) >= 5 else "",
                     )
                 )
     return results

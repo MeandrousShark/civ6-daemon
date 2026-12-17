@@ -32,6 +32,11 @@ Players = {[0] = {
     GetCulture = function() return {
         GetProgressingCivic = function() return CIVIC_NOW end,
         CanProgress = function(_, i) return CAN_CIVIC[i] == true end,
+        GetCostToUnlockPolicies = function() return POL_COST end,
+        PolicyChangeMade = function()
+            if POL_CHG_ERR then error("boom") end
+            return POL_CHG
+        end,
     } end,
 }}
 """
@@ -41,16 +46,22 @@ def _index_set(indices):
     return "{" + ",".join(f"[{i}]=true" for i in indices) + "}"
 
 
-def _run_lua(tech_now=-1, civic_now=3, can_tech=(0,), can_civic=(), tech_err=False):
+def _run_lua(
+    tech_now=-1, civic_now=3, can_tech=(0,), can_civic=(), tech_err=False, pol_cost=None,
+    pol_changed=None, pol_chg_err=False,
+):
     lupa = pytest.importorskip("lupa.lua51")
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(FAKE)
+    changed = "nil" if pol_changed is None else ("true" if pol_changed else "false")
     lua.execute(
         f"TECH_NOW = {tech_now} CIVIC_NOW = {civic_now} "
         f"CAN_TECH = {_index_set(can_tech)} CAN_CIVIC = {_index_set(can_civic)} "
-        f"TECH_ERR = {'true' if tech_err else 'false'}"
+        f"TECH_ERR = {'true' if tech_err else 'false'} "
+        f"POL_COST = {'nil' if pol_cost is None else pol_cost} "
+        f"POL_CHG = {changed} POL_CHG_ERR = {'true' if pol_chg_err else 'false'}"
     )
     lua.execute(IDLE_SLOTS_LUA)
     return lines
@@ -62,6 +73,20 @@ def test_lua_reports_empty_tech_slot_with_something_to_research():
 
 def test_lua_reports_empty_civic_slot_with_something_to_progress():
     assert _run_lua(tech_now=5, civic_now=-1, can_civic=(1,))[0] == "IDLE|5|-1|0|1"
+
+
+def test_lua_reports_the_policy_unlock_cost():
+    assert _run_lua(civic_now=-1, can_civic=(1,), pol_cost=0)[1] == "POLFREE|0"
+    assert _run_lua(civic_now=-1, can_civic=(1,), pol_cost=240)[1] == "POLFREE|240"
+    assert _run_lua(civic_now=-1, can_civic=(1,))[1] == "POLFREE|?"
+
+
+def test_lua_reports_whether_a_policy_was_already_changed():
+    base = {"civic_now": -1, "can_civic": (1,)}
+    assert _run_lua(**base, pol_changed=True)[2] == "POLCHG|1"
+    assert _run_lua(**base, pol_changed=False)[2] == "POLCHG|0"
+    assert _run_lua(**base)[2] == "POLCHG|?"
+    assert _run_lua(**base, pol_chg_err=True)[2] == "POLCHG|?"
 
 
 def test_lua_full_slots_are_not_scanned_for_options():
@@ -137,6 +162,23 @@ def test_no_refusal_when_nothing_is_missing_or_reply_is_unreadable(lines):
 def test_a_failed_read_never_blocks():
     gs = FakeGS(FakeConn(error=RuntimeError("lua error")))
     assert asyncio.run(_idle_slot_refusal(gs)) is None
+
+
+@pytest.mark.parametrize(
+    ("extra", "hinted"),
+    [
+        (["POLFREE|0", "POLCHG|0"], True),
+        (["POLFREE|0", "POLCHG|?"], False),  # the launch bar needs an explicit false
+        (["POLFREE|0"], False),
+        (["POLFREE|0", "POLCHG|1"], False),  # screen hides both buttons after a change
+        (["POLFREE|120", "POLCHG|0"], False),
+        (["POLFREE|?", "POLCHG|?"], False),
+    ],
+)
+def test_free_policy_hint_needs_zero_cost_and_no_change_yet(extra, hinted):
+    out = _refusal(["IDLE|5|-1|0|1", *extra])
+    assert out is not None and "category=civic" in out
+    assert ("Policy changes are free this turn" in out) is hinted
 
 
 def test_gate_returns_the_idle_refusal():

@@ -307,7 +307,7 @@ def test_failed_load_keeps_the_unit_record(monkeypatch):
 
 
 def test_restart_and_load_tool_clears_the_unit_record(harness):  # noqa: F811
-    asyncio.run(server.restart_and_load(harness.ctx, "AutoSave_0001"))
+    asyncio.run(server.restart_and_load(harness.ctx, "AutoSave_0001", confirm=True))
     assert harness.game.forget_turn_state.called
 
 

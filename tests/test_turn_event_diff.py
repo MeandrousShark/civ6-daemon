@@ -125,3 +125,78 @@ def test_settler_vanishing_away_from_any_city_is_killed() -> None:
     after = _snap(cities=(_city(9, "Elsewhere", 40, 15),))
     events = GameState._diff_snapshots(_snap(settler), after)
     assert "was killed!" in [e for e in events if e.category == "unit"][0].message
+
+
+def _at(u: lq.UnitInfo, x: int, y: int, formation: str = "") -> lq.UnitInfo:
+    u.x, u.y, u.formation = x, y, formation
+    return u
+
+
+def test_unit_merged_into_a_corps_is_not_reported_killed() -> None:
+    a = _at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15)
+    b = _at(_unit(2, "Varu", "UNIT_INDIAN_VARU"), 60, 15)
+    before = _snap(a, b)
+    after = _snap(_at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15, "Corps"))
+    events = GameState._diff_snapshots(before, after)
+    assert [e.message for e in events] == [
+        "Your Varu (UNIT_INDIAN_VARU) at (60,15) merged into a corps/army."
+    ]
+    assert all("killed" not in e.message for e in events)
+
+
+def test_merge_into_an_army_needs_a_formation_change_and_adjacency() -> None:
+    a = _at(_unit(1, "Sowar", "UNIT_MUGHAL_SOWAR"), 59, 15, "Corps")
+    b = _at(_unit(2, "Sowar", "UNIT_MUGHAL_SOWAR"), 59, 15, "Corps")
+    far = _at(_unit(3, "Sowar", "UNIT_MUGHAL_SOWAR"), 70, 15)
+    before = _snap(a, b, far)
+    after = _snap(_at(_unit(1, "Sowar", "UNIT_MUGHAL_SOWAR"), 59, 15, "Army"))
+    msgs = sorted(e.message for e in GameState._diff_snapshots(before, after))
+    assert any("(59,15) merged into a corps/army" in m for m in msgs)
+    assert any("killed" in m and "(70,15)" in m for m in msgs)  # too far to be the merge
+
+
+def test_one_survivor_explains_one_vanished_unit() -> None:
+    a = _at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15)
+    b = _at(_unit(2, "Varu", "UNIT_INDIAN_VARU"), 60, 15)
+    c = _at(_unit(3, "Varu", "UNIT_INDIAN_VARU"), 58, 15)
+    before = _snap(a, b, c)
+    after = _snap(_at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15, "Corps"))
+    msgs = [e.message for e in GameState._diff_snapshots(before, after)]
+    assert sum("merged" in m for m in msgs) == 1
+    assert sum("killed" in m for m in msgs) == 1
+
+
+def test_a_different_unit_type_is_not_a_merge() -> None:
+    a = _at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15)
+    b = _at(_unit(2, "Archer", "UNIT_ARCHER"), 60, 15)
+    before = _snap(a, b)
+    after = _snap(_at(_unit(1, "Varu", "UNIT_INDIAN_VARU"), 59, 15, "Corps"))
+    msgs = [e.message for e in GameState._diff_snapshots(before, after)]
+    assert len(msgs) == 1 and "killed" in msgs[0]
+
+
+def test_missionary_with_last_charge_is_used_up_not_killed() -> None:
+    before = _snap(_unit(1, "Missionary", "UNIT_MISSIONARY", charges=1))
+    events = GameState._diff_snapshots(before, _snap(), threats=[])
+    assert len(events) == 1
+    assert events[0].priority == 3
+    assert "used up" in events[0].message and "killed!" not in events[0].message
+
+
+def test_apostle_with_last_charge_and_no_threat_data_is_used_up() -> None:
+    before = _snap(_unit(1, "Apostle", "UNIT_APOSTLE", charges=1))
+    events = GameState._diff_snapshots(before, _snap())
+    assert "used up" in events[0].message
+
+
+def test_missionary_with_last_charge_next_to_an_enemy_may_be_killed() -> None:
+    before = _snap(_unit(1, "Missionary", "UNIT_MISSIONARY", charges=1))
+    events = GameState._diff_snapshots(before, _snap(), threats=[_threat(60, 15)])
+    assert events[0].priority == 1
+    assert "likely killed or captured" in events[0].message
+
+
+def test_missionary_with_charges_left_is_still_reported_killed() -> None:
+    before = _snap(_unit(1, "Missionary", "UNIT_MISSIONARY", charges=3))
+    events = GameState._diff_snapshots(before, _snap())
+    assert events[0].priority == 1 and "was killed" in events[0].message

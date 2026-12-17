@@ -29,6 +29,8 @@ import sys
 import time
 from typing import NamedTuple
 
+from civ_mcp.connection import HOTSEAT_MESSAGE, HOTSEAT_TUNER_PORT
+
 log = logging.getLogger(__name__)
 
 # Enable per-monitor DPI awareness on Windows so we get true pixel
@@ -511,6 +513,18 @@ def _is_tuner_port_open() -> bool:
         return False
 
 
+def _is_hotseat_port_open() -> bool:
+    """Bare TCP connect to the hotseat-only tuner port. Sends nothing (see connection.py)."""
+    if _is_tuner_port_open():
+        return False
+    try:
+        s = socket.create_connection(("127.0.0.1", HOTSEAT_TUNER_PORT), timeout=2)
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
 def _click_continue_positional() -> None:
     """Click the CONTINUE GAME button by its known position on the leader screen.
 
@@ -764,6 +778,8 @@ def _launch_game_sync() -> str:
         return (
             f"Game launched. Process started after {waited}s, FireTuner port is open."
         )
+    if _is_hotseat_port_open():
+        return f"WARNING: {HOTSEAT_MESSAGE}. FireTuner port 4318 never opened."
 
     return f"WARNING: Game launched (process after {waited}s) but FireTuner port did not open within {_PORT_POLL_TIMEOUT}s."
 

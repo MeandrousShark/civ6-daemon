@@ -22,6 +22,7 @@ from civ_mcp.lua.models import (
     BuilderInfo,
     BuilderTask,
     CombatEstimate,
+    CombatSim,
     PathingEstimate,
     UNWORKABLE_PRIORITIES,
     ThreatInfo,
@@ -29,10 +30,181 @@ from civ_mcp.lua.models import (
 )
 
 
+# Lua helpers shared by the units query, attack and estimate builders. They
+# need a `me` local (the local player id) and avoid braces so they can sit in
+# f-strings. Map.GetUnitsAt / Units.GetUnitsInPlotLayerID can list dead units
+# (GetComponentID() is nil), so a unit counts only if it is a member of its
+# owner's unit list on that tile.
+_LUA_LIVE_UNIT = """
+local function civmcpLiveUnit(other, tx, ty)
+    local okId, cid = pcall(function() return other:GetComponentID() end)
+    if okId and cid == nil then return nil end
+    local owner = other:GetOwner()
+    local okM, found = pcall(function()
+        for _, m in Players[owner]:GetUnits():Members() do
+            if m:GetX() == tx and m:GetY() == ty and m:GetComponentID() ~= nil then
+                local same = true
+                pcall(function() same = (m:GetID() == other:GetID()) end)
+                if same then return m end
+            end
+        end
+        return nil
+    end)
+    if not okM then return other end
+    return found
+end
+-- Units of every player within radius r of (cx, cy), read from the owners' unit lists.
+-- Map.GetUnitsAt leaves religious units out in InGame, so these lists are their only source.
+local function civmcpUnitsNear(cx, cy, r)
+    local out = {}
+    for pid = 0, 63 do
+        pcall(function()
+            local p = Players[pid]
+            if p:IsAlive() then
+                for _, m in p:GetUnits():Members() do
+                    local mx, my = m:GetX(), m:GetY()
+                    if mx >= cx - r and mx <= cx + r and my >= cy - r and my <= cy + r then
+                        out[#out + 1] = m
+                    end
+                end
+            end
+        end)
+    end
+    return out
+end
+local function civmcpIsReligious(m)
+    local info = GameInfo.Units[m:GetType()]
+    return info ~= nil and (info.ReligiousStrength or 0) > 0
+end
+-- Barbarians and civs we are at war with: the only owners military units may fight
+local function civmcpAtWarWith(owner)
+    if owner == 63 then return true end
+    local ok, war = pcall(function() return Players[me]:GetDiplomacy():IsAtWarWith(owner) end)
+    return ok and war == true
+end
+local function civmcpFindDefender(tx, ty)
+    local fallback, fallbackName, ghosts = nil, "unknown", 0
+    local list = Map.GetUnitsAt(tx, ty)
+    if list then
+        for other in list:Units() do
+            if other:GetOwner() ~= me then
+                local live = civmcpLiveUnit(other, tx, ty)
+                if live == nil then
+                    ghosts = ghosts + 1
+                else
+                    local eInfo = GameInfo.Units[live:GetType()]
+                    local eName = eInfo and eInfo.UnitType or "UNKNOWN"
+                    if (eInfo and eInfo.Combat or 0) > 0 then return live, eName, ghosts end
+                    if fallback == nil then fallback, fallbackName = live, eName end
+                end
+            end
+        end
+    end
+    -- Religious units are missing from GetUnitsAt. Only when nothing else is on the tile,
+    -- a unit may take one whose owner it is at war with (condemn or capture).
+    if fallback == nil then
+        for _, other in ipairs(civmcpUnitsNear(tx, ty, 0)) do
+            if other:GetOwner() ~= me and civmcpIsReligious(other) and civmcpAtWarWith(other:GetOwner()) then
+                local live = civmcpLiveUnit(other, tx, ty)
+                if live == nil then
+                    ghosts = ghosts + 1
+                elseif fallback == nil then
+                    local eInfo = GameInfo.Units[live:GetType()]
+                    fallback, fallbackName = live, eInfo and eInfo.UnitType or "UNKNOWN"
+                end
+            end
+        end
+    end
+    return fallback, fallbackName, ghosts
+end
+-- Same (non-negative) religion on both units: no theological combat between them
+local function civmcpSameReligion(a, b)
+    local ok, same = pcall(function()
+        local ra, rb = a:GetReligionType(), b:GetReligionType()
+        return ra ~= nil and rb ~= nil and ra >= 0 and ra == rb
+    end)
+    return ok and same == true
+end
+-- Live religious unit of another player on a tile whose religion differs from att's: the target
+-- of theological combat. War is not needed, so peace and war targets both count.
+local function civmcpFindReligious(tx, ty, att)
+    local ghosts = 0
+    for _, other in ipairs(civmcpUnitsNear(tx, ty, 0)) do
+        if other:GetOwner() ~= me then
+            local live = civmcpLiveUnit(other, tx, ty)
+            if live == nil then
+                ghosts = ghosts + 1
+            else
+                local eInfo = GameInfo.Units[live:GetType()]
+                if eInfo and (eInfo.ReligiousStrength or 0) > 0 and not civmcpSameReligion(att, live) then
+                    return live, eInfo.UnitType, ghosts
+                end
+            end
+        end
+    end
+    return nil, "unknown", ghosts
+end
+"""
+
+_LUA_COMBAT_SIM = """
+local sim = ""
+pcall(function()
+    local attId, defId = unit:GetComponentID(), enemy:GetComponentID()
+    if attId == nil or defId == nil then return end
+    if CombatManager == nil or CombatManager.SimulateAttackVersus == nil then return end
+    local r = CombatManager.SimulateAttackVersus(attId, defId)
+    if r == nil then return end
+    local A, D = r[CombatResultParameters.ATTACKER], r[CombatResultParameters.DEFENDER]
+    if A == nil or D == nil then return end
+    local aCS, dCS = A[CombatResultParameters.COMBAT_STRENGTH], D[CombatResultParameters.COMBAT_STRENGTH]
+    local dmgD, dmgA = D[CombatResultParameters.DAMAGE_TO], A[CombatResultParameters.DAMAGE_TO]
+    if aCS and dCS and dmgD and dmgA then sim = aCS .. "," .. dCS .. "," .. dmgD .. "," .. dmgA end
+end)
+"""
+
+# The unit's live attack range (promotions like Forward Observers raise it);
+# the GameInfo base Range is only the fallback.
+_LUA_LIVE_RANGE = """
+local function civmcpRange(u, info)
+    local ok, r = pcall(function() return u:GetRange() end)
+    if ok and type(r) == "number" and r > 0 then return r end
+    return info and info.Range or 1
+end
+"""
+
+
 def build_units_query() -> str:
     """InGame context: lists all units with upgrade and builder improvement info."""
     return """
 local id = Game.GetLocalPlayer()
+local me = id
+{LIVE_UNIT}
+{LIVE_RANGE}
+-- Enemy city center (empty or garrisoned) as an attack target, "" if none
+local function civmcpCityTarget(tx, ty)
+    local ok, res = pcall(function()
+        local plot = Map.GetPlot(tx, ty)
+        if not plot or not plot:IsCity() then return "" end
+        local owner = plot:GetOwner()
+        if owner < 0 or owner == id then return "" end
+        if owner ~= 63 and not Players[id]:GetDiplomacy():IsAtWarWith(owner) then return "" end
+        local hp = "?"
+        for _, c in Players[owner]:GetCities():Members() do
+            if c:GetX() == tx and c:GetY() == ty then
+                local ccIdx = GameInfo.Districts["DISTRICT_CITY_CENTER"].Index
+                for _, d in c:GetDistricts():Members() do
+                    if d:GetType() == ccIdx then
+                        hp = d:GetMaxDamage(DefenseTypes.DISTRICT_GARRISON) - d:GetDamage(DefenseTypes.DISTRICT_GARRISON)
+                        break
+                    end
+                end
+            end
+        end
+        return "CITY_CENTER@" .. tx .. "," .. ty .. "(" .. hp .. "hp)"
+    end)
+    if ok then return res end
+    return ""
+end
 for i, u in Players[id]:GetUnits():Members() do
     local x, y = u:GetX(), u:GetY()
     if x ~= -9999 then
@@ -72,38 +244,112 @@ for i, u in Players[id]:GetUnits():Members() do
                 if row.Index == rIdx then relName = row.ReligionType; break end
             end
         end
-        -- Scan for attackable enemies if unit has moves
+        -- Scan for attackable enemies if unit has moves. Siege units carry their
+        -- ranged strength in Bombard (RangedCombat is 0), so count it as ranged.
         local targets = ""
-        if u:GetMovesRemaining() > 0 and (cs > 0 or rs > 0) then
-            local rng = (rs > 0) and (entry and entry.Range or 1) or 1
+        local bm = entry and entry.Bombard or 0
+        local isRangedUnit = rs > 0 or bm > 0
+        if u:GetMovesRemaining() > 0 and (cs > 0 or isRangedUnit) then
+            local rng = isRangedUnit and civmcpRange(u, entry) or 1
             local tgtList = {}
             local vis = PlayersVisibility[id]
+            -- Engine agrees we can actually fire at (tx,ty); melee (d==1) needs no LOS.
+            -- Air units strike with AIR_ATTACK (as the attack tool does), and a
+            -- refused engine check counts as "can't hit" rather than failing the scan.
+            local isAirU = entry ~= nil and entry.Domain == "DOMAIN_AIR"
+            local function canHit(tx, ty, d)
+                if not (isRangedUnit and d > 1) then return true end
+                local lp = {}
+                lp[UnitOperationTypes.PARAM_X] = tx
+                lp[UnitOperationTypes.PARAM_Y] = ty
+                local op = isAirU and UnitOperationTypes.AIR_ATTACK or UnitOperationTypes.RANGE_ATTACK
+                local okC, res = pcall(UnitManager.CanStartOperation, u, op, nil, lp)
+                return okC and res or false
+            end
+            -- Rival religious units at war, within reach (GetUnitsAt leaves them out)
+            local warReligious = {}
+            for _, other in ipairs(civmcpUnitsNear(x, y, rng)) do
+                if other:GetOwner() ~= id and civmcpIsReligious(other) and civmcpAtWarWith(other:GetOwner()) then
+                    warReligious[#warReligious + 1] = other
+                end
+            end
             for dy = -rng, rng do
                 for dx = -rng, rng do
                     local tx, ty = x + dx, y + dy
                     local d = Map.GetPlotDistance(x, y, tx, ty)
                     if d >= 1 and d <= rng then
+                        local sawHostile, sawOther, religiousHere = false, false, false
                         local plotUnits = Map.GetUnitsAt(tx, ty)
                         if plotUnits then
                             for other in plotUnits:Units() do
                                 local otherOwner = other:GetOwner()
-                                if otherOwner ~= id and (otherOwner == 63 or Players[id]:GetDiplomacy():IsAtWarWith(otherOwner)) then
-                                    -- LOS check for ranged units (d>1): verify the
-                                    -- game engine agrees we can actually fire there.
-                                    -- Melee (d==1) doesn't need LOS.
-                                    local losOK = true
-                                    if rs > 0 and d > 1 then
-                                        local lp = {{}}
-                                        lp[UnitOperationTypes.PARAM_X] = tx
-                                        lp[UnitOperationTypes.PARAM_Y] = ty
-                                        losOK = UnitManager.CanStartOperation(u, UnitOperationTypes.RANGE_ATTACK, nil, lp)
+                                if otherOwner ~= id then
+                                    local live = civmcpLiveUnit(other, tx, ty)
+                                    if live ~= nil then sawOther = true end
+                                    if live ~= nil and (otherOwner == 63 or Players[id]:GetDiplomacy():IsAtWarWith(otherOwner)) then
+                                        sawHostile = true
+                                        local losOK = canHit(tx, ty, d)
+                                        -- Only tiles we can see now (fog can list units that moved on)
+                                        if losOK and vis:IsVisible(tx, ty) then
+                                            local eInfo = GameInfo.Units[live:GetType()]
+                                            local eName = eInfo and eInfo.UnitType or "UNKNOWN"
+                                            local eHP = live:GetMaxDamage() - live:GetDamage()
+                                            table.insert(tgtList, eName .. "@" .. tx .. "," .. ty .. "(" .. eHP .. "hp)")
+                                        end
                                     end
-                                    -- Only tiles we can see now (fog can list units that moved on)
-                                    if losOK and vis:IsVisible(tx, ty) then
-                                        local eInfo = GameInfo.Units[other:GetType()]
-                                        local eName = eInfo and eInfo.UnitType or "UNKNOWN"
-                                        local eHP = other:GetMaxDamage() - other:GetDamage()
-                                        table.insert(tgtList, eName .. "@" .. tx .. "," .. ty .. "(" .. eHP .. "hp)")
+                                end
+                            end
+                        end
+                        -- Like civmcpFindDefender: a religious unit counts only when nothing else is on the tile
+                        if not sawOther then
+                            for _, other in ipairs(warReligious) do
+                                if other:GetX() == tx and other:GetY() == ty then
+                                    local live = civmcpLiveUnit(other, tx, ty)
+                                    if live ~= nil then
+                                        religiousHere = true
+                                        if canHit(tx, ty, d) and vis:IsVisible(tx, ty) then
+                                            local eInfo = GameInfo.Units[live:GetType()]
+                                            local eName = eInfo and eInfo.UnitType or "UNKNOWN"
+                                            local eHP = live:GetMaxDamage() - live:GetDamage()
+                                            table.insert(tgtList, eName .. "@" .. tx .. "," .. ty .. "(" .. eHP .. "hp)")
+                                        end
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                        if not sawHostile and not religiousHere and vis:IsVisible(tx, ty) then
+                            local ct = civmcpCityTarget(tx, ty)
+                            if ct ~= "" and canHit(tx, ty, d) then table.insert(tgtList, ct) end
+                        end
+                    end
+                end
+            end
+            if #tgtList > 0 then targets = table.concat(tgtList, ";") end
+        end
+        -- Religious units (Apostle) can attack rival religious units within reach
+        if targets == "" and u:GetMovesRemaining() > 0 and entry and (entry.ReligiousStrength or 0) > 0 then
+            local rList = {}
+            local vis = PlayersVisibility[id]
+            local near = civmcpUnitsNear(x, y, 2)
+            for dy = -2, 2 do
+                for dx = -2, 2 do
+                    local tx, ty = x + dx, y + dy
+                    local d = Map.GetPlotDistance(x, y, tx, ty)
+                    if d >= 1 and d <= 2 and vis:IsVisible(tx, ty) then
+                        for _, other in ipairs(near) do
+                            local otherOwner = other:GetOwner()
+                            if otherOwner ~= id and other:GetX() == tx and other:GetY() == ty then
+                                local live = civmcpLiveUnit(other, tx, ty)
+                                local eInfo = live and GameInfo.Units[live:GetType()]
+                                if eInfo and (eInfo.ReligiousStrength or 0) > 0 and not civmcpSameReligion(u, live) then
+                                    local rp = {}
+                                    rp[UnitOperationTypes.PARAM_X] = tx
+                                    rp[UnitOperationTypes.PARAM_Y] = ty
+                                    rp[UnitOperationTypes.PARAM_MODIFIERS] = UnitOperationMoveModifiers.ATTACK
+                                    local okC, canC = pcall(function() return UnitManager.CanStartOperation(u, UnitOperationTypes.MOVE_TO, nil, rp) end)
+                                    if okC and canC then
+                                        table.insert(rList, eInfo.UnitType .. "@" .. tx .. "," .. ty .. "(" .. (live:GetMaxDamage() - live:GetDamage()) .. "hp)")
                                     end
                                 end
                             end
@@ -111,7 +357,7 @@ for i, u in Players[id]:GetUnits():Members() do
                     end
                 end
             end
-            if #tgtList > 0 then targets = table.concat(tgtList, ";") end
+            if #rList > 0 then targets = table.concat(rList, ";") end
         end
         -- NOTE: promotion detection is intentionally omitted here.
         -- GetExperiencePoints() >= GetExperienceForNextLevel() stays true after
@@ -201,12 +447,21 @@ for i, u in Players[id]:GetUnits():Members() do
     end
 end
 print("{SENTINEL}")
-""".replace("{SENTINEL}", SENTINEL)
+""".replace("{LIVE_UNIT}", _LUA_LIVE_UNIT).replace("{LIVE_RANGE}", _LUA_LIVE_RANGE).replace("{SENTINEL}", SENTINEL)
 
 
-def build_move_unit(unit_index: int, target_x: int, target_y: int) -> str:
+def build_move_unit(
+    unit_index: int,
+    target_x: int,
+    target_y: int,
+    allow_embark: bool = False,
+    leave_city_empty: bool = False,
+) -> str:
+    allow_embark_lua = "true" if allow_embark else "false"
+    leave_lua = "true" if leave_city_empty else "false"
     return f"""
 {_lua_get_unit(unit_index)}
+{_LUA_LIVE_UNIT}
 if unit:GetMovesRemaining() <= 0 then
     {_bail("ERR:NO_MOVES|Unit has no movement points remaining this turn. Use skip or wait until next turn.")}
 end
@@ -215,30 +470,163 @@ if not UnitManager.CanStartOperation(unit, UnitOperationTypes.MOVE_TO, nil, true
 end
 -- Pre-check: stacking conflict at target tile
 -- One unit per formation class per tile (land combat, support, civilian...)
+-- Religious units sit in their own layer: they clash only with other religious units
+local function isReligious(info)
+    return info ~= nil and (info.UnitType == "UNIT_GURU"
+        or (info.ReligiousStrength or 0) > 0
+        or (info.SpreadCharges or 0) > 0
+        or (info.ReligiousHealCharges or 0) > 0)
+end
 local unitInfo = GameInfo.Units[unit:GetType()]
 local myClass = unitInfo and unitInfo.FormationClass
+local myReligious = isReligious(unitInfo)
+-- A land military unit ordered onto water embarks: it loses its land defense (allow_embark=True overrides)
+local landMilitary = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_LAND" and ((unitInfo.Combat or 0) > 0 or (unitInfo.RangedCombat or 0) > 0)
+if landMilitary and not {allow_embark_lua} then
+    local wPlot = Map.GetPlot({target_x}, {target_y})
+    local onWater, isLake = false, false
+    if wPlot then
+        pcall(function() onWater = wPlot:IsWater() end)
+        pcall(function() isLake = wPlot:IsLake() end)
+    end
+    if onWater then
+        {_bail_lua(f'"ERR:EMBARK_REFUSED|" .. unitInfo.UnitType .. " cannot move onto ({target_x},{target_y}): that tile is water (" .. (isLake and "lake" or "ocean") .. "), so the unit would embark and lose its land defense. Pass allow_embark=True to move there anyway."')}
+    end
+end
+local tgtOnTile = {{}}
 local tgtUnits = Map.GetUnitsAt({target_x}, {target_y})
-if tgtUnits and myClass then
-    for other in tgtUnits:Units() do
+if tgtUnits then
+    for other in tgtUnits:Units() do tgtOnTile[#tgtOnTile + 1] = other end
+end
+-- Religious units are missing from GetUnitsAt. A religious mover needs all of them (own ones for
+-- stacking, rival ones for theological combat); other movers need rival ones only at war (condemn).
+for _, other in ipairs(civmcpUnitsNear({target_x}, {target_y}, 0)) do
+    if other:GetOwner() == me then
+        if myReligious then tgtOnTile[#tgtOnTile + 1] = other end
+    elseif myReligious or (civmcpIsReligious(other) and civmcpAtWarWith(other:GetOwner())) then
+        tgtOnTile[#tgtOnTile + 1] = other
+    end
+end
+if myClass then
+    for _, other in ipairs(tgtOnTile) do
         if other:GetOwner() == me then
             local otherInfo = GameInfo.Units[other:GetType()]
-            if otherInfo and otherInfo.FormationClass == myClass then
+            local otherReligious = isReligious(otherInfo)
+            local clash
+            if myReligious or otherReligious then
+                clash = myReligious and otherReligious
+            else
+                clash = otherInfo and otherInfo.FormationClass == myClass
+            end
+            if clash then
                 local otherName = otherInfo and otherInfo.UnitType or "unit"
                 {_bail_lua(f'"ERR:STACKING_CONFLICT|Friendly " .. otherName .. " already on ({target_x},{target_y}). Cannot stack same formation class."')}
             end
         end
     end
 end
+-- Religious units never enter a foreign city center: they spread from an adjacent tile or from inside its borders
+if myReligious then
+    local cPlot = Map.GetPlot({target_x}, {target_y})
+    local cOwner = -1
+    pcall(function() if cPlot:IsCity() then cOwner = cPlot:GetOwner() end end)
+    if cOwner >= 0 and cOwner ~= me then
+        {_bail(f"ERR:FOREIGN_CITY_CENTER|Religious unit cannot move onto the city center at ({target_x},{target_y}), a foreign city. Religious units spread from an adjacent tile or inside its borders instead.")}
+    end
+end
+-- An enemy district with hit points on the tile is a combat target: moving there attacks it
+local defended = nil
+pcall(function()
+    local dPlot = Map.GetPlot({target_x}, {target_y})
+    local dOwner = dPlot:GetOwner()
+    if dOwner < 0 or dOwner == me then return end
+    if dOwner ~= 63 and not Players[me]:GetDiplomacy():IsAtWarWith(dOwner) then return end
+    local dt = dPlot:GetDistrictType()
+    local d = dt >= 0 and CityManager.GetDistrictAt(dPlot) or nil
+    if d == nil then return end
+    local row = GameInfo.Districts[dt]
+    local isCityCenter = row ~= nil and row.DistrictType == "DISTRICT_CITY_CENTER"
+    local hostileHere = false
+    for _, other in ipairs(tgtOnTile) do
+        if other:GetOwner() ~= me and civmcpAtWarWith(other:GetOwner()) then hostileHere = true end
+    end
+    -- Moving into an empty enemy city center captures it; only an occupied one is a fight
+    if isCityCenter and not hostileHere then return end
+    local gMax = d:GetMaxDamage(DefenseTypes.DISTRICT_GARRISON) or 0
+    local gHP = gMax - (d:GetDamage(DefenseTypes.DISTRICT_GARRISON) or 0)
+    if gMax <= 0 or gHP <= 0 then return end
+    local wMax = d:GetMaxDamage(DefenseTypes.DISTRICT_OUTER) or 0
+    local wHP = wMax - (d:GetDamage(DefenseTypes.DISTRICT_OUTER) or 0)
+    defended = {{name = row and row.DistrictType or "district", gHP = gHP, gMax = gMax, wHP = wHP, wMax = wMax}}
+end)
+if defended then
+    {_bail_lua(f'"ERR:DEFENDED_DISTRICT|Target tile has enemy " .. defended.name .. " (garrison " .. defended.gHP .. "/" .. defended.gMax .. ", walls " .. defended.wHP .. "/" .. defended.wMax .. ") at ({target_x},{target_y}). Moving there is a melee attack on the district, not a move. To strike it, call unit_action with action attack at target_x={target_x}, target_y={target_y}."')}
+end
+-- A city's last land military unit may not leave while a hostile unit is within 2 tiles.
+-- Any failed read lets the move through; leave_city_empty=True skips the check.
+local function civmcpLandMilitary(m)
+    local mi = GameInfo.Units[m:GetType()]
+    return mi ~= nil and mi.Domain == "DOMAIN_LAND" and mi.FormationClass ~= "FORMATION_CLASS_CIVILIAN"
+        and ((mi.Combat or 0) > 0 or (mi.RangedCombat or 0) > 0) and not civmcpIsReligious(m)
+end
+local guardMsg = nil
+if not {leave_lua} then
+    pcall(function()
+        local ux, uy = unit:GetX(), unit:GetY()
+        if not civmcpLandMilitary(unit) then return end
+        -- An attack from the city is not a departure.
+        local attacking = false
+        pcall(function()
+            for _, o in ipairs(Units.GetUnitsInPlot(Map.GetPlot({target_x}, {target_y}))) do
+                if o:GetOwner() ~= me and civmcpAtWarWith(o:GetOwner()) then attacking = true end
+            end
+        end)
+        if attacking then return end
+        local myCity = nil
+        for _, c in Players[me]:GetCities():Members() do
+            if c:GetX() == ux and c:GetY() == uy then myCity = c end
+        end
+        if myCity == nil then return end
+        local garrison = 0
+        for _, m in Players[me]:GetUnits():Members() do
+            if m:GetX() == ux and m:GetY() == uy and m:GetID() ~= unit:GetID()
+                and civmcpLandMilitary(m) and civmcpLiveUnit(m, ux, uy) ~= nil then
+                garrison = garrison + 1
+            end
+        end
+        if garrison > 0 then return end
+        local vis = PlayersVisibility[me]
+        local nearD, nearU = 99, nil
+        for _, other in ipairs(civmcpUnitsNear(ux, uy, 2)) do
+            local d = Map.GetPlotDistance(ux, uy, other:GetX(), other:GetY())
+            if other:GetOwner() ~= me and d <= 2 and d < nearD and civmcpAtWarWith(other:GetOwner()) then
+                local seen = false
+                pcall(function() seen = vis:IsVisible(other:GetX(), other:GetY()) == true end)
+                if seen then nearD, nearU = d, other end
+            end
+        end
+        if nearU == nil then return end
+        local ui = GameInfo.Units[unit:GetType()]
+        local ni = GameInfo.Units[nearU:GetType()]
+        local cityName = (Locale.Lookup(myCity:GetName()):gsub("|", "/"))
+        guardMsg = "ERR:CITY_LEFT_EMPTY|Moving " .. (ui and ui.UnitType or "unit") .. " leaves " .. cityName
+            .. " with no garrison while " .. (ni and ni.UnitType or "unit") .. " is " .. nearD
+            .. (nearD == 1 and " tile" or " tiles") .. " away. Units cannot stack in a city: swap in the same turn (this move with leave_city_empty=true, then the replacement in before end_turn)."
+    end)
+end
+if guardMsg then
+    {_bail_lua('guardMsg')}
+end
 local fromX, fromY = unit:GetX(), unit:GetY()
 local params = {{}}
 params[UnitOperationTypes.PARAM_X] = {target_x}
 params[UnitOperationTypes.PARAM_Y] = {target_y}
 -- Add ATTACK modifier if hostile unit on target tile (needed for civilian capture)
+-- Only units of civs we are at war with (and barbarians) make the move a capture or attack;
+-- a unit of an ally or a peaceful civ is just a stack-mate
 local hasHostile = false
-if tgtUnits then
-    for other in tgtUnits:Units() do
-        if other:GetOwner() ~= me then hasHostile = true end
-    end
+for _, other in ipairs(tgtOnTile) do
+    if other:GetOwner() ~= me and civmcpAtWarWith(other:GetOwner()) then hasHostile = true end
 end
 if hasHostile then
     params[UnitOperationTypes.PARAM_MODIFIERS] = UnitOperationMoveModifiers.ATTACK
@@ -254,6 +642,251 @@ end
 UnitManager.RequestOperation(unit, UnitOperationTypes.MOVE_TO, params)
 local tag = hasHostile and "OK:CAPTURE_MOVE|" or "OK:MOVING_TO|"
 print(tag .. {target_x} .. "," .. {target_y} .. "|from:" .. fromX .. "," .. fromY)
+print("{SENTINEL}")
+"""
+
+
+def build_move_exposure_query(unit_index: int) -> str:
+    """InGame, read only: what visible enemy military stands near the unit after a move.
+
+    Prints ``EXPOSURE|military 0/1|moves left|enemy unit type|x|y|distance|city|city distance``.
+    The enemy unit is the nearest visible one within 2 tiles (99 and "-" when none); the city is
+    the nearest enemy city center within 3 tiles ("-" and 99 when none). parse_move_exposure
+    turns it into the warning.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+{_LUA_LIVE_UNIT}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local isMil = uInfo ~= nil and ((uInfo.Combat or 0) > 0 or (uInfo.RangedCombat or 0) > 0) and not civmcpIsReligious(unit)
+local vis = PlayersVisibility[me]
+local nearD, nearName, nx, ny = 99, "-", 0, 0
+for _, other in ipairs(civmcpUnitsNear(ux, uy, 2)) do
+    local oi = GameInfo.Units[other:GetType()]
+    local oOwner = other:GetOwner()
+    if oOwner ~= me and oi and ((oi.Combat or 0) > 0 or (oi.RangedCombat or 0) > 0) and not civmcpIsReligious(other) and civmcpAtWarWith(oOwner) then
+        local ox, oy = other:GetX(), other:GetY()
+        local seen = true
+        if vis then pcall(function() seen = vis:IsVisible(ox, oy) end) end
+        if seen then
+            local d = Map.GetPlotDistance(ux, uy, ox, oy)
+            if d < nearD then nearD, nearName, nx, ny = d, oi.UnitType, ox, oy end
+        end
+    end
+end
+local cityD, cityName = 99, "-"
+for pid = 0, 63 do
+    pcall(function()
+        local p = Players[pid]
+        if pid ~= me and p and p:IsAlive() and civmcpAtWarWith(pid) then
+            for _, c in p:GetCities():Members() do
+                local d = Map.GetPlotDistance(ux, uy, c:GetX(), c:GetY())
+                if d < cityD then cityD, cityName = d, (Locale.Lookup(c:GetName()):gsub("|", "/")) end
+            end
+        end
+    end)
+end
+print("EXPOSURE|" .. (isMil and 1 or 0) .. "|" .. unit:GetMovesRemaining() .. "|" .. nearName .. "|" .. nx .. "|" .. ny .. "|" .. nearD .. "|" .. cityName .. "|" .. cityD)
+print("{SENTINEL}")
+"""
+
+
+def parse_move_exposure(lines: list[str]) -> str | None:
+    """The EXPOSED warning for a move that ended near enemy military, or None.
+
+    Warns when the nearest visible enemy military unit is within 2 tiles and the moved unit is
+    civilian, support or religious, or military with no moves left.
+    """
+    for line in lines:
+        if not line.startswith("EXPOSURE|"):
+            continue
+        parts = line.split("|")
+        if len(parts) != 9:
+            return None
+        try:
+            military = parts[1] == "1"
+            moves = float(parts[2])
+            enemy, ex, ey = parts[3], int(parts[4]), int(parts[5])
+            enemy_dist = int(parts[6])
+            city, city_dist = parts[7], int(parts[8])
+        except ValueError:
+            return None
+        if enemy_dist > 2 or (military and moves > 0):
+            return None
+        tiles = "tile" if enemy_dist == 1 else "tiles"
+        msg = f"EXPOSED: nearest enemy {enemy} at ({ex},{ey}), {enemy_dist} {tiles}"
+        if city != "-" and city_dist <= 3:
+            msg += f"; enemy city {city} at {city_dist} tiles"
+        return msg
+    return None
+
+
+def build_pillage_unit(unit_index: int) -> str:
+    """InGame: order the unit to pillage the improvement or district on its own tile.
+
+    Prints ``OK:PILLAGE_SENT|unit|target|x|y|hp|max hp|moves|gold|faith|science|imp pillaged|district pillaged``
+    with the readings from before the order (parse_pillage_sent). The pillage is checked afterwards
+    with build_pillage_readback.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+local plot = Map.GetPlot(ux, uy)
+local impRow = nil
+local imp = plot:GetImprovementType()
+if imp ~= nil and imp >= 0 then impRow = GameInfo.Improvements[imp] end
+local dt = plot:GetDistrictType()
+local district = nil
+if dt ~= nil and dt >= 0 then district = CityManager.GetDistrictAt(plot) end
+if impRow == nil and district == nil then
+    {_bail_lua('"ERR:NOTHING_TO_PILLAGE|" .. uName .. " at (" .. ux .. "," .. uy .. ") has no improvement or district to pillage."')}
+end
+local targetName = impRow and impRow.ImprovementType or GameInfo.Districts[dt].DistrictType
+if unit:GetMovesRemaining() <= 0 then
+    {_bail("ERR:NO_MOVES|Unit has no movement points left; pillaging needs moves. Wait until next turn.")}
+end
+if not UnitManager.CanStartOperation(unit, UnitOperationTypes.PILLAGE, nil, true) then
+    {_bail_lua('"ERR:CANNOT_PILLAGE|The game refuses to pillage " .. targetName .. " at (" .. ux .. "," .. uy .. "): it must be an enemy tile (at war) that is not pillaged yet, and the unit needs moves."')}
+end
+local P = Players[me]
+local tech = P:GetTechs():GetResearchingTech()
+local sci = (tech ~= nil and tech >= 0) and P:GetTechs():GetResearchProgress(tech) or -1
+local impPil = (impRow ~= nil and plot:IsImprovementPillaged()) and 1 or 0
+local distPil = (district ~= nil and district:IsPillaged()) and 1 or 0
+local hp, maxHp = unit:GetMaxDamage() - unit:GetDamage(), unit:GetMaxDamage()
+local before = string.format("%.2f|%.2f|%.2f", P:GetTreasury():GetGoldBalance(), P:GetReligion():GetFaithBalance(), sci)
+UnitManager.RequestOperation(unit, UnitOperationTypes.PILLAGE)
+print("OK:PILLAGE_SENT|" .. uName .. "|" .. targetName .. "|" .. ux .. "|" .. uy .. "|" .. hp .. "|" .. maxHp .. "|" .. unit:GetMovesRemaining() .. "|" .. before .. "|" .. impPil .. "|" .. distPil)
+print("{SENTINEL}")
+"""
+
+
+def parse_pillage_sent(text: str) -> dict | None:
+    """Readings from the OK:PILLAGE_SENT line (build_pillage_unit), or None if it doesn't match."""
+    parts = text.split("|")
+    if len(parts) != 13 or parts[0] != "PILLAGE_SENT":
+        return None
+    try:
+        return {
+            "unit": parts[1],
+            "target": parts[2],
+            "x": int(parts[3]),
+            "y": int(parts[4]),
+            "hp": float(parts[5]),
+            "max_hp": float(parts[6]),
+            "moves": float(parts[7]),
+            "gold": float(parts[8]),
+            "faith": float(parts[9]),
+            "science": float(parts[10]),
+            "imp_pillaged": parts[11] == "1",
+            "district_pillaged": parts[12] == "1",
+        }
+    except ValueError:
+        return None
+
+
+def build_pillage_readback(unit_index: int, x: int, y: int) -> str:
+    """InGame, read only: the tile's pillage flags, the unit's HP and moves, and the player's yields.
+
+    Prints ``PILLAGE_STATE|alive|imp|district|hp|max hp|moves|gold|faith|science`` (parse_pillage_state).
+    """
+    return f"""
+local me = Game.GetLocalPlayer()
+local unit = UnitManager.GetUnit(me, {int(unit_index)})
+local P = Players[me]
+local plot = Map.GetPlot({int(x)}, {int(y)})
+local imp = plot:IsImprovementPillaged() and 1 or 0
+local dist = 0
+local dt = plot:GetDistrictType()
+if dt ~= nil and dt >= 0 then
+    local d = CityManager.GetDistrictAt(plot)
+    if d and d:IsPillaged() then dist = 1 end
+end
+local tech = P:GetTechs():GetResearchingTech()
+local sci = (tech ~= nil and tech >= 0) and P:GetTechs():GetResearchProgress(tech) or -1
+local yields = string.format("%.2f|%.2f|%.2f", P:GetTreasury():GetGoldBalance(), P:GetReligion():GetFaithBalance(), sci)
+if unit then
+    print(string.format("PILLAGE_STATE|1|%d|%d|%.2f|%.2f|%.2f|", imp, dist, unit:GetMaxDamage() - unit:GetDamage(), unit:GetMaxDamage(), unit:GetMovesRemaining()) .. yields)
+else
+    print(string.format("PILLAGE_STATE|0|%d|%d|0|0|0|", imp, dist) .. yields)
+end
+print("{SENTINEL}")
+"""
+
+
+def parse_pillage_state(lines: list[str]) -> dict | None:
+    """Readings from build_pillage_readback, or None if the state line is missing."""
+    for line in lines:
+        if not line.startswith("PILLAGE_STATE|"):
+            continue
+        parts = line.split("|")
+        if len(parts) != 10:
+            return None
+        try:
+            return {
+                "alive": parts[1] == "1",
+                "imp_pillaged": parts[2] == "1",
+                "district_pillaged": parts[3] == "1",
+                "hp": float(parts[4]),
+                "max_hp": float(parts[5]),
+                "moves": float(parts[6]),
+                "gold": float(parts[7]),
+                "faith": float(parts[8]),
+                "science": float(parts[9]),
+            }
+        except ValueError:
+            return None
+    return None
+
+
+def build_condemn_heretic(unit_index: int, target_x: int, target_y: int) -> str:
+    """InGame: a military unit standing on (x, y) condemns the rival religious unit there.
+
+    Religious units stack in their own layer, so the military unit has to move onto the tile
+    first. Prints ``OK:CONDEMN_SENT|unit|target label|target type|owner|target id``.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+{_LUA_LIVE_UNIT}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+if ux ~= {int(target_x)} or uy ~= {int(target_y)} then
+    {_bail_lua(f'"ERR:NOT_ON_TILE|" .. uName .. " is at (" .. ux .. "," .. uy .. "), not on ({target_x},{target_y}). Move it onto the target tile first, then condemn."')}
+end
+if unit:GetMovesRemaining() <= 0 then
+    {_bail("ERR:NO_MOVES|Unit has no movement points left; condemning needs moves. Wait until next turn.")}
+end
+local heretic = civmcpFindReligious({int(target_x)}, {int(target_y)}, unit)
+if heretic == nil then
+    {_bail(f"ERR:NO_TARGET|No rival religious unit on ({target_x},{target_y}) to condemn.")}
+end
+local hInfo = GameInfo.Units[heretic:GetType()]
+local hName = hInfo and hInfo.UnitType or "UNKNOWN"
+local params = {{}}
+params[UnitCommandTypes.PARAM_X] = {int(target_x)}
+params[UnitCommandTypes.PARAM_Y] = {int(target_y)}
+if not UnitManager.CanStartCommand(unit, UnitCommandTypes.CONDEMN_HERETIC, params, true) then
+    {_bail_lua('"ERR:CANNOT_CONDEMN|" .. uName .. " cannot condemn " .. hName .. " at (" .. ux .. "," .. uy .. "): the game refuses it. It needs a military unit with moves left and a rival religious unit on its tile."')}
+end
+local hLabel = (Locale.Lookup(heretic:GetName()):gsub("|", "/"))
+local hOwner, hId = heretic:GetOwner(), heretic:GetID()
+UnitManager.RequestCommand(unit, UnitCommandTypes.CONDEMN_HERETIC, params)
+print("OK:CONDEMN_SENT|" .. uName .. "|" .. hLabel .. "|" .. hName .. "|" .. hOwner .. "|" .. hId)
+print("{SENTINEL}")
+"""
+
+
+def build_condemn_readback(owner: int, unit_id: int, x: int, y: int) -> str:
+    """InGame, read only: ``CONDEMN_STATE|1`` while the religious unit is still alive on (x, y)."""
+    return f"""
+local P = Players[{int(owner)}]
+local u = P and P:GetUnits():FindID({int(unit_id)})
+local alive = u ~= nil and u:GetComponentID() ~= nil and u:GetX() == {int(x)} and u:GetY() == {int(y)}
+print("CONDEMN_STATE|" .. (alive and 1 or 0))
 print("{SENTINEL}")
 """
 
@@ -312,7 +945,14 @@ pcall(function()
             elseif isMajor then
                 print("DIAG|BORDER|foreign territory (" .. civName .. ") - need Open Borders via propose_trade")
             else
-                print("DIAG|BORDER_CS|city-state territory (" .. civName .. ") - need suzerainty or Open Borders")
+                -- A suzerain can already enter; claim a border block only if we are not one
+                local suzerain = false
+                pcall(function() suzerain = (Players[owner]:GetInfluence():GetSuzerain() == me) end)
+                if suzerain then
+                    print("DIAG|UNKNOWN|city-state territory (" .. civName .. ") - we are its suzerain, so its borders are not the block; check the path (terrain, stacking, zone of control)")
+                else
+                    print("DIAG|BORDER_CS|city-state territory (" .. civName .. ") - need suzerainty or Open Borders")
+                end
             end
         else
             print("DIAG|UNKNOWN|tile appears passable - path may be blocked by intermediate tiles")
@@ -328,6 +968,18 @@ if u then print("POS|" .. u:GetX() .. "|" .. u:GetY()) else print("POS|GONE") en
 """
 
 
+def parse_unit_position(lines: list[str]) -> tuple[int, int] | None:
+    """Parse ``POS|x|y`` from build_unit_position_query; None when the unit is gone."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "POS" and len(parts) >= 3:
+            try:
+                return int(parts[1]), int(parts[2])
+            except ValueError:
+                return None
+    return None
+
+
 def _melee_approach_check(target_x: int, target_y: int) -> str:
     """InGame Lua: a melee unit that isn't next to its target may only go in if a tile
     beside the target is reached this turn with a move to spare.
@@ -341,9 +993,49 @@ def _melee_approach_check(target_x: int, target_y: int) -> str:
     ty = lua_int(target_y, "target_y")
     return f"""
 if UnitManager.GetMoveToPath then
+    -- The engine's own list of plots under enemy zone of control (what the ZOC lens draws)
+    local zocSet = nil
+    pcall(function()
+        local z = UnitManager.GetReachableZonesOfControl(unit, true)
+        if type(z) == "table" then
+            zocSet = {{}}
+            for _, v in pairs(z) do
+                if type(v) == "number" then zocSet[v] = true end
+            end
+        end
+    end)
+    -- Units with ABILITY_IGNORE_ZOC (cavalry, raiders) are not stopped by zone of control
+    local ignoresZoc = false
+    pcall(function()
+        local info = GameInfo.Units[unit:GetType()]
+        local unitTags, zocTags = {{}}, {{}}
+        for r in GameInfo.TypeTags() do
+            if info and r.Type == info.UnitType then unitTags[r.Tag] = true end
+            if r.Type == "ABILITY_IGNORE_ZOC" then zocTags[r.Tag] = true end
+        end
+        for tag in pairs(unitTags) do
+            if zocTags[tag] then ignoresZoc = true end
+        end
+    end)
+    -- Enemy city centers, encampments and similar districts exert ZOC too
+    local function civmcpDistrictZoc(n)
+        local ok, z = pcall(function()
+            local owner = n:GetOwner()
+            if owner == nil or owner < 0 or owner == me then return false end
+            if owner ~= 63 and not Players[me]:GetDiplomacy():IsAtWarWith(owner) then return false end
+            local dt = n:GetDistrictType()
+            if dt == nil or dt < 0 then return false end
+            local row = GameInfo.Districts[dt]
+            return row ~= nil and row.ZOC == true
+        end)
+        return ok and z == true
+    end
     local function civmcpZocAt(p)
+        if ignoresZoc then return false end
+        if zocSet and zocSet[p:GetIndex()] then return true end
         for d = 0, 5 do
             local n = Map.GetAdjacentPlot(p:GetX(), p:GetY(), d)
+            if n and civmcpDistrictZoc(n) then return true end
             local us = n and Map.GetUnitsAt(n:GetX(), n:GetY())
             if us then
                 for other in us:Units() do
@@ -370,7 +1062,25 @@ if UnitManager.GetMoveToPath then
         local ap = Map.GetAdjacentPlot(ux, uy, d)
         if ap and ap:GetX() == {tx} and ap:GetY() == {ty} then adjacentNow = true end
     end
-    if not adjacentNow then
+    if not adjacentNow and ignoresZoc and UnitManager.GetMoveToPathEx then
+        -- The engine's turn count already includes zone of control, rivers and terrain.
+        -- Reachable when every plot on the path is reached this turn and the path ends on the target or beside it.
+        local reachable = false
+        local okEx, ex = pcall(function()
+            return UnitManager.GetMoveToPathEx(unit, Map.GetPlot({tx}, {ty}):GetIndex())
+        end)
+        if okEx and type(ex) == "table" and type(ex.plots) == "table" and #ex.plots > 0 and type(ex.turns) == "table" then
+            reachable = true
+            for i = 1, #ex.plots do
+                if ex.turns[i] ~= 1 then reachable = false end
+            end
+            local last = Map.GetPlotByIndex(ex.plots[#ex.plots])
+            if last == nil or Map.GetPlotDistance(last:GetX(), last:GetY(), {tx}, {ty}) > 1 then reachable = false end
+        end
+        if not reachable then
+            {_bail_lua(f'"ERR:NOT_REACHABLE|Target at ({tx},{ty}) is " .. dist .. " tiles away; the engine path does not reach it this turn (this unit ignores zone of control, but moves and rivers still count). Unit keeps its moves."')}
+        end
+    elseif not adjacentNow then
         local movesLeft = unit:GetMovesRemaining()
         local found = false
         local nGoals, nZoc = 0, 0
@@ -382,14 +1092,18 @@ if UnitManager.GetMoveToPath then
                 local path = UnitManager.GetMoveToPath(unit, goal:GetIndex())
                 if path and #path > 0 then
                     local ok, cost, prev = true, 0, Map.GetPlot(ux, uy)
+                    local startIdx = prev:GetIndex()
                     for _, pIdx in ipairs(path) do
-                        local step = Map.GetPlotByIndex(pIdx)
-                        if step == nil or prev:IsRiverCrossingToPlot(step) or civmcpZocAt(step) then
-                            ok = false
-                            break
+                        -- The engine path may open with the tile we stand on; leaving it costs nothing
+                        if pIdx ~= startIdx then
+                            local step = Map.GetPlotByIndex(pIdx)
+                            if step == nil or prev:IsRiverCrossingToPlot(step) or civmcpZocAt(step) then
+                                ok = false
+                                break
+                            end
+                            cost = cost + civmcpStepCost(step)
+                            prev = step
                         end
-                        cost = cost + civmcpStepCost(step)
-                        prev = step
                     end
                     if ok and prev:GetX() == goal:GetX() and prev:GetY() == goal:GetY() and cost <= movesLeft - 1 then
                         found = true
@@ -407,40 +1121,156 @@ if UnitManager.GetMoveToPath then
 end"""
 
 
+# Air strikes on districts (InGame; needs a `me` local). Any enemy district on the tile
+# counts, city centers included. Garrison and outer defense (walls) come from DefenseTypes.
+_LUA_AIR_DISTRICT = """
+local function civmcpIsMilitary(u)
+    local info = GameInfo.Units[u:GetType()]
+    return info ~= nil and ((info.Combat or 0) > 0 or (info.RangedCombat or 0) > 0)
+end
+-- Enemy district on a tile: owner, owning city and the district object (nil when none)
+local function civmcpEnemyDistrictAt(tx, ty)
+    local ok, owner, dCity, dObj = pcall(function()
+        local tplot = Map.GetPlot(tx, ty)
+        if tplot == nil or tplot:GetOwner() < 0 or tplot:GetDistrictType() < 0 then return nil end
+        local c = Cities.GetPlotPurchaseCity(tplot)
+        if c == nil or c:GetOwner() == me then return nil end
+        for _, d in c:GetDistricts():Members() do
+            if d:GetX() == tx and d:GetY() == ty then return c:GetOwner(), c, d end
+        end
+        return nil
+    end)
+    if ok and dObj then return owner, dCity, dObj end
+    return nil
+end
+-- Current and maximum HP of a district's garrison or outer defense (walls)
+local function civmcpGarrisonOf(d, kind)
+    local ok, hp, mx = pcall(function()
+        local m = d:GetMaxDamage(kind) or 0
+        return m - (d:GetDamage(kind) or 0), m
+    end)
+    if ok then return hp, mx end
+    return 0, 0
+end
+-- Prints "<prefix>|GARRISON|hp|max", "<prefix>|OUTER|hp|max" and "<prefix>|PILLAGED|<type>"
+-- for every pillaged district or building of the district on the tile
+local function civmcpPrintDistrictState(prefix, tx, ty)
+    pcall(function()
+        local _, c, d = civmcpEnemyDistrictAt(tx, ty)
+        if d == nil then return end
+        local gHP, gMax = civmcpGarrisonOf(d, DefenseTypes.DISTRICT_GARRISON)
+        local wHP, wMax = civmcpGarrisonOf(d, DefenseTypes.DISTRICT_OUTER)
+        print(prefix .. "|GARRISON|" .. gHP .. "|" .. gMax)
+        print(prefix .. "|OUTER|" .. wHP .. "|" .. wMax)
+        local dInfo = GameInfo.Districts[d:GetType()]
+        if dInfo == nil then return end
+        if d:IsPillaged() then print(prefix .. "|PILLAGED|" .. dInfo.DistrictType) end
+        local pBuildings = c:GetBuildings()
+        for bldg in GameInfo.Buildings() do
+            if bldg.PrereqDistrict == dInfo.DistrictType and pBuildings:HasBuilding(bldg.Index) and pBuildings:IsPillaged(bldg.Index) then
+                print(prefix .. "|PILLAGED|" .. bldg.BuildingType)
+            end
+        end
+    end)
+end
+"""
+
+
+def build_district_state_query(target_x: int, target_y: int) -> str:
+    """InGame context: garrison, walls and pillaged parts of the enemy district on a tile.
+
+    Prints ``STATE|GARRISON|hp|max``, ``STATE|OUTER|hp|max`` and one
+    ``STATE|PILLAGED|<type>`` per pillaged district or building.
+    """
+    tx = lua_int(target_x, "target_x")
+    ty = lua_int(target_y, "target_y")
+    return f"""
+local me = Game.GetLocalPlayer()
+{_LUA_AIR_DISTRICT}
+civmcpPrintDistrictState("STATE", {tx}, {ty})
+print("{SENTINEL}")
+"""
+
+
+class DistrictState(NamedTuple):
+    """Garrison and walls as (hp, max), and the pillaged district and building types."""
+
+    garrison: tuple[int, int]
+    outer: tuple[int, int]
+    pillaged: frozenset[str]
+
+
+def parse_district_state(lines: list[str], prefix: str = "STATE") -> DistrictState | None:
+    """Parse the lines printed by civmcpPrintDistrictState under ``prefix``; None if none came."""
+    garrison = outer = None
+    pillaged: set[str] = set()
+    for line in lines:
+        parts = line.split("|")
+        if len(parts) < 2 or parts[0] != prefix:
+            continue
+        try:
+            if parts[1] == "GARRISON" and len(parts) >= 4:
+                garrison = (int(parts[2]), int(parts[3]))
+            elif parts[1] == "OUTER" and len(parts) >= 4:
+                outer = (int(parts[2]), int(parts[3]))
+            elif parts[1] == "PILLAGED" and len(parts) >= 3:
+                pillaged.add(parts[2])
+        except ValueError:
+            return None
+    if garrison is None:
+        return None
+    return DistrictState(garrison, outer or (0, 0), frozenset(pillaged))
+
+
 def build_attack_unit(unit_index: int, target_x: int, target_y: int) -> str:
     return f"""
 {_lua_get_unit(unit_index)}
 local ux, uy = unit:GetX(), unit:GetY()
 local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
--- Find hostile unit on target tile (prefer military over civilian)
-local enemy = nil
-local enemyName = "unknown"
-local tgtUnits = Map.GetUnitsAt({target_x}, {target_y})
-if tgtUnits then
-    local fallback = nil
-    local fallbackName = "unknown"
-    for other in tgtUnits:Units() do
-        if other:GetOwner() ~= me then
-            local eInfo = GameInfo.Units[other:GetType()]
-            local eName = eInfo and eInfo.UnitType or "UNKNOWN"
-            local eCombat = eInfo and eInfo.Combat or 0
-            if eCombat > 0 then
-                enemy = other
-                enemyName = eName
-                break
-            elseif fallback == nil then
-                fallback = other
-                fallbackName = eName
-            end
-        end
-    end
-    if enemy == nil and fallback then enemy = fallback; enemyName = fallbackName end
+{_LUA_LIVE_UNIT}
+{_LUA_LIVE_RANGE}
+{_LUA_AIR_DISTRICT}
+-- Find a live hostile unit on the target tile (prefer military over civilian)
+local enemy, enemyName, ghostCount = civmcpFindDefender({target_x}, {target_y})
+-- A religious attacker (Apostle) fights the religious unit on the tile (theological combat)
+local religiousAttacker = false
+do
+    local ai = GameInfo.Units[unit:GetType()]
+    religiousAttacker = ai ~= nil and (ai.ReligiousStrength or 0) > 0
 end
+if religiousAttacker then
+    enemy, enemyName, ghostCount = civmcpFindReligious({target_x}, {target_y}, unit)
+    if enemy == nil then
+        {_bail(f"ERR:NO_ENEMY|No rival-religion religious unit at ({target_x},{target_y}); religious units can only attack religious units of another religion (war is not needed).")}
+    end
+end
+-- Air units: the enemy district on the tile (city center or other, with or without units) is a candidate target
+local unitInfo = GameInfo.Units[unit:GetType()]
+local isAirUnit = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_AIR"
+local airDistOwner, airDistCity, airDist = nil, nil, nil
+if isAirUnit then airDistOwner, airDistCity, airDist = civmcpEnemyDistrictAt({target_x}, {target_y}) end
 -- Empty enemy city center: its garrison is the target (ranged, or melee from an adjacent tile)
 local cityTarget = false
+local districtTarget = false
 local cityOwner = -1
 local cityObj = nil
 local garDistrict = nil
+-- Air strike on an enemy district: its city center or the district itself is the target
+local function civmcpSetDistrictTarget(owner, dCity, dist)
+    local dInfo = GameInfo.Districts[dist:GetType()]
+    local dType = dInfo and dInfo.DistrictType or "DISTRICT"
+    local cname = dCity and Locale.Lookup(dCity:GetName()) or "?"
+    cityOwner = owner
+    garDistrict = dist
+    if dType == "DISTRICT_CITY_CENTER" then
+        cityTarget = true
+        cityObj = dCity
+        enemyName = "CITY_CENTER (" .. cname .. ")"
+    else
+        districtTarget = true
+        enemyName = dType .. " (" .. cname .. ")"
+    end
+end
 if enemy == nil then
     local tplot = Map.GetPlot({target_x}, {target_y})
     if tplot and tplot:IsCity() and tplot:GetOwner() >= 0 and tplot:GetOwner() ~= me then
@@ -457,15 +1287,54 @@ if enemy == nil then
             end
         end
     end
-    if garDistrict == nil then
-        {_bail(f"ERR:NO_ENEMY|No hostile unit at ({target_x},{target_y})")}
+    -- Melee and ranged attackers can also strike an enemy district with garrison HP and no unit on it
+    -- (Encampment, Oppidum), the same target move refuses as DEFENDED_DISTRICT. The engine checks the strike.
+    if garDistrict == nil and airDist == nil then
+        local dOwner, dCity, dDist = civmcpEnemyDistrictAt({target_x}, {target_y})
+        if dDist ~= nil and civmcpGarrisonOf(dDist, DefenseTypes.DISTRICT_GARRISON) > 0 then
+            civmcpSetDistrictTarget(dOwner, dCity, dDist)
+        end
     end
-    cityTarget = true
-    enemyName = "CITY_CENTER (" .. Locale.Lookup(cityObj:GetName()) .. ")"
+    if garDistrict == nil and airDist == nil then
+        if ghostCount > 0 then
+            {_bail(f"ERR:NO_ENEMY|No live hostile unit at ({target_x},{target_y}): the game still lists a dead unit record there, so the target is already gone. Re-read get_units.")}
+        end
+        -- Right after a declaration the combat engine may not have synced yet; a ranged or air attack often still goes through
+        local warHere = false
+        pcall(function()
+            local tOwner = Map.GetPlot({target_x}, {target_y}):GetOwner()
+            if tOwner >= 0 and tOwner ~= me and civmcpAtWarWith(tOwner) then warHere = true end
+            for _, other in ipairs(civmcpUnitsNear({target_x}, {target_y}, 0)) do
+                if other:GetOwner() ~= me and civmcpAtWarWith(other:GetOwner()) then warHere = true end
+            end
+        end)
+        local warHint = warHere and ". If war was declared this turn, try a ranged or air attack first; combat may need a turn to sync" or ""
+        {_bail_lua(f'"ERR:NO_ENEMY|No hostile unit at ({target_x},{target_y})" .. warHint')}
+    end
+    if garDistrict ~= nil and not districtTarget then
+        cityTarget = true
+        enemyName = "CITY_CENTER (" .. Locale.Lookup(cityObj:GetName()) .. ")"
+    end
+end
+-- Air strikes: a district on the tile is the target, with or without units. A military unit on a
+-- district with no garrison HP (a pillage target) is struck instead. Support and civilian units
+-- alone are refused: the strike would be wasted.
+if isAirUnit then
+    local military = enemy ~= nil and civmcpIsMilitary(enemy)
+    if airDist ~= nil and not cityTarget then
+        local _, airGarMax = civmcpGarrisonOf(airDist, DefenseTypes.DISTRICT_GARRISON)
+        if airGarMax > 0 or not military then
+            civmcpSetDistrictTarget(airDistOwner, airDistCity, airDist)
+        end
+    end
+    if enemy ~= nil and not military and not cityTarget and not districtTarget then
+        {_bail_lua(f'"ERR:NO_AIR_TARGET|Only " .. enemyName .. " (support or civilian, no combat strength) at ({target_x},{target_y}), with no city or district there. An air strike would be wasted; target a tile with a military unit, a city or a district."')}
+    end
 end
 -- Check diplomatic status — can only attack units you're at war with (barbarians always attackable)
-local enemyOwner = cityTarget and cityOwner or enemy:GetOwner()
-if enemyOwner ~= 63 then
+local enemyOwner = (cityTarget or districtTarget) and cityOwner or enemy:GetOwner()
+-- Theological combat needs no war
+if enemyOwner ~= 63 and not religiousAttacker then
     local pDiplo = Players[me]:GetDiplomacy()
     if not pDiplo:IsAtWarWith(enemyOwner) then
         local ownerCfg = PlayerConfigurations[enemyOwner]
@@ -473,28 +1342,93 @@ if enemyOwner ~= 63 then
         {_bail_lua('"ERR:NOT_AT_WAR|Cannot attack " .. enemyName .. " — you are at peace with " .. ownerName .. ". Declare war first or target a different unit."')}
     end
 end
+-- A ground target in fog: the unit list there may be stale, so refuse before sending anything.
+-- Air strikes keep their own visibility handling below (a fogged city can still be struck).
+local tileSeen = true
+pcall(function() tileSeen = PlayersVisibility[me]:IsVisible({target_x}, {target_y}) end)
+if tileSeen == false and not isAirUnit then
+    {_bail(f"ERR:NOT_VISIBLE|Target ({target_x},{target_y}) is in fog: we cannot see it now, so the unit list there is stale. Move a unit or spotter in sight first; no order was given.")}
+end
 local enemyHP, enemyMaxHP
-if cityTarget then
+if cityTarget or districtTarget then
     enemyMaxHP = garDistrict:GetMaxDamage(DefenseTypes.DISTRICT_GARRISON)
     enemyHP = enemyMaxHP - garDistrict:GetDamage(DefenseTypes.DISTRICT_GARRISON)
 else
     enemyHP = enemy:GetMaxDamage() - enemy:GetDamage()
     enemyMaxHP = enemy:GetMaxDamage()
 end
-local cityTag = cityTarget and ("|city_owner:" .. cityOwner) or ""
+local cityTag = ""
+if cityTarget then
+    cityTag = "|city_owner:" .. cityOwner
+elseif districtTarget then
+    cityTag = "|district_owner:" .. cityOwner
+end
+-- Enemy city center on a tile: owner, city and garrison district (nil when none)
+local function civmcpCityCenterAt(tx, ty)
+    local ok, owner, cityObj, garDist = pcall(function()
+        local tplot = Map.GetPlot(tx, ty)
+        if not (tplot and tplot:IsCity() and tplot:GetOwner() >= 0 and tplot:GetOwner() ~= me) then return nil end
+        local o = tplot:GetOwner()
+        local c, g = nil, nil
+        for _, city in Players[o]:GetCities():Members() do
+            if city:GetX() == tx and city:GetY() == ty then c = city end
+        end
+        if c then
+            local ccIdx = GameInfo.Districts["DISTRICT_CITY_CENTER"].Index
+            for _, d in c:GetDistricts():Members() do
+                if d:GetType() == ccIdx then g = d; break end
+            end
+        end
+        return o, c, g
+    end)
+    if ok then return owner, cityObj, garDist end
+    return nil
+end
+-- A ranged or air strike on an enemy city tile hits the city, even with a unit garrisoned in it
+local function civmcpStrikeCity()
+    local owner, cityObj, garDist = civmcpCityCenterAt({target_x}, {target_y})
+    if garDist == nil then return end
+    enemyName = "CITY_CENTER (" .. Locale.Lookup(cityObj:GetName()) .. ")"
+    enemyMaxHP = garDist:GetMaxDamage(DefenseTypes.DISTRICT_GARRISON)
+    enemyHP = enemyMaxHP - garDist:GetDamage(DefenseTypes.DISTRICT_GARRISON)
+    cityTag = "|city_owner:" .. owner
+end
 local myHP = unit:GetMaxDamage() - unit:GetDamage()
 local params = {{}}
 params[UnitOperationTypes.PARAM_X] = {target_x}
 params[UnitOperationTypes.PARAM_Y] = {target_y}
 -- Determine attack type
-local unitInfo = GameInfo.Units[unit:GetType()]
-local isRanged = UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, true)
-local isAir = (not isRanged) and UnitManager.CanStartOperation(unit, UnitOperationTypes.AIR_ATTACK, nil, params)
+if religiousAttacker then
+    -- Theological combat: MOVE_TO with the attack modifier, as the game's UI sends it
+    if unit:GetMovesRemaining() <= 0 then
+        {_bail("ERR:NO_MOVES|Unit has no movement points for theological combat. Wait until next turn.")}
+    end
+    params[UnitOperationTypes.PARAM_MODIFIERS] = UnitOperationMoveModifiers.ATTACK
+    if not UnitManager.CanStartOperation(unit, UnitOperationTypes.MOVE_TO, nil, params) then
+        {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot attack " .. enemyName .. " at ({target_x},{target_y}) (map dist=" .. dist .. "). Only Apostles and similar units fight; check the unit has moves, the target is within reach and no popup is open."')}
+    end
+{_LUA_COMBAT_SIM}
+    UnitManager.RequestOperation(unit, UnitOperationTypes.MOVE_TO, params)
+    local newX, newY = unit:GetX(), unit:GetY()
+    local newDist = Map.GetPlotDistance(newX, newY, {target_x}, {target_y})
+    if newDist > 1 then
+        print("ERR:STOPPED_SHORT|Unit was sent from (" .. ux .. "," .. uy .. ") toward the target at ({target_x},{target_y}) and did not end next to it (read back " .. newDist .. " tiles away at (" .. newX .. "," .. newY .. ")). from:" .. ux .. "," .. uy .. "|pending:THEOLOGICAL_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|enemy HP:" .. enemyHP .. " -> ?/" .. enemyMaxHP .. "|your HP:" .. myHP .. " -> ?|sim:" .. (sim ~= "" and sim or "none") .. "|from:" .. ux .. "," .. uy)
+        print("{SENTINEL}"); return
+    end
+    local report = "OK:THEOLOGICAL_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})"
+    report = report .. "|enemy HP:" .. enemyHP .. " -> ?/" .. enemyMaxHP
+    report = report .. "|your HP:" .. myHP .. " -> ?|sim:" .. (sim ~= "" and sim or "none") .. "|from:" .. newX .. "," .. newY
+    print(report)
+    print("{SENTINEL}"); return
+end
+-- Air units (DOMAIN_AIR) always take the air strike path, never the melee one (approach, ZOC, reachability)
+local isRanged = (not isAirUnit) and UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, true)
+local isAir = isAirUnit or ((not isRanged) and UnitManager.CanStartOperation(unit, UnitOperationTypes.AIR_ATTACK, nil, params))
 if isRanged then
     if unit:GetMovesRemaining() <= 0 then
         {_bail("ERR:NO_MOVES|Unit has no movement points for ranged attack. Ranged attacks require movement. Move and attack on separate turns, or attack before moving.")}
     end
-    local rng = unitInfo and unitInfo.Range or 1
+    local rng = civmcpRange(unit, unitInfo)
     if dist > rng then
         {_bail_lua('"ERR:OUT_OF_RANGE|Target at distance " .. dist .. " but range is " .. rng .. ". Move closer first."')}
     end
@@ -505,6 +1439,8 @@ if isRanged then
     losParams[UnitOperationTypes.PARAM_Y] = {target_y}
     local canRanged = UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, losParams)
     if canRanged then
+        civmcpStrikeCity()
+        if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
         UnitManager.RequestOperation(unit, UnitOperationTypes.RANGE_ATTACK, params)
         print("OK:RANGE_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag)
         print("{SENTINEL}"); return
@@ -518,10 +1454,18 @@ end
 if isAir then
     -- Air units (jet bombers, jet fighters, bombers, fighters): use AIR_ATTACK operation.
     -- Combat resolves asynchronously in the UI so post-combat HP reads may be stale.
-    local rng = unitInfo and unitInfo.Range or 1
+    if unit:GetMovesRemaining() <= 0 then
+        {_bail("ERR:NO_MOVES|Aircraft has no moves left this turn (already attacked, rebased or just bought). Wait until next turn.")}
+    end
+    local rng = civmcpRange(unit, unitInfo)
     if dist > rng then
         {_bail_lua('"ERR:OUT_OF_RANGE|Target at distance " .. dist .. " but air range is " .. rng .. ". Rebase closer first."')}
     end
+    if not UnitManager.CanStartOperation(unit, UnitOperationTypes.AIR_ATTACK, nil, params) then
+        {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot air-attack " .. enemyName .. " at ({target_x},{target_y}). The engine refuses the strike (range, line of sight, target visibility or an open popup)."')}
+    end
+    civmcpStrikeCity()
+    if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
     UnitManager.RequestOperation(unit, UnitOperationTypes.AIR_ATTACK, params)
     print("OK:AIR_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|bomber HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag)
 else
@@ -529,6 +1473,16 @@ else
     -- Map.GetPlotDistance can misreport distance on offset hex grids, so we
     -- do not use it as a gate here — only as a diagnostic in the error message.
     local myCS = unitInfo and unitInfo.Combat or 0
+    -- Land melee units cannot attack embarked or naval units (the engine's combat
+    -- sim refuses the pair); say so instead of moving next to them.
+    if unitInfo and unitInfo.Domain == "DOMAIN_LAND" and not cityTarget then
+        local tplot = Map.GetPlot({target_x}, {target_y})
+        local onWater = false
+        if tplot then pcall(function() onWater = tplot:IsWater() end) end
+        if onWater then
+            {_bail_lua(f'"ERR:CANNOT_ATTACK_EMBARKED|" .. enemyName .. " at ({target_x},{target_y}) is on water (embarked or a ship); a land melee unit cannot attack it. Use a ranged unit or a naval unit."')}
+        end
+    end
     -- Movement check: melee attack requires movement points (ranged does not)
     if unit:GetMovesRemaining() <= 0 then
         {_bail("ERR:NO_MOVES|Unit has no movement points for melee attack. Melee requires movement to close distance. Wait until next turn.")}
@@ -541,8 +1495,9 @@ else
     {_melee_approach_check(target_x, target_y)}
     params[UnitOperationTypes.PARAM_MODIFIERS] = UnitOperationMoveModifiers.ATTACK
     if not UnitManager.CanStartOperation(unit, UnitOperationTypes.MOVE_TO, nil, params) then
-        {_bail_lua('"ERR:ATTACK_BLOCKED|Cannot attack " .. enemyName .. " at ({target_x},{target_y}) (map dist=" .. dist .. "). Unit not adjacent or blocked by popup/diplomacy."')}
+        {_bail_lua(f'"ERR:ATTACK_BLOCKED|Cannot attack " .. enemyName .. " at ({target_x},{target_y}) (map dist=" .. dist .. "). Unit not adjacent or blocked by popup/diplomacy."')}
     end
+    if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
     UnitManager.RequestOperation(unit, UnitOperationTypes.MOVE_TO, params)
     -- Verify unit reached adjacency (MOVE_TO resolves synchronously for movement).
     -- "from" below is this post-move tile, so a later position change means the
@@ -550,7 +1505,9 @@ else
     local newX, newY = unit:GetX(), unit:GetY()
     local newDist = Map.GetPlotDistance(newX, newY, {target_x}, {target_y})
     if newDist > 1 then
-        print("ERR:STOPPED_SHORT|Unit moved to (" .. newX .. "," .. newY .. ") but could not reach target at ({target_x},{target_y}) — " .. newDist .. " tiles away. Movement exhausted by terrain. Try again next turn from closer position.")
+        -- The tile read right after the move can be stale; the caller re-reads the
+        -- real stop tile and rewrites this message (see GameState.attack_unit).
+        print("ERR:STOPPED_SHORT|Unit was sent from (" .. ux .. "," .. uy .. ") toward the target at ({target_x},{target_y}) and did not end next to it (read back " .. newDist .. " tiles away at (" .. newX .. "," .. newY .. ")). from:" .. ux .. "," .. uy .. "|pending:MELEE_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|enemy HP:" .. enemyHP .. " -> ?/" .. enemyMaxHP .. "|your HP:" .. myHP .. " -> ? CS:" .. myCS .. "|from:" .. ux .. "," .. uy .. cityTag)
         print("{SENTINEL}"); return
     end
     -- Combat resolves asynchronously: same-frame HP reads are pre-combat, so
@@ -631,6 +1588,183 @@ print("{SENTINEL}")
 """
 
 
+def build_attack_stop_query(unit_index: int, target_x: int, target_y: int) -> str:
+    """InGame: where a unit really is after an attack move, for STOPPED_SHORT.
+
+    Prints ``STOP|x|y|moves_left|in_zoc|dist_to_target``. The position read
+    inside the attack call can be stale because the move resolves afterwards.
+    """
+    tx = lua_int(target_x, "target_x")
+    ty = lua_int(target_y, "target_y")
+    return f"""
+{_lua_get_unit(unit_index)}
+local zoc = 0
+pcall(function() if unit:HasMovedIntoZOC() then zoc = 1 end end)
+print("STOP|" .. unit:GetX() .. "|" .. unit:GetY() .. "|" .. unit:GetMovesRemaining() .. "|" .. zoc .. "|" .. Map.GetPlotDistance(unit:GetX(), unit:GetY(), {tx}, {ty}))
+print("{SENTINEL}")
+"""
+
+
+def parse_attack_stop(lines: list[str]) -> tuple[int, int, float, bool, int] | None:
+    """STOP line -> (x, y, moves_left, in_zoc, distance_to_target)."""
+    for line in lines:
+        if line.startswith("STOP|"):
+            p = line.split("|")
+            try:
+                return int(p[1]), int(p[2]), float(p[3]), p[4] == "1", int(p[5])
+            except (IndexError, ValueError):
+                return None
+    return None
+
+
+def describe_stopped_short(
+    origin: tuple[int, int],
+    target: tuple[int, int],
+    stop: tuple[int, int, float, bool, int],
+) -> str:
+    """Plain-language reason a melee approach ended where it did."""
+    x, y, moves, in_zoc, dist = stop
+    tgt = f"({target[0]},{target[1]})"
+    if (x, y) == origin:
+        return (
+            f"Unit did not leave ({x},{y}); the move toward the target at {tgt} "
+            "did not happen. It may still have its moves."
+        )
+    if dist <= 1:
+        if in_zoc and moves <= 0:
+            return (
+                f"Unit moved to ({x},{y}), next to the target at {tgt}, but that tile "
+                "is in enemy zone of control and it has no moves left to attack. "
+                "Attack next turn from there."
+            )
+        return (
+            f"Unit moved to ({x},{y}), next to the target at {tgt}, with "
+            f"{moves:g} moves left. Attack again from there."
+        )
+    if in_zoc:
+        return (
+            f"Unit entered enemy zone of control at ({x},{y}), {dist} tiles from the "
+            f"target at {tgt}; entering it ended its movement. Try again next turn."
+        )
+    return (
+        f"Unit moved to ({x},{y}) but is still {dist} tiles from the target at {tgt}; "
+        "it ran out of movement (terrain or river costs). Try again next turn."
+    )
+
+
+def build_rebase_unit(unit_index: int, target_x: int, target_y: int) -> str:
+    """InGame context: rebase an air unit to a base the game lists for it.
+
+    The base must be in UnitManager.GetOperationTargets(REBASE) (plot index =
+    y * width + x) when that list can be read. A tile the list leaves out is
+    refused with the nearest valid bases, so a rebase never goes to a city
+    without an Aerodrome, which the engine accepts and then ignores. If the
+    list cannot be read (error, nil, or no PLOTS), only the targeted
+    CanStartOperation check decides, as the game UI does on click. Prints
+    ``OK:REBASE|...|from:x,y`` once requested.
+    """
+    tx = lua_int(target_x, "target_x")
+    ty = lua_int(target_y, "target_y")
+    return f"""
+{_lua_get_unit(unit_index)}
+if unit:GetX() == -9999 then {_bail("ERR:UNIT_CONSUMED")} end
+local info = GameInfo.Units[unit:GetType()]
+local ut = info and info.UnitType or "UNKNOWN"
+if not (info and info.Domain == "DOMAIN_AIR") then {_bail_lua('"ERR:NOT_AIR|" .. ut .. " is not an air unit; only air units rebase."')} end
+local W = Map.GetGridSize()
+local function civmcpBaseName(bx, by)
+    local p = Map.GetPlot(bx, by)
+    if p:IsCity() then
+        local okN, nm = pcall(function()
+            local c = Cities.GetPlotPurchaseCity(p)
+            return c and Locale.Lookup(c:GetName()) or nil
+        end)
+        return (okN and nm) or "city"
+    end
+    local dt = p:GetDistrictType()
+    if dt >= 0 then return GameInfo.Districts[dt].DistrictType end
+    local imp = p:GetImprovementType()
+    if imp >= 0 then return GameInfo.Improvements[imp].ImprovementType end
+    return "tile"
+end
+local tIdx = {ty} * W + {tx}
+local valid = false
+local bases = {{}}
+local okT, targets = pcall(UnitManager.GetOperationTargets, unit, UnitOperationTypes.REBASE)
+local okP, plotList = false, nil
+if okT then okP, plotList = pcall(function() return targets[UnitOperationResults.PLOTS] end) end
+-- An unreadable list (error, nil, or no PLOTS) is not the same as an empty one
+local listRead = okT and okP and type(plotList) == "table"
+if listRead then
+    for _, idx in ipairs(plotList) do
+        local bx, by = idx % W, math.floor(idx / W)
+        if idx == tIdx then valid = true end
+        bases[#bases + 1] = {{ d = Map.GetPlotDistance(bx, by, {tx}, {ty}), x = bx, y = by, name = civmcpBaseName(bx, by) }}
+    end
+end
+if listRead and not valid then
+    table.sort(bases, function(a, b) return a.d < b.d end)
+    local near = {{}}
+    for i = 1, math.min(5, #bases) do
+        local b = bases[i]
+        near[#near + 1] = b.name .. " (" .. b.x .. "," .. b.y .. ") " .. b.d .. " tiles"
+    end
+    local tail = #near > 0 and table.concat(near, "; ") or "none in reach of this unit"
+    {_bail_lua(f'"ERR:NOT_A_BASE|({tx},{ty}) is not a base " .. ut .. " can rebase to. Nearest valid bases: " .. tail .. "."')}
+end
+local params = {{}}
+params[UnitOperationTypes.PARAM_X] = {tx}
+params[UnitOperationTypes.PARAM_Y] = {ty}
+if not UnitManager.CanStartOperation(unit, UnitOperationTypes.REBASE, nil, params) then
+    if listRead then
+        {_bail_lua(f'"ERR:REBASE_BLOCKED|" .. ut .. " cannot rebase to ({tx},{ty}) now; the game refuses it (no moves left, or the base is full)."')}
+    end
+    {_bail_lua(f'"ERR:REBASE_BLOCKED|" .. ut .. " cannot rebase to ({tx},{ty}) now; the game refuses it (no moves left, or the base is full). The game did not list its bases, so this is the targeted check alone."')}
+end
+local fx, fy = unit:GetX(), unit:GetY()
+UnitManager.RequestOperation(unit, UnitOperationTypes.REBASE, params)
+print("OK:REBASE|" .. ut .. " from (" .. fx .. "," .. fy .. ") to ({tx},{ty})|from:" .. fx .. "," .. fy)
+print("{SENTINEL}")
+"""
+
+
+def build_suzerain_check_query(x: int, y: int) -> str:
+    """InGame: is the owner of tile (x, y) a city-state we are suzerain of.
+
+    Prints ``SUZERAIN|1|<civ>`` or ``SUZERAIN|0``.
+    """
+    px = lua_int(x, "x")
+    py = lua_int(y, "y")
+    return f"""
+local me = Game.GetLocalPlayer()
+local plot = Map.GetPlot({px}, {py})
+local owner = plot and plot:GetOwner() or -1
+local suz = false
+if owner >= 0 and owner ~= me then
+    pcall(function() suz = (Players[owner]:GetInfluence():GetSuzerain() == me) end)
+end
+local civName = "player " .. owner
+pcall(function() civName = Locale.Lookup(PlayerConfigurations[owner]:GetCivilizationShortDescription()) end)
+print("SUZERAIN|" .. (suz and "1" or "0") .. "|" .. civName)
+print("{SENTINEL}")
+"""
+
+
+def parse_suzerain_check(lines: list[str]) -> str | None:
+    """Civ name when SUZERAIN|1, else None."""
+    for line in lines:
+        if line.startswith("SUZERAIN|1|"):
+            return line.split("|", 2)[2]
+    return None
+
+
+def suzerain_border_reason(civ_name: str) -> str:
+    return (
+        f"city-state territory ({civ_name}) - we are its suzerain, so its borders "
+        "are not the block; check the path (terrain, stacking, zone of control)"
+    )
+
+
 def parse_blocked_diagnostic(lines: list[str]) -> str:
     """Extract human-readable block reason from diagnostic Lua output."""
     for line in lines:
@@ -654,26 +1788,25 @@ local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
 local unitInfo = GameInfo.Units[unit:GetType()]
 local attType = unitInfo and unitInfo.UnitType or "UNKNOWN"
 local attCS = unitInfo and unitInfo.Combat or 0
-local attRS = unitInfo and unitInfo.RangedCombat or 0
-local isRanged = attRS > 0 and dist > 1
-local effAttCS = isRanged and attRS or attCS
--- Find defender
-local enemy = nil
-local tgtUnits = Map.GetUnitsAt({target_x}, {target_y})
-if tgtUnits then
-    for other in tgtUnits:Units() do
-        if other:GetOwner() ~= me then
-            local eInfo = GameInfo.Units[other:GetType()]
-            local eCombat = eInfo and eInfo.Combat or 0
-            if eCombat > 0 or enemy == nil then enemy = other end
-            if eCombat > 0 then break end
-        end
-    end
+-- Siege units carry their ranged strength in Bombard (RangedCombat is 0)
+local attRS = math.max(unitInfo and unitInfo.RangedCombat or 0, unitInfo and unitInfo.Bombard or 0)
+local isAirUnit = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_AIR"
+local isRanged = isAirUnit or (attRS > 0 and dist > 1)
+local effAttCS = (isRanged and attRS > 0) and attRS or attCS
+{_LUA_LIVE_UNIT}
+-- Find defender (a dead unit record does not count)
+local enemy, _, ghostCount = civmcpFindDefender({target_x}, {target_y})
+-- A religious attacker fights the religious unit on the tile (theological combat)
+local religiousAttacker = unitInfo ~= nil and (unitInfo.ReligiousStrength or 0) > 0
+if religiousAttacker then enemy, _, ghostCount = civmcpFindReligious({target_x}, {target_y}, unit) end
+if enemy == nil then
+    if religiousAttacker then {_bail(f"ERR:NO_ENEMY|No rival-religion religious unit at ({target_x},{target_y}); religious units can only attack religious units of another religion (war is not needed).")} end
+    if ghostCount > 0 then {_bail(f"ERR:NO_ENEMY|No live hostile unit at ({target_x},{target_y}): the game still lists a dead unit record there.")} end
+    {_bail(f"ERR:NO_ENEMY|No hostile unit at ({target_x},{target_y})")}
 end
-if enemy == nil then {_bail(f"ERR:NO_ENEMY|No hostile unit at ({target_x},{target_y})")} end
 -- Check diplomatic status — estimates for units at peace are misleading
 local enemyOwner = enemy:GetOwner()
-if enemyOwner ~= 63 then
+if enemyOwner ~= 63 and not religiousAttacker then
     local pDiplo = Players[me]:GetDiplomacy()
     if not pDiplo:IsAtWarWith(enemyOwner) then
         local ownerCfg = PlayerConfigurations[enemyOwner]
@@ -688,6 +1821,23 @@ local defType = eInfo and eInfo.UnitType or "UNKNOWN"
 local defCS = eInfo and eInfo.Combat or 0
 local enemyHP = enemy:GetMaxDamage() - enemy:GetDamage()
 local myHP = unit:GetMaxDamage() - unit:GetDamage()
+-- Theological combat: religious strength, no terrain or fortify bonuses; the engine sim has the real damage
+if religiousAttacker then
+    local attRel = unitInfo.ReligiousStrength or 0
+    local defRel = eInfo and eInfo.ReligiousStrength or 0
+    {_LUA_COMBAT_SIM}
+    print("ESTIMATE|" .. attType .. "|" .. defType .. "|" .. attRel .. "|" .. defRel .. "|0|theological combat (religious strength, no terrain bonus)|" .. myHP .. "|" .. enemyHP .. "|" .. sim)
+    print("{SENTINEL}"); return
+end
+-- Land melee units cannot attack embarked or naval units
+if attRS == 0 and unitInfo and unitInfo.Domain == "DOMAIN_LAND" then
+    local onWater = false
+    local wp = Map.GetPlot({target_x}, {target_y})
+    if wp then pcall(function() onWater = wp:IsWater() end) end
+    if onWater then
+        {_bail_lua(f'"ERR:CANNOT_ATTACK_EMBARKED|" .. defType .. " at ({target_x},{target_y}) is on water (embarked or a ship); a land melee unit cannot attack it."')}
+    end
+end
 -- Requirement data from the ruleset, indexed once, so promotion modifiers
 -- apply only when their SubjectRequirementSet holds for this fight.
 local tgtPlot = Map.GetPlot({target_x}, {target_y})
@@ -930,7 +2080,9 @@ if not isRanged and hasMilTrad(enemy:GetOwner()) then
 end
 local effDefCS = defCS + defModTotal
 effAttCS = effAttCS + attModTotal
-print("ESTIMATE|" .. attType .. "|" .. defType .. "|" .. effAttCS .. "|" .. effDefCS .. "|" .. (isRanged and "1" or "0") .. "|" .. table.concat(mods, ";") .. "|" .. myHP .. "|" .. enemyHP)
+-- The game's own combat sim (attCS,defCS,dmgToDef,dmgToAtt); empty when it refuses or is missing
+{_LUA_COMBAT_SIM}
+print("ESTIMATE|" .. attType .. "|" .. defType .. "|" .. effAttCS .. "|" .. effDefCS .. "|" .. (isRanged and "1" or "0") .. "|" .. table.concat(mods, ";") .. "|" .. myHP .. "|" .. enemyHP .. "|" .. sim)
 print("{SENTINEL}")
 """
 
@@ -957,6 +2109,7 @@ def parse_combat_estimate(
             mods = [m for m in p[6].split(";") if m]
             my_hp = int(p[7])
             enemy_hp = int(p[8])
+            sim = _parse_combat_sim(p[9]) if len(p) > 9 else None
             # Civ 6: (24 + rand 0..12) * e^(0.04 * CS diff), min 1
             if eff_att > 0 and eff_def > 0:
                 dmg_to_def = _damage_range(eff_att - eff_def)
@@ -978,8 +2131,18 @@ def parse_combat_estimate(
                 damage_to_attacker_range=(dmg_to_att[0], dmg_to_att[2]),
                 defender_hp=enemy_hp,
                 attacker_hp=my_hp,
+                sim=sim,
             )
     return None
+
+
+def _parse_combat_sim(field: str) -> CombatSim | None:
+    """"attCS,defCS,dmgToDef,dmgToAtt" from the engine sim, or None."""
+    try:
+        a_cs, d_cs, dmg_d, dmg_a = (round(float(v)) for v in field.split(","))
+    except ValueError:
+        return None
+    return CombatSim(a_cs, d_cs, dmg_d, dmg_a)
 
 
 def build_threat_scan_query() -> str:
@@ -1261,9 +2424,45 @@ def parse_our_units(lines: list[str]) -> list[OwnedUnit]:
 
 
 def build_automate_explore(unit_index: int) -> str:
-    """Automate a unit's exploration (InGame context)."""
+    """Automate a unit's exploration (InGame context).
+
+    Refuses while visible hostile military (at war or barbarian) is within 4 tiles: auto-explore
+    walks units into them. The refusal lists the units and their tiles.
+    """
     return f"""
 {_lua_get_unit(unit_index)}
+{_LUA_LIVE_UNIT}
+-- Every unit of every player, with no coordinate box: the map wraps and hex distance is not a square
+local function civmcpAllUnits()
+    local out = {{}}
+    for pid = 0, 63 do
+        pcall(function()
+            local p = Players[pid]
+            if p:IsAlive() then
+                for _, m in p:GetUnits():Members() do out[#out + 1] = m end
+            end
+        end)
+    end
+    return out
+end
+local hostileNear = {{}}
+local vis = PlayersVisibility[me]
+local ux, uy = unit:GetX(), unit:GetY()
+for _, other in ipairs(civmcpAllUnits()) do
+    local oOwner = other:GetOwner()
+    local oi = GameInfo.Units[other:GetType()]
+    local ox, oy = other:GetX(), other:GetY()
+    if ox >= 0 and oOwner ~= me and oi and ((oi.Combat or 0) > 0 or (oi.RangedCombat or 0) > 0) and not civmcpIsReligious(other) and civmcpAtWarWith(oOwner) and Map.GetPlotDistance(ux, uy, ox, oy) <= 4 then
+        local seen = true
+        if vis then pcall(function() seen = vis:IsVisible(ox, oy) end) end
+        if seen then
+            hostileNear[#hostileNear + 1] = oi.UnitType .. " at (" .. ox .. "," .. oy .. ")"
+        end
+    end
+end
+if #hostileNear > 0 then
+    {_bail_lua('"ERR:HOSTILE_NEAR|Not automated: hostile military within 4 tiles (" .. table.concat(hostileNear, "; ") .. "). Auto-explore walks into them; move this unit by hand."')}
+end
 local hash = GameInfo.UnitOperations["UNITOPERATION_AUTOMATE_EXPLORE"].Hash
 if not UnitManager.CanStartOperation(unit, hash, nil, nil) then
     {_bail("ERR:CANNOT_AUTOMATE|Unit cannot auto-explore")}
@@ -1387,12 +2586,30 @@ if imp == nil then
     end
 end
 local plot = Map.GetPlot(unit:GetX(), unit:GetY())
-if plot:GetOwner() ~= me then {_bail_lua('"ERR:NOT_YOUR_TERRITORY|Tile at " .. unit:GetX() .. "," .. unit:GetY() .. " is not in your territory"')} end
+-- Improvements the data allows outside borders (Fort, Airstrip, Mountain Tunnel) go to CanStartOperation
+local outsideOk = imp.CanBuildOutsideTerritory == true or imp.CanBuildOutsideTerritory == 1
+if plot:GetOwner() ~= me and not outsideOk then
+    local ownerId = plot:GetOwner()
+    local who = "nobody (unclaimed)"
+    if ownerId >= 0 then
+        who = "player " .. ownerId
+        pcall(function()
+            local cfg = PlayerConfigurations[ownerId]
+            if cfg then who = Locale.Lookup(cfg:GetCivilizationDescription()) end
+            local oc = Cities.GetPlotPurchaseCity(plot)
+            if oc then who = who .. ", city " .. Locale.Lookup(oc:GetName()) end
+        end)
+    end
+    {_bail_lua('"ERR:NOT_OWNED|Tile at " .. unit:GetX() .. "," .. unit:GetY() .. " is owned by " .. who .. ", not by us. A builder improves only tiles inside our borders."')}
+end
 local params = {{}}
 params[UnitOperationTypes.PARAM_X] = unit:GetX()
 params[UnitOperationTypes.PARAM_Y] = unit:GetY()
 params[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = imp.Hash
-if plot:IsImprovementPillaged() then
+local tileImpIdx = plot:GetImprovementType()
+local tileImpRow = tileImpIdx >= 0 and GameInfo.Improvements[tileImpIdx] or nil
+-- Only the pillaged improvement itself is repaired; a different one goes through the build path below
+if plot:IsImprovementPillaged() and tileImpRow and tileImpRow.ImprovementType == imp.ImprovementType then
     local repairHash = GameInfo.UnitOperations["UNITOPERATION_REPAIR"] and GameInfo.UnitOperations["UNITOPERATION_REPAIR"].Hash
     if repairHash then
         local rParams = {{}}
@@ -1404,18 +2621,18 @@ if plot:IsImprovementPillaged() then
             local impRow = GameInfo.Improvements[impType]
             if impRow then rParams[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = impRow.Hash end
         end
-        local canRepair = UnitManager.CanStartOperation(unit, repairHash, nil, rParams)
-        if canRepair then
-            UnitManager.RequestOperation(unit, repairHash, rParams)
-            print("OK:REPAIRING|{improvement_name}|" .. unit:GetX() .. "," .. unit:GetY())
-            print("{SENTINEL}"); return
-        else
-            -- CanStartOperation is unreliable (stale InGame state) — attempt anyway
-            pcall(function() UnitManager.RequestOperation(unit, repairHash, rParams) end)
-            -- Check if it worked by re-reading pillage state next frame
-            print("WARN:REPAIR_ATTEMPTED|CanStartOperation=false but RequestOperation sent. Verify next turn.")
-            print("{SENTINEL}"); return
+        local canRepair, rResult = UnitManager.CanStartOperation(unit, repairHash, nil, rParams, true)
+        if not canRepair then
+            local reasons = {{}}
+            if rResult and rResult.FailureReasons then
+                for _, r in ipairs(rResult.FailureReasons) do table.insert(reasons, tostring(r)) end
+            end
+            local reasonStr = #reasons > 0 and " (" .. table.concat(reasons, "; ") .. ")" or ""
+            {_bail_lua(f'"ERR:CANNOT_REPAIR|The engine refuses to repair the pillaged improvement at " .. unit:GetX() .. "," .. unit:GetY() .. reasonStr .. ". {improvement_name} was not built."')}
         end
+        UnitManager.RequestOperation(unit, repairHash, rParams)
+        print("OK:REPAIRING|{improvement_name}|" .. unit:GetX() .. "," .. unit:GetY())
+        print("{SENTINEL}"); return
     end
 end
 if unit:GetMovesRemaining() <= 0 then
@@ -1543,14 +2760,17 @@ local rParams = {{}}
 rParams[UnitOperationTypes.PARAM_X] = ux
 rParams[UnitOperationTypes.PARAM_Y] = uy
 if impInfo then rParams[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = impInfo.Hash end
-local canRepair = UnitManager.CanStartOperation(unit, repairOp.Hash, nil, rParams)
-if canRepair then
-    UnitManager.RequestOperation(unit, repairOp.Hash, rParams)
-    print("OK:REPAIRING|" .. impName .. " at (" .. ux .. "," .. uy .. ")")
-else
-    pcall(function() UnitManager.RequestOperation(unit, repairOp.Hash, rParams) end)
-    print("WARN:REPAIR_ATTEMPTED|CanStartOperation=false but RequestOperation sent for " .. impName .. " at (" .. ux .. "," .. uy .. "). Verify next turn.")
+local canRepair, rResult = UnitManager.CanStartOperation(unit, repairOp.Hash, nil, rParams, true)
+if not canRepair then
+    local reasons = {{}}
+    if rResult and rResult.FailureReasons then
+        for _, r in ipairs(rResult.FailureReasons) do table.insert(reasons, tostring(r)) end
+    end
+    local reasonStr = #reasons > 0 and " (" .. table.concat(reasons, "; ") .. ")" or ""
+    {_bail_lua('"ERR:CANNOT_REPAIR|The engine refuses to repair " .. impName .. " at (" .. ux .. "," .. uy .. ")" .. reasonStr')}
 end
+UnitManager.RequestOperation(unit, repairOp.Hash, rParams)
+print("OK:REPAIRING|" .. impName .. " at (" .. ux .. "," .. uy .. ")")
 print("{SENTINEL}")
 """
 
@@ -1756,6 +2976,53 @@ end
 
 # unit_action action -> army (True) or corps (False)
 FORMATIONS = {"form_corps": False, "form_army": True}
+
+
+def build_upgrade_resource_query(unit_index: int) -> str:
+    """InGame, read only: a unit's upgrade target with its strategic resource cost and our stock.
+
+    Prints ``UPRES|target type|resource type|cost|stock``. Cost is the target's ResourceCost from
+    Units_XP2 (the build cost in the game data); resource is "-" and cost 0 when the target needs
+    none, and "UPRES|-" when the unit has no upgrade.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+local info = GameInfo.Units[unit:GetType()]
+local upCol = info and info.UpgradeUnitCollection
+local upType = ""
+if upCol and #upCol > 0 then upType = upCol[1].UpgradeUnit or "" end
+if upType == "" then
+    print("UPRES|-")
+    print("{SENTINEL}")
+    return
+end
+local tInfo = GameInfo.Units[upType]
+local resType, cost, stock = "-", 0, 0
+if tInfo and tInfo.StrategicResource then
+    resType = tInfo.StrategicResource
+    local xp2 = nil
+    pcall(function() xp2 = GameInfo.Units_XP2[upType] end)
+    if xp2 and (xp2.ResourceCost or 0) > 0 then cost = xp2.ResourceCost end
+    local resRow = GameInfo.Resources[resType]
+    if resRow then
+        pcall(function() stock = Players[me]:GetResources():GetResourceAmount(resRow.Index) end)
+    end
+end
+print("UPRES|" .. upType .. "|" .. resType .. "|" .. cost .. "|" .. stock)
+print("{SENTINEL}")
+"""
+
+
+def parse_upgrade_resource(lines: list[str]) -> tuple[str, str, int, int] | None:
+    """(target type, resource type, cost, stock) from UPRES, or None when there is no upgrade."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "UPRES" and len(parts) == 5:
+            try:
+                return parts[1], parts[2], int(float(parts[3])), int(float(parts[4]))
+            except ValueError:
+                return None
+    return None
 
 
 def build_form_formation(
@@ -2181,7 +3448,36 @@ if reachCount >= totalTiles then
 else
     turnsNeeded = math.ceil((totalTiles - reachCount) / tilesPerTurn)
 end
-print("PATH|" .. turnsNeeded .. "|" .. totalTiles .. "|" .. reachCount)
+-- Moves left on arrival at the final turn: the engine's per-plot turn numbers (1 = this turn)
+-- and estimated step costs (the same approximation as the [mv:N] tile tags). -1 when unknown.
+local function civmcpPathStepCost(p)
+    local routeType = -1
+    pcall(function() routeType = p:GetRouteType() end)
+    if routeType >= 0 then return 1 end
+    local c = p:IsHills() and 2 or 1
+    local f = p:GetFeatureType()
+    if f >= 0 and GameInfo.Features[f] and GameInfo.Features[f].MovementChange then
+        c = c + math.max(0, GameInfo.Features[f].MovementChange)
+    end
+    return c
+end
+local arriveMoves = -1
+local okEx, ex = pcall(function() return UnitManager.GetMoveToPathEx(unit, targetPlot:GetIndex()) end)
+if okEx and type(ex) == "table" and type(ex.plots) == "table" and type(ex.turns) == "table"
+    and #ex.plots > 0 and #ex.turns == #ex.plots then
+    local lastTurn = ex.turns[#ex.turns]
+    local startIdx = Map.GetPlot(unit:GetX(), unit:GetY()):GetIndex()
+    local spent = 0
+    for i = 1, #ex.plots do
+        if ex.turns[i] == lastTurn and ex.plots[i] ~= startIdx then
+            spent = spent + civmcpPathStepCost(Map.GetPlotByIndex(ex.plots[i]))
+        end
+    end
+    local startMoves = unit:GetMaxMoves()
+    if lastTurn == 1 then startMoves = unit:GetMovesRemaining() end
+    arriveMoves = math.max(0, startMoves - spent)
+end
+print("PATH|" .. turnsNeeded .. "|" .. totalTiles .. "|" .. reachCount .. "|" .. arriveMoves)
 -- Emit waypoints for context (first tile, last reachable, destination)
 local waypoints = {{}}
 for i, pIdx in ipairs(path) do
@@ -2291,6 +3587,19 @@ def parse_unit_ids(lines: list[str]) -> list[int]:
     if end is None or end != len(ids):
         raise ValueError(f"unit id list incomplete ({len(ids)} ids, end {end})")
     return ids
+
+
+def parse_pathing_arrival_moves(lines: list[str]) -> float | None:
+    """Moves left on arrival at the final turn (PATH field 5), or None when the engine path was unknown."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "PATH" and len(parts) >= 5:
+            try:
+                moves = float(parts[4])
+            except ValueError:
+                return None
+            return moves if moves >= 0 else None
+    return None
 
 
 def parse_pathing_estimate(lines: list[str]) -> PathingEstimate:
@@ -2463,9 +3772,18 @@ for _, u in Players[me]:GetUnits():Members() do
     end
 end
 
--- Hardcoded resource -> improvement mapping (avoids GameInfo.Improvement_ValidResources()
--- iterator which can crash the game engine with EXCEPTION_ACCESS_VIOLATION)
-local resImpMap = {
+-- Resource -> improvement candidates from the ruleset, so modded resources resolve too
+local resImpCands = {}
+pcall(function()
+    for row in GameInfo.Improvement_ValidResources() do
+        local list = resImpCands[row.ResourceType]
+        if not list then list = {}; resImpCands[row.ResourceType] = list end
+        table.insert(list, row.ImprovementType)
+    end
+end)
+
+-- Hardcoded fallback for resources missing from the ruleset table
+local resImpFallback = {
     -- Strategic
     RESOURCE_HORSES="IMPROVEMENT_PASTURE", RESOURCE_IRON="IMPROVEMENT_MINE",
     RESOURCE_NITER="IMPROVEMENT_MINE", RESOURCE_COAL="IMPROVEMENT_MINE",
@@ -2493,13 +3811,12 @@ local resImpMap = {
     RESOURCE_COPPER="IMPROVEMENT_MINE", RESOURCE_STONE="IMPROVEMENT_QUARRY",
     RESOURCE_MAIZE="IMPROVEMENT_FARM", RESOURCE_RICE="IMPROVEMENT_FARM",
     RESOURCE_WHEAT="IMPROVEMENT_FARM",
-    -- Water (builders can't reach, but listed for completeness)
     RESOURCE_FISH="IMPROVEMENT_FISHING_BOATS", RESOURCE_CRABS="IMPROVEMENT_FISHING_BOATS",
     RESOURCE_PEARLS="IMPROVEMENT_FISHING_BOATS", RESOURCE_TURTLES="IMPROVEMENT_FISHING_BOATS",
     RESOURCE_WHALES="IMPROVEMENT_FISHING_BOATS",
 }
--- Other improvements that take the resource (Improvement_ValidResources in the base
--- data), tried after resImpMap's pick. Static: the iterator is the crash above.
+-- Alternate improvements per resource (ALT| lines for the placement check, and
+-- candidates when the ruleset table lacks the resource).
 local resImpAlt = {
     RESOURCE_OIL={"IMPROVEMENT_OFFSHORE_OIL_RIG"},
 }
@@ -2536,6 +3853,34 @@ local function atStockCap(resIdx)
     return okA and okC and cap ~= nil and cap > 0 and amt >= cap
 end
 
+-- Candidate improvements for a resource, in preference order. seaDomain keeps sea
+-- (true) or land (false) improvements; nil keeps all. The ruleset table is used when
+-- it has the resource, else the fallback map and the static alternates.
+local function resImpCandidates(resType, seaDomain)
+    local raw = resImpCands[resType]
+    if raw == nil then
+        raw = {}
+        if resImpFallback[resType] then table.insert(raw, resImpFallback[resType]) end
+        for _, alt in ipairs(resImpAlt[resType] or {}) do table.insert(raw, alt) end
+    end
+    local list = {}
+    for _, impType in ipairs(raw) do
+        local impRow = GameInfo.Improvements[impType]
+        local isSea = impRow ~= nil and impRow.Domain == "DOMAIN_SEA"
+        if seaDomain == nil or isSea == seaDomain then table.insert(list, impType) end
+    end
+    return list
+end
+
+-- Builders embark onto water (Sailing), so a sea tile needs land next to it
+local function isCoastal(px, py)
+    for d = 0, 5 do
+        local adj = Map.GetAdjacentPlot(px, py, d)
+        if adj and not adj:IsWater() then return true end
+    end
+    return false
+end
+
 -- Scan city territory for tasks
 local seen = {}
 local normalCount = 0
@@ -2550,13 +3895,16 @@ for _, city in pCities:Members() do
             seen[key] = true
             local plot = Map.GetPlot(px, py)
             local state = plot and plotBlockedState(plot) or nil
+            -- Candidate domain for this tile; nil keeps all (submerged tiles)
+            local seaDomain = nil
+            if plot and state ~= "submerged" then seaDomain = plot:IsWater() end
             local artifact = plot and plot:GetOwner() == me and artifactAt(plot) or nil
             if artifact then
                 local okA, oa = pcall(function() return Cities.GetPlotPurchaseCity(plot) end)
                 local aName = cityName
                 if okA and oa ~= nil and oa:GetOwner() == me then aName = clean(Locale.Lookup(oa:GetName())) end
                 print("TASK|archaeology|" .. px .. "," .. py .. "|ARCHAEOLOGIST|" .. artifact:gsub("RESOURCE_", "") .. "|artifact|" .. aName .. "|-1|999")
-            elseif plot and plot:GetOwner() == me and (not plot:IsWater() or state == "submerged") and not plot:IsMountain() and not plotIsPark(plot) then
+            elseif plot and plot:GetOwner() == me and (not plot:IsWater() or state == "submerged" or plot:GetResourceType() >= 0) and not plot:IsMountain() and not plotIsPark(plot) then
                 local blocked = state ~= nil
                 local ownerName = cityName
                 local okC, oc = pcall(function() return Cities.GetPlotPurchaseCity(plot) end)
@@ -2593,15 +3941,15 @@ for _, city in pCities:Members() do
                     -- Check for unimproved resource tiles
                     elseif resIdx >= 0 and impIdx < 0 then
                         local resInfo = GameInfo.Resources[resIdx]
-                        -- Candidates: resImpMap's pick, then resImpAlt; the first with its tech known
-                        local names = {}
-                        if resInfo and resImpMap[resInfo.ResourceType] then
-                            names[1] = resImpMap[resInfo.ResourceType]
-                            for _, alt in ipairs(resImpAlt[resInfo.ResourceType] or {}) do names[#names + 1] = alt end
-                        end
+                        -- Candidates for this tile's domain; the first with its tech known wins
+                        local names = resInfo and resImpCandidates(resInfo.ResourceType, seaDomain) or {}
                         local validImp = names[1] or "UNKNOWN"
                         for _, n in ipairs(names) do
                             if techReady(n) then validImp = n; break end
+                        end
+                        -- Water tiles need a sea improvement and land next to them (builders embark via Sailing)
+                        if seaDomain == true and (validImp == "UNKNOWN" or not isCoastal(px, py)) then
+                            resInfo = nil
                         end
                         -- No task for a strategic resource at its cap
                         local skip = resInfo and resInfo.ResourceClassType == "RESOURCECLASS_STRATEGIC" and not blocked and atStockCap(resIdx)

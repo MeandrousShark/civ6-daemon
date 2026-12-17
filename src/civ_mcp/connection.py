@@ -79,6 +79,38 @@ class LuaError(Exception):
     """Raised when Lua code execution returns an error."""
 
 
+# Hotseat and multiplayer listen on 4319 only. Sending LSQ there crashes the
+# game (lessons.md), so this port gets a bare TCP connect and nothing else.
+HOTSEAT_TUNER_PORT = 4319
+HOTSEAT_MESSAGE = (
+    "multiplayer/hotseat session detected; tuner unsupported "
+    "(FireTuner works in single-player only)"
+)
+
+
+async def _hotseat_tuner_listening(host: str, port: int) -> bool:
+    """True when the default port refused us but the hotseat port accepts a connect."""
+    if port != tuner_client.DEFAULT_PORT:
+        return False
+    try:
+        _, writer = await tuner_client.connect(host, HOTSEAT_TUNER_PORT, timeout=2.0)
+    except (asyncio.TimeoutError, OSError):
+        return False
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except OSError:
+        pass
+    return True
+
+
+# Retries on the same port before a refused connect counts as failed.
+CONNECT_RETRIES = 3
+CONNECT_RETRY_DELAY = 0.5
+# Gap between dropping a socket and reopening it.
+RECONNECT_DELAY = 0.5
+
+
 class GameConnection:
     """Persistent FireTuner TCP connection to Civ 6."""
 
@@ -99,14 +131,26 @@ class GameConnection:
     def is_connected(self) -> bool:
         return self._writer is not None and not self._writer.is_closing()
 
+    async def _open_socket(self) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+        """Open the TCP connection, retrying the same port on refusal."""
+        for _ in range(CONNECT_RETRIES):
+            try:
+                return await tuner_client.connect(self.host, self.port)
+            except (asyncio.TimeoutError, OSError):
+                await asyncio.sleep(CONNECT_RETRY_DELAY)
+        return await tuner_client.connect(self.host, self.port)
+
     async def connect(self) -> None:
         """Connect to Civ 6 and discover Lua state indexes."""
         log.info("Connecting to Civ 6 at %s:%d", self.host, self.port)
         try:
-            self._reader, self._writer = await tuner_client.connect(
-                self.host, self.port
-            )
+            self._reader, self._writer = await self._open_socket()
         except (asyncio.TimeoutError, OSError) as e:
+            # Hotseat can't start mid-session; skip the probe after a handshake.
+            if self.app_identity is None and await _hotseat_tuner_listening(
+                self.host, self.port
+            ):
+                raise ConnectionError(HOTSEAT_MESSAGE) from e
             raise ConnectionError(
                 f"Cannot connect to Civ 6 at {self.host}:{self.port}. "
                 "Is the game running with EnableTuner=1?"
@@ -152,6 +196,8 @@ class GameConnection:
     async def reconnect(self) -> None:
         """Force a fresh connection and re-discover Lua states."""
         await self.disconnect()
+        # The tuner can refuse for a moment right after a socket closes.
+        await asyncio.sleep(RECONNECT_DELAY)
         await self.connect()
 
     async def ensure_game_states(self) -> None:

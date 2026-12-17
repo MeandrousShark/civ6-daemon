@@ -56,6 +56,7 @@ for _, d in ipairs({
     {Index = 2, DistrictType = "DISTRICT_CAMPUS", RequiresPopulation = true},
     {Index = 3, DistrictType = "DISTRICT_AQUEDUCT", RequiresPopulation = false},
     {Index = 4, DistrictType = "DISTRICT_HOLY_SITE", RequiresPopulation = true},
+    {Index = 5, DistrictType = "DISTRICT_HARBOR", RequiresPopulation = true, Coast = true},
 }) do
     d.Hash = d.Index + 1000
     GameInfo.Districts[d.DistrictType] = d
@@ -94,7 +95,7 @@ local function plot(o)
     local p = {}
     function p:GetX() return o.x or 0 end
     function p:GetY() return o.y or 0 end
-    function p:IsWater() return false end
+    function p:IsWater() return o.water or false end
     function p:IsImpassable() return false end
     function p:IsMountain() return o.mountain or false end
     function p:IsHills() return false end
@@ -118,8 +119,10 @@ end
 PLOTS = {}
 PLOTS[28 * 100 + 20] = plot({x = 20, y = 28})
 PLOTS[30 * 100 + 26] = plot({x = 26, y = 30})
+PLOTS[31 * 100 + 22] = plot({x = 22, y = 31, water = true})
 local NEIGH = {}
 NEIGH["20,28"] = {plot(), plot(), plot(), plot(), plot(), plot()}
+NEIGH["22,31"] = {plot(), plot(), plot(), plot(), plot(), plot()}
 NEIGH["26,30"] = {
     plot({x = 26, y = 31, feature = 10}),
     plot({x = 27, y = 30, mountain = true}),
@@ -196,6 +199,28 @@ def test_hand_formula_used_when_engine_method_missing():
     assert places[0].adjacency == {"science": 7}
     assert places[0].total_adjacency == 7
     assert places[1].adjacency == {}
+
+
+# Water tiles -----------------------------------------------------------------
+
+# (22,31) is a water plot; Coast districts (Harbor) may be placed on it.
+WATER_TILE = "3122"
+
+
+def test_coast_district_keeps_water_tiles():
+    lines, _ = _run(district_type="DISTRICT_HARBOR", targets="{[0] = {%s}}" % WATER_TILE)
+    assert [(p.x, p.y) for p in _places(lines)] == [(22, 31)]
+
+
+def test_land_district_still_skips_water_tiles():
+    lines, _ = _run(district_type="DISTRICT_CAMPUS", targets="{[0] = {%s, 3026}}" % WATER_TILE)
+    assert [(p.x, p.y) for p in _places(lines)] == [(26, 30)]
+
+
+def test_land_district_with_only_water_targets_has_no_tiles():
+    lines, _ = _run(district_type="DISTRICT_CAMPUS", targets="{[0] = {%s}}" % WATER_TILE)
+    assert _places(lines) == []
+    assert lines == [lq.SENTINEL]
 
 
 # District cap ----------------------------------------------------------------

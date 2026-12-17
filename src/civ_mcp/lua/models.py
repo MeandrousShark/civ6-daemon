@@ -306,10 +306,12 @@ class ProductionOption:
     cost: int  # production cost
     turns: int = 0  # estimated turns to produce
     gold_cost: int = -1  # gold purchase cost (-1 = not purchasable)
+    faith_cost: int = -1  # faith purchase cost (-1 = not buyable with faith)
     is_repair: bool = False  # True if repairing a pillaged district/building
     repair_x: int | None = None  # district repair X coordinate
     repair_y: int | None = None  # district repair Y coordinate
     progress: int | None = None  # set on the project the city is building now
+    no_tile: bool = False  # district the city has no legal plot for
 
 
 @dataclass
@@ -539,6 +541,16 @@ class GameNotification:
 
 
 @dataclass
+class CombatSim:
+    """Result of the engine's combat simulation for one attacker/defender pair."""
+
+    attacker_cs: int
+    defender_cs: int
+    damage_to_defender: int
+    damage_to_attacker: int
+
+
+@dataclass
 class CombatEstimate:
     """Predicted combat outcome."""
 
@@ -554,6 +566,18 @@ class CombatEstimate:
     attacker_hp: int
     damage_to_defender_range: tuple[int, int] = (0, 0)  # (min, max)
     damage_to_attacker_range: tuple[int, int] = (0, 0)
+    # The game's own combat sim (CombatManager.SimulateAttackVersus), if it ran
+    sim: CombatSim | None = None
+
+    @property
+    def expected_damage_to_defender(self) -> int:
+        return self.sim.damage_to_defender if self.sim else self.est_damage_to_defender
+
+    @property
+    def expected_damage_to_attacker(self) -> int:
+        if self.is_ranged:
+            return 0
+        return self.sim.damage_to_attacker if self.sim else self.est_damage_to_attacker
 
 
 @dataclass
@@ -710,6 +734,22 @@ class DemographicEntry:
 
 
 @dataclass
+class OriginalCapital:
+    """The original capital of a major civ that was ever alive."""
+
+    player_id: int
+    civ_name: str
+    alive: bool
+    is_us: bool
+    met: bool
+    city_name: str  # "" when the original capital cannot be found
+    x: int  # -1 when not found
+    y: int
+    owner_id: int  # who holds the city now, -1 when not found
+    owner_name: str
+
+
+@dataclass
 class VictoryProgress:
     """Full victory progress snapshot."""
 
@@ -725,6 +765,8 @@ class VictoryProgress:
     capitals_held: dict[str, bool] = field(
         default_factory=dict
     )  # civ_name -> still_holds_own_capital
+    # Original capital of every major civ ever alive (see victory.py)
+    original_capitals: list[OriginalCapital] = field(default_factory=list)
     # Religion majority per civ
     religion_majority: dict[str, str] = field(
         default_factory=dict
@@ -780,6 +822,8 @@ class PendingDeal:
     other_leader_name: str
     items_from_them: list[DealItem] = field(default_factory=list)
     items_from_us: list[DealItem] = field(default_factory=list)
+    # False: the deal is visible but FindOpenSessionID found no open session
+    session_open: bool = True
 
 
 @dataclass
@@ -831,6 +875,31 @@ class TestTradeResult:
     counter: list[TestTradeItem] = field(default_factory=list)
     rejected: bool = False
     note: str = ""
+
+
+@dataclass
+class WarOption:
+    """One war type against a civ: valid now or not, and its grievance cost."""
+
+    war_type: str  # "FORMAL_WAR" (declare with DECLARE_FORMAL_WAR)
+    valid: bool
+    grievances: int  # -1 when the game gives no number
+    available: bool = True  # the diplomatic action exists in this ruleset
+    cheapest: bool = False  # cheapest valid option
+
+
+@dataclass
+class WarOptions:
+    """Which wars we can declare on a civ, and what denouncing it would cost."""
+
+    player_id: int
+    civ_name: str
+    met: bool
+    at_war: bool
+    can_declare_war: bool
+    can_denounce: bool
+    denounce_grievances: int  # -1 when unknown
+    options: list[WarOption] = field(default_factory=list)
 
 
 @dataclass
@@ -893,6 +962,7 @@ class GovernorPromotion:
     description: str
     level: int = 0  # 0 = base ability, 1-3 = promotion tiers
     column: int = 0  # position in the promotion tree
+    locked_until: str = ""  # era name when the promotion's era has not come yet
 
 
 @dataclass
@@ -952,6 +1022,8 @@ class UnitPromotionStatus:
     xp: int = 0
     xp_needed: int = 0
     promotion_count: int = 0
+    # Moves left this turn; None when the game did not say. The game offers nothing at 0 moves.
+    moves: int | None = None
 
 
 @dataclass
@@ -965,6 +1037,7 @@ class CityStateInfo:
     suzerain_id: int  # player ID of suzerain (-1 = none)
     suzerain_name: str  # "None" or civ name
     can_send_envoy: bool
+    capital_name: str = ""  # capital city name when it differs from the civ name
 
 
 @dataclass
@@ -1042,6 +1115,9 @@ class DistrictPlacement:
     adjacency: dict[str, int]  # yield_type -> bonus (e.g. {"science": 3})
     total_adjacency: int
     terrain_desc: str  # e.g. "Plains Hills"
+    regional_range: int = 0  # widest RegionalRange of the district's buildings (0 = not regional)
+    covers: int = 0  # our cities within regional_range of this tile
+    our_cities: int = 0
 
 
 @dataclass

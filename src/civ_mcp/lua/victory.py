@@ -7,6 +7,7 @@ import logging
 from civ_mcp.lua._helpers import _LUA_COMPAT, _LUA_VICTORY_ENABLED, SENTINEL, _int
 from civ_mcp.lua.models import (
     DemographicEntry,
+    OriginalCapital,
     SpaceProject,
     VictoryPlayerProgress,
     VictoryProgress,
@@ -560,3 +561,102 @@ def parse_victory_progress_response(lines: list[str]) -> VictoryProgress:
         space_projects=space_projects,
         enabled_victories=enabled_victories,
     )
+
+
+def build_original_capitals_query() -> str:
+    """InGame: original capital of every major civ that was ever alive.
+
+    Prints ORIGCAP|pid|civ|alive|isUs|met|cityName|x|y|ownerId|ownerName.
+    A civ whose original capital is gone has an empty city name and -1 for
+    x, y and the owner. City-states never appear: their capitals don't count
+    for domination.
+    """
+    return (
+        _LUA_COMPAT
+        + """
+local me = Game.GetLocalPlayer()
+local pDiplo = Players[me]:GetDiplomacy()
+local everAlive = {}
+local listed = civmcpCall(nil, PlayerManager, "GetWasEverAliveMajors")
+if listed ~= nil then
+    for _, pl in ipairs(listed) do
+        local okId, pid = pcall(function() return pl:GetID() end)
+        if not okId then pid = pl end
+        if type(pid) == "number" then everAlive[pid] = true end
+    end
+else
+    for i = 0, 62 do
+        if Players[i] and Players[i]:IsMajor() then everAlive[i] = true end
+    end
+end
+-- Cities keep their original owner, so a captured capital is still found here.
+local found = {}
+for i = 0, 62 do
+    local q = Players[i]
+    local okCs, cs = pcall(function() return q:GetCities() end)
+    if q ~= nil and okCs and cs ~= nil then
+        for _, c in cs:Members() do
+            if c:IsOriginalCapital() then
+                local orig = c:GetOriginalOwner()
+                if found[orig] == nil and Players[orig] ~= nil and Players[orig]:IsMajor() then
+                    found[orig] = c
+                end
+            end
+        end
+    end
+end
+for pid = 0, 62 do
+    if everAlive[pid] and Players[pid] ~= nil then
+        local name = Locale.Lookup(PlayerConfigurations[pid]:GetCivilizationShortDescription()):gsub("|", "/")
+        local alive = Players[pid]:IsAlive() and 1 or 0
+        local isUs = (pid == me) and 1 or 0
+        local met = (pid == me or pDiplo:HasMet(pid)) and 1 or 0
+        local c = found[pid]
+        if c ~= nil then
+            local cname = Locale.Lookup(c:GetName()):gsub("|", "/")
+            local owner = c:GetOwner()
+            local oname = Locale.Lookup(PlayerConfigurations[owner]:GetCivilizationShortDescription()):gsub("|", "/")
+            print("ORIGCAP|" .. pid .. "|" .. name .. "|" .. alive .. "|" .. isUs .. "|" .. met .. "|" .. cname .. "|" .. c:GetX() .. "|" .. c:GetY() .. "|" .. owner .. "|" .. oname)
+        else
+            print("ORIGCAP|" .. pid .. "|" .. name .. "|" .. alive .. "|" .. isUs .. "|" .. met .. "||-1|-1|-1|")
+        end
+    end
+end
+print("{SENTINEL}")
+"""
+    ).replace("{SENTINEL}", SENTINEL)
+
+
+def parse_original_capitals(lines: list[str]) -> list[OriginalCapital]:
+    """Parse ORIGCAP| lines from build_original_capitals_query, in player-id order."""
+    out: list[OriginalCapital] = []
+    for line in lines:
+        if not line.startswith("ORIGCAP|"):
+            continue
+        p = line.split("|")
+        if len(p) < 11:
+            log.warning("Short ORIGCAP line: %r", line)
+            continue
+        try:
+            out.append(
+                OriginalCapital(
+                    player_id=int(p[1]),
+                    civ_name=p[2],
+                    alive=p[3] == "1",
+                    is_us=p[4] == "1",
+                    met=p[5] == "1",
+                    city_name=p[6],
+                    x=int(p[7]),
+                    y=int(p[8]),
+                    owner_id=int(p[9]),
+                    owner_name=p[10],
+                )
+            )
+        except ValueError:
+            log.warning("Unparseable ORIGCAP line: %r", line)
+    return out
+
+
+def original_capital_holders(caps: list[OriginalCapital]) -> dict[str, bool]:
+    """civ name -> the civ still owns its own original capital (found cities only)."""
+    return {c.civ_name: c.owner_id == c.player_id for c in caps if c.city_name}

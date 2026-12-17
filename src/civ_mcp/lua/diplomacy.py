@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from civ_mcp.lua._helpers import (
     _LUA_COMPAT,
     SENTINEL,
@@ -25,6 +27,8 @@ from civ_mcp.lua.models import (
     TestTradeResult,
     TradeableCity,
     VisibleCity,
+    WarOption,
+    WarOptions,
 )
 
 
@@ -425,9 +429,15 @@ end"""
     # GameState._cleanup_war_diplomacy closes it after ~8s.
     close_session_lua = "" if is_war else "    DiplomacyManager.CloseSession(sid)"
     cleanup_lua = "" if is_war else _lua_close_diplo_session()
+    pre_state_lua = (
+        _diplo_state_print(other_player_id, "PRE")
+        if action_name in VERIFIED_DIPLO_ACTIONS
+        else ""
+    )
 
     return f"""
 {validation_block}
+{pre_state_lua}
 -- Clean stale session for THIS target only (not all session IDs).
 -- Mass-closing sessions via IsSessionIDOpen loop corrupts AI diplomacy state.
 local staleSid = DiplomacyManager.FindOpenSessionID(me, target)
@@ -437,20 +447,14 @@ end
 -- Open session with the correct action string
 DiplomacyManager.RequestSession(me, target, "{session_str}")
 local sid = DiplomacyManager.FindOpenSessionID(me, target)
-local sessionCompleted = false
 if sid and sid >= 0 then
     DiplomacyManager.AddResponse(sid, me, "POSITIVE")
     DiplomacyManager.AddResponse(sid, me, "POSITIVE")
 {close_session_lua}
-    sessionCompleted = true
 end
 {cleanup_lua}
--- Report result.
--- NOTE: All post-state queries (HasDelegationAt, HasEmbassyAt, IsDiplomaticActionValid,
--- GetGoldBalance, GetVisibilityOn) are STALE same-frame after CloseSession. The C++ engine
--- commits state changes on the next frame. So we cannot reliably detect acceptance by
--- comparing pre/post state. Instead: IsDiplomaticActionValid passed the pre-check (line above),
--- meaning the action was valid. If the session completed, the game accepted it.
+-- Report result. Delegation, embassy and friendship are verified by a re-read after a
+-- wait: the engine commits them a frame later, so nothing here can tell.
 local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription())
 if action:find("_WAR") then
     local atWar = pDiplo:IsAtWarWith(target)
@@ -460,15 +464,11 @@ if action:find("_WAR") then
         print("WARN:WAR_UNCERTAIN|" .. action .. " session completed but war state not yet confirmed for " .. name .. ". Check next turn.")
     end
 elseif action == "DIPLOMATIC_DELEGATION" then
-    if sessionCompleted then
-        print("OK:ACCEPTED|" .. name .. " accepted your delegation")
-    else
-        print("OK:ACCEPTED|Delegation sent to " .. name)
-    end
+    print("OK:SENT|Delegation sent to " .. name)
 elseif action == "RESIDENT_EMBASSY" then
-    print("OK:ACCEPTED|" .. name .. " accepted your embassy")
+    print("OK:SENT|Embassy sent to " .. name)
 elseif action == "DECLARE_FRIENDSHIP" then
-    print("OK:ACCEPTED|" .. name .. " accepted your friendship declaration")
+    print("OK:SENT|Friendship declaration sent to " .. name)
 elseif action == "DENOUNCE" then
     print("OK:SENT|Denounced " .. name)
 else
@@ -894,22 +894,51 @@ def parse_deal_options_response(lines: list[str]) -> DealOptions:
 
 
 def build_pending_deals_query() -> str:
-    """Scan all met players for incoming trade deal offers (InGame context)."""
+    """Scan all met players for incoming trade deal offers (InGame context).
+
+    Reads the incoming working deal of every met major, not only those with an
+    open session: an AI-initiated MAKE_DEAL can sit queued (no open session
+    yet) while its deal is already visible. With no open session, only a deal
+    the other player queued (DealManager.HasPendingDeal) is reported: a working
+    deal from our own refused proposal stays in the INCOMING slot. DEAL carries
+    a session flag (1 open, 0 none found) so callers can tell the two apart.
+    """
     return """
 local me = Game.GetLocalPlayer()
 local pDiplo = Players[me]:GetDiplomacy()
+local function cityName(item, fromID, valueType)
+    local name = nil
+    pcall(function()
+        local id = item:GetValueTypeNameID()
+        if id ~= nil then name = Locale.Lookup(id) end
+    end)
+    if name == nil or name == "" then
+        pcall(function()
+            local c = Players[fromID]:GetCities():FindID(valueType)
+            if c then name = Locale.Lookup(c:GetName()) end
+        end)
+    end
+    if name == nil or name == "" then name = "City#" .. tostring(valueType) end
+    return name
+end
 for i = 0, 62 do
     if i ~= me and Players[i] and Players[i]:IsAlive() and Players[i]:IsMajor() and pDiplo:HasMet(i) then
-        local sid = DiplomacyManager.FindOpenSessionID(me, i)
-        if sid and sid >= 0 then
+        local sid = -1
+        pcall(function() sid = DiplomacyManager.FindOpenSessionID(me, i) end)
         local ok, deal = pcall(function() return DealManager.GetWorkingDeal(DealDirection.INCOMING, me, i) end)
-        if ok and deal then
+        local open = (sid and sid >= 0) and 1 or 0
+        local queued = true
+        if open == 0 then
+            -- If the API is missing, the filter is skipped and the deal is reported as before.
+            pcall(function() queued = DealManager.HasPendingDeal(me, i) and true or false end)
+        end
+        if ok and deal and (open == 1 or queued) then
             local count = deal:GetItemCount()
             if count and count > 0 then
                 local cfg = PlayerConfigurations[i]
                 local civName = Locale.Lookup(cfg:GetCivilizationShortDescription())
                 local leaderName = Locale.Lookup(cfg:GetLeaderName())
-                print("DEAL|" .. i .. "|" .. civName:gsub("|","/") .. "|" .. leaderName:gsub("|","/"))
+                print("DEAL|" .. i .. "|" .. civName:gsub("|","/") .. "|" .. leaderName:gsub("|","/") .. "|" .. open)
                 for item in deal:Items() do
                     local fromID = item:GetFromPlayerID()
                     local iType = item:GetType()
@@ -930,16 +959,19 @@ for i = 0, 62 do
                         typeName = "AGREEMENT"
                         if subType == DealAgreementTypes.OPEN_BORDERS then itemName = "Open Borders"
                         elseif subType == DealAgreementTypes.JOINT_WAR then itemName = "Joint War"
+                        elseif subType == DealAgreementTypes.MAKE_PEACE then itemName = "Peace Treaty"
+                        elseif subType == DealAgreementTypes.RESEARCH_AGREEMENT then itemName = "Research Agreement"
+                        elseif subType == DealAgreementTypes.THIRD_PARTY_WAR then itemName = "Third-Party War"
                         elseif subType == DealAgreementTypes.ALLIANCE then
                             local aNames = {"Research","Cultural","Economic","Military","Religious"}
                             itemName = (valueType >= 0 and valueType < 5 and aNames[valueType+1] or "Unknown") .. " Alliance"
-                        else itemName = "" end
+                        else itemName = "Agreement#" .. tostring(subType) end
                     elseif iType == DealItemTypes.FAVOR then
                         typeName = "FAVOR"
                         itemName = "Diplomatic Favor"
                     elseif iType == DealItemTypes.CITIES then
                         typeName = "CITY"
-                        itemName = "City"
+                        itemName = cityName(item, fromID, valueType)
                     elseif iType == DealItemTypes.GREATWORK then
                         typeName = "GREAT_WORK"
                         itemName = "Great Work"
@@ -951,7 +983,6 @@ for i = 0, 62 do
                     end
                 end
             end
-        end
         end
     end
 end
@@ -1120,6 +1151,47 @@ print("{SENTINEL}")
 """
 
 
+def build_defensive_pacts_query(other_player_id: int) -> str:
+    """Civs with a defensive pact with another civ, us included (InGame context).
+
+    Prints PACT|player_id|name|US or OTHER for each partner (US: our own pact
+    with the target). A war on that civ can drag the partners in.
+    """
+    return f"""
+local me = Game.GetLocalPlayer()
+local target = Players[{other_player_id}]
+if target ~= nil then
+    for j = 0, 62 do
+        if j ~= {other_player_id} and Players[j] ~= nil and Players[j]:IsAlive() and Players[j]:IsMajor() then
+            local ok, has = pcall(function() return target:GetDiplomacy():HasDefensivePact(j) end)
+            if ok and has then
+                local name = "player " .. j
+                local cfg = PlayerConfigurations[j]
+                if cfg ~= nil then name = Locale.Lookup(cfg:GetCivilizationShortDescription()) end
+                local side = "OTHER"
+                if j == me then side = "US" end
+                print("PACT|" .. j .. "|" .. (string.gsub(name, "|", "/")) .. "|" .. side)
+            end
+        end
+    end
+end
+print("{SENTINEL}")
+"""
+
+
+def parse_defensive_pacts(lines: list[str]) -> list[tuple[int, str, bool]]:
+    """(player_id, name, is_ours) for each PACT| line from build_defensive_pacts_query."""
+    out: list[tuple[int, str, bool]] = []
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "PACT" and len(parts) >= 4:
+            try:
+                out.append((int(parts[1]), parts[2], parts[3] == "US"))
+            except ValueError:
+                continue
+    return out
+
+
 def build_check_war_state(other_player_id: int) -> str:
     """Check if we're still at war with a player (InGame context)."""
     return f"""
@@ -1128,6 +1200,246 @@ local atWar = Players[me]:GetDiplomacy():IsAtWarWith({other_player_id})
 print(atWar and "AT_WAR" or "AT_PEACE")
 print("{SENTINEL}")
 """
+
+
+WAR_TYPES = (
+    "SURPRISE_WAR",
+    "FORMAL_WAR",
+    "HOLY_WAR",
+    "LIBERATION_WAR",
+    "RECONQUEST_WAR",
+    "PROTECTORATE_WAR",
+    "COLONIAL_WAR",
+    "TERRITORIAL_WAR",
+    "GOLDEN_AGE_WAR",
+    "WAR_OF_RETRIBUTION",
+    "IDEOLOGICAL_WAR",
+)
+
+DIPLO_ACTIONS = (
+    "DIPLOMATIC_DELEGATION",
+    "RESIDENT_EMBASSY",
+    "DECLARE_FRIENDSHIP",
+    "DENOUNCE",
+    "OPEN_BORDERS",
+    "MAKE_ALLIANCE",
+    *(f"DECLARE_{war}" for war in WAR_TYPES),
+)
+DIPLO_ACTION_ALIASES = {"DELEGATION": "DIPLOMATIC_DELEGATION", "EMBASSY": "RESIDENT_EMBASSY"}
+# Actions whose acceptance is read back after the send (see diplo_action_verdict).
+VERIFIED_DIPLO_ACTIONS = ("DIPLOMATIC_DELEGATION", "RESIDENT_EMBASSY", "DECLARE_FRIENDSHIP")
+_DIPLO_GOLD_COST = {"DIPLOMATIC_DELEGATION": 25, "RESIDENT_EMBASSY": 50}
+_DIPLO_NOUN = {
+    "DIPLOMATIC_DELEGATION": "delegation",
+    "RESIDENT_EMBASSY": "embassy",
+    "DECLARE_FRIENDSHIP": "friendship declaration",
+}
+
+
+def _diplo_state_print(other_player_id: int, tag: str) -> str:
+    """Lua (InGame, read-only): print TAG|gold|delegation|embassy|friend|name.
+
+    Flags are 1/0, "?" marks a field that could not be read. Friend means
+    DECLARED_FRIEND or ALLIED. Wrapped in do/end so it can sit inside a send chunk.
+    """
+    return f"""do
+local me = Game.GetLocalPlayer()
+local target = {other_player_id}
+local pDiplo = Players[me]:GetDiplomacy()
+local gold, dele, emb, friend, name = "?", "?", "?", "?", "player " .. target
+pcall(function() gold = math.floor(Players[me]:GetTreasury():GetGoldBalance()) end)
+pcall(function() dele = pDiplo:HasDelegationAt(target) and 1 or 0 end)
+pcall(function() emb = pDiplo:HasEmbassyAt(target) and 1 or 0 end)
+pcall(function()
+    local idx = Players[target]:GetDiplomaticAI():GetDiplomaticStateIndex(me)
+    friend = (idx == 0 or idx == 1) and 1 or 0
+end)
+pcall(function()
+    name = string.gsub(Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription()), "|", "/")
+end)
+print("{tag}|" .. gold .. "|" .. dele .. "|" .. emb .. "|" .. friend .. "|" .. name)
+end"""
+
+
+def build_diplo_state_read(other_player_id: int) -> str:
+    """Read-only re-read of gold and delegation/embassy/friendship with a player (InGame).
+
+    Prints STATE|gold|delegation|embassy|friend|name; parse with parse_diplo_state.
+    """
+    return _diplo_state_print(other_player_id, "STATE") + f'\nprint("{SENTINEL}")\n'
+
+
+@dataclass(frozen=True)
+class DiploState:
+    """Parsed PRE| or STATE| line; None fields were unreadable."""
+
+    gold: int | None
+    delegation: bool | None
+    embassy: bool | None
+    friend: bool | None
+    name: str
+
+
+def _opt_int(text: str) -> int | None:
+    try:
+        return int(float(text))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _opt_flag(text: str) -> bool | None:
+    return {"1": True, "0": False}.get(text)
+
+
+def parse_diplo_state(lines: list[str], tag: str = "STATE") -> DiploState | None:
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == tag and len(parts) >= 6:
+            return DiploState(
+                gold=_opt_int(parts[1]),
+                delegation=_opt_flag(parts[2]),
+                embassy=_opt_flag(parts[3]),
+                friend=_opt_flag(parts[4]),
+                name="|".join(parts[5:]),
+            )
+    return None
+
+
+def diplo_action_verdict(
+    action: str, name: str, pre: DiploState | None, post: DiploState | None
+) -> str:
+    """ACCEPTED|, REJECTED| or UNCONFIRMED| from the state before and after the send.
+
+    Delegation and embassy: accepted when the gold cost left us or the flag newly
+    appeared; rejected when no gold left and nothing new appeared; else unconfirmed.
+    Friendship: accepted when the friend flag reads true, else rejected.
+    """
+    noun = _DIPLO_NOUN[action]
+    unconfirmed = (
+        f"UNCONFIRMED|Could not confirm the {noun} with {name}; "
+        "check get_diplomacy next turn"
+    )
+    if pre is None or post is None:
+        return unconfirmed
+    if action == "DECLARE_FRIENDSHIP":
+        if post.friend is None:
+            return unconfirmed
+        if post.friend:
+            return f"ACCEPTED|{name} accepted your {noun}"
+        return f"REJECTED|{name} declined the {noun}"
+    if action == "DIPLOMATIC_DELEGATION":
+        had_before, have_now = pre.delegation, post.delegation
+    else:
+        had_before, have_now = pre.embassy, post.embassy
+    spent = None if pre.gold is None or post.gold is None else pre.gold - post.gold
+    if (spent is not None and spent >= _DIPLO_GOLD_COST[action]) or (
+        have_now is True and had_before is False
+    ):
+        return f"ACCEPTED|{name} accepted your {noun}"
+    if spent is None or have_now is None or had_before is None:
+        return unconfirmed
+    if spent <= 0:
+        return f"REJECTED|{name} declined the {noun} (no gold spent)"
+    return unconfirmed
+
+
+def build_war_options_query(other_player_id: int) -> str:
+    """Wars we can declare on a civ now, with their grievance cost (InGame).
+
+    Prints TARGET|pid|civ|atWar|met|canDeclare, one WAR|type|valid|grievances|
+    available per war type, and DENOUNCE|valid|grievances. Grievances are -1
+    when the game gives no number. available is 0 when this ruleset has no
+    such diplomatic action (the expansion adds it).
+    """
+    pid = lua_int(other_player_id, "player id")
+    types_lua = ", ".join(f'"{t}"' for t in WAR_TYPES)
+    return (
+        _LUA_COMPAT
+        + f"""
+local me = Game.GetLocalPlayer()
+local target = {pid}
+if target == me then {_bail("ERR:SELF|That is your own player id; pick another civ")} end
+if Players[target] == nil or not Players[target]:IsAlive() then {_bail(f"ERR:NO_PLAYER|No living civ with id {pid}")} end
+local pDiplo = Players[me]:GetDiplomacy()
+local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription()):gsub("|", "/")
+local atWar = pDiplo:IsAtWarWith(target) and 1 or 0
+local met = pDiplo:HasMet(target) and 1 or 0
+local okW, canWar = pcall(function() return pDiplo:CanDeclareWarOn(target) end)
+canWar = (okW and canWar) and 1 or 0
+print("TARGET|" .. target .. "|" .. name .. "|" .. atWar .. "|" .. met .. "|" .. canWar)
+local function isValid(action)
+    local ok, v = pcall(function() return pDiplo:IsDiplomaticActionValid(action, target, true) end)
+    return (ok and v) and 1 or 0
+end
+local warTypes = {{{types_lua}}}
+for _, wt in ipairs(warTypes) do
+    local action = "DIPLOACTION_DECLARE_" .. wt
+    local available = (GameInfo.DiplomaticActions[action] ~= nil) and 1 or 0
+    local valid, grievances = 0, -1
+    if available == 1 then
+        valid = isValid(action)
+        local wEnum = WarTypes and WarTypes[wt]
+        if wEnum ~= nil then
+            local okG, g = pcall(function() return pDiplo:ComputeDOWWarmongerPoints(target, wEnum) end)
+            if okG and g ~= nil then grievances = g end
+        end
+    end
+    print("WAR|" .. wt .. "|" .. valid .. "|" .. grievances .. "|" .. available)
+end
+local dGrief = -1
+local okD, gd = pcall(function() return GlobalParameters.GRIEVANCES_FOR_DENOUNCEMENT end)
+if okD and gd ~= nil then dGrief = gd end
+print("DENOUNCE|" .. isValid("DIPLOACTION_DENOUNCE") .. "|" .. dGrief)
+print("{SENTINEL}")
+"""
+    )
+
+
+def _whole_number(text: str) -> int:
+    return int(float(text))
+
+
+def parse_war_options_response(lines: list[str]) -> WarOptions:
+    """Parse TARGET|, WAR| and DENOUNCE| lines from build_war_options_query."""
+    raise_if_unsupported(lines)
+    target: list[str] | None = None
+    options: list[WarOption] = []
+    can_denounce, denounce_grievances = False, -1
+    for line in lines:
+        if line.startswith("ERR:"):
+            raise ValueError(line.split("|", 1)[-1])
+        p = line.split("|")
+        if p[0] == "TARGET" and len(p) >= 6:
+            target = p
+        elif p[0] == "WAR" and len(p) >= 5:
+            options.append(
+                WarOption(
+                    war_type=p[1],
+                    valid=p[2] == "1",
+                    grievances=_whole_number(p[3]),
+                    available=p[4] == "1",
+                )
+            )
+        elif p[0] == "DENOUNCE" and len(p) >= 3:
+            can_denounce = p[1] == "1"
+            denounce_grievances = _whole_number(p[2])
+    if target is None:
+        raise ValueError("The game gave no war options for that player.")
+
+    # Cheapest valid option with a known cost; the first one wins a tie.
+    priced = [o for o in options if o.valid and o.available and o.grievances >= 0]
+    if priced:
+        min(priced, key=lambda o: o.grievances).cheapest = True
+    return WarOptions(
+        player_id=int(target[1]),
+        civ_name=target[2],
+        at_war=target[3] == "1",
+        met=target[4] == "1",
+        can_declare_war=target[5] == "1",
+        can_denounce=can_denounce,
+        denounce_grievances=denounce_grievances,
+        options=options,
+    )
 
 
 def parse_diplomacy_response(lines: list[str]) -> list[CivInfo]:
@@ -1302,6 +1614,7 @@ def parse_pending_deals_response(lines: list[str]) -> list[PendingDeal]:
                     other_player_id=pid,
                     other_player_name=parts[2],
                     other_leader_name=parts[3],
+                    session_open=len(parts) < 5 or parts[4] != "0",
                 )
         elif line.startswith("ITEM|"):
             parts = line.split("|")

@@ -200,3 +200,36 @@ def test_slotted_exclusive_card_is_flagged():
     )
     assert gov.slots[0].exclusive_to == ["GOVERNMENT_DEMOCRACY"]
     assert "New Deal (POLICY_NEW_DEAL) [GOV only: GOVERNMENT_DEMOCRACY, not our government]" in narrate_policies(gov)
+
+
+def _civic_status(civic_index, **state):
+    lua, lines = _rt(**state)
+    lua.execute("GameInfo.Civics = {[7] = {CivicType = 'CIVIC_CODE_OF_LAWS'}}")
+    lua.execute(f"Players[0]:GetCulture().GetCivicCompletedThisTurn = function() return {civic_index} end")
+    lua.execute(lq.build_policies_query())
+    return lq.parse_policies_response(lines)
+
+
+@pytest.mark.parametrize(
+    "civic_index, state, why",
+    [
+        (7, {"civic": True, "cost": 0}, "civic completed"),  # a named civic
+        (-1, {"civic": True, "cost": 0}, "no unlock cost"),  # flag set, no civic behind it
+        (-1, {"civic": True, "govch": True, "cost": 0}, "government changed"),
+        (7, {"civic": False, "cost": 0}, "no unlock cost"),
+    ],
+)
+def test_civic_reason_needs_a_named_civic(civic_index, state, why):
+    out = narrate_policies(_civic_status(civic_index, **state))
+    assert f"Card changes: FREE this turn ({why})" in out
+
+
+def test_civic_name_is_read_from_the_engine():
+    gov = _civic_status(7, civic=True, cost=0)
+    assert gov.change["civic_type"] == "CIVIC_CODE_OF_LAWS"
+    assert _civic_status(-1, civic=True, cost=0).change["civic_type"] == ""
+
+
+def test_policy_change_line_without_civic_field_keeps_the_flag_reason():
+    gov = lq.parse_policies_response(["GOV|GOVERNMENT_X|X|1", "POLCHANGE|1|0|0|0|1"])
+    assert "Card changes: FREE this turn (civic completed)" in narrate_policies(gov)

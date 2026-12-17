@@ -15,6 +15,7 @@ from civ_mcp.lua._helpers import (
     _bail_lua,
     _lua_get_city,
     lua_ident,
+    lua_int,
     lua_str,
 )
 from civ_mcp.lua.models import CitizenAudit, CitizenTile, CityInfo, ProductionOption
@@ -165,7 +166,7 @@ for i, c in Players[me]:GetCities():Members() do
     end
     print(c:GetID() .. "|" .. nm .. "|" .. c:GetX() .. "," .. c:GetY() .. "|" .. c:GetPopulation() .. "|" .. string.format("%.1f|%.1f|%.1f|%.1f|%.1f|%.1f", c:GetYield(0), c:GetYield(1), c:GetYield(2), c:GetYield(3), c:GetYield(4), c:GetYield(5)) .. "|" .. string.format("%.1f", g:GetHousing()) .. "|" .. amTotal .. "|" .. g:GetTurnsUntilGrowth() .. "|" .. producing .. "|" .. turnsLeft .. "|" .. defStr .. "|" .. garHP .. "/" .. garMax .. "|" .. wallHP .. "/" .. wallMax .. "|" .. table.concat(cityTargets, ";") .. "|" .. table.concat(pillDistricts, ";") .. "|" .. table.concat(distLocs, ";") .. "|" .. string.format("%.1f|%.1f|%.1f|%d", loy, loyMax, loyPT, loyFlip) .. "|" .. string.format("%.1f|%.1f|%d", g:GetFoodSurplus(), g:GetFood(), g:GetGrowthThreshold()) .. "|" .. table.concat(pillBuildings, ";") .. "|" .. garrisonUnit)
     if #unimproved > 0 or #pillImprov > 0 then
-        print("CITYTILES|" .. c:GetID() .. "|" .. table.concat(unimproved, ",") .. "|" .. table.concat(pillImprov, ","))
+        print("CITYTILES|" .. c:GetID() .. "|" .. table.concat(unimproved, ";") .. "|" .. table.concat(pillImprov, ";"))
     end
     if #allBuildings > 0 then
         print("CITYBLDG|" .. c:GetID() .. "|" .. table.concat(allBuildings, ","))
@@ -250,11 +251,58 @@ print("{SENTINEL}")
 """
 
 
-def build_resolve_city_capture(action: str) -> str:
+def _auto_liberated_check(city_id: int | None) -> str:
+    """Lua: report a city that already went back to a city-state, then return.
+
+    Runs only when there is no pending decision. Prints OK:AUTO_LIBERATED when
+    the city with this id is a city-state's original capital that a minor civ
+    other than us owns again, else prints nothing and lets the caller's
+    NO_PENDING_CITY line stand.
+    """
+    if city_id is None:
+        return ""
+    cid = lua_int(city_id, "city id")
+    return f"""
+local seen = nil
+for i = 0, 62 do
+    local q = Players[i]
+    local okCs, cs = pcall(function() return q:GetCities() end)
+    if seen == nil and q ~= nil and okCs and cs ~= nil then
+        for _, c in cs:Members() do
+            if c:GetID() == {cid} then seen = c; break end
+        end
+    end
+end
+if seen ~= nil then
+    local owner = seen:GetOwner()
+    local oPlayer = Players[owner]
+    local returnedCapital = seen:IsOriginalCapital() and seen:GetOriginalOwner() == owner
+    if owner ~= me and oPlayer ~= nil and not oPlayer:IsMajor() and returnedCapital then
+        local inf = oPlayer:GetInfluence()
+        local csName = Locale.Lookup(PlayerConfigurations[owner]:GetPlayerName()):gsub("|", "/")
+        local suz = civmcpCall(-1, inf, "GetSuzerain")
+        local suzName = "none"
+        if suz >= 0 and suz ~= 63 and PlayerConfigurations[suz] ~= nil then
+            suzName = Locale.Lookup(PlayerConfigurations[suz]:GetCivilizationShortDescription()):gsub("|", "/")
+            if suz == me then suzName = suzName .. " (us)" end
+        end
+        local envoys = civmcpCall(0, inf, "GetTokensReceived", me)
+        print("OK:AUTO_LIBERATED|" .. Locale.Lookup(seen:GetName()):gsub("|", "/") .. " (id {cid}) auto-liberated to " .. csName .. "; suzerain: " .. suzName .. ", our envoys " .. envoys)
+        print("{SENTINEL}")
+        return
+    end
+end
+"""
+
+
+def build_resolve_city_capture(action: str, city_id: int | None = None) -> str:
     """InGame context: resolve a 'Keep or Free City' / 'Raze City' blocker.
 
     action: 'keep', 'reject', 'raze', 'liberate_founder', 'liberate_previous'
     Tries GetNextRebelledCity first (loyalty flip), then GetNextCapturedCity (conquest).
+    With no pending decision and a city_id, a city that the game already handed
+    back to a city-state (a captured city-state capital) is reported as
+    auto-liberated, with its suzerain and our envoys.
     """
     directive_map = {
         "keep": "CityDestroyDirectives.KEEP",
@@ -279,7 +327,10 @@ if city == nil then
     city = player:GetCities():GetNextCapturedCity()
     source = "captured"
 end
-if city == nil then {_bail("ERR:NO_PENDING_CITY|No rebelled or captured city pending decision")} end
+if city == nil then
+    {_auto_liberated_check(city_id)}
+    {_bail("ERR:NO_PENDING_CITY|No rebelled or captured city pending decision")}
+end
 local name = Locale.Lookup(city:GetName())
 local pop = city:GetPopulation()
 local cid = city:GetID()
@@ -320,6 +371,41 @@ for _, u in Players[me]:GetUnits():Members() do
 end
 local routeCap = pTrade:GetOutgoingRouteCapacity()
 local traderCapped = (traderCount >= routeCap)
+-- Faith price for items the panel offers for faith (same rules as build_purchase_item:
+-- PurchaseYield or the per-item faith flag, then both PURCHASE gates). -1 when not buyable.
+local faithRow = GameInfo.Yields["YIELD_FAITH"]
+local function getFaithPrice(item, isUnit)
+    if faithRow == nil then return -1 end
+    local offered = item.PurchaseYield == "YIELD_FAITH"
+    if not offered then
+        local okF, flag = pcall(function()
+            if isUnit then return pCity:GetGold():IsUnitFaithPurchaseEnabled(item.Hash) end
+            return pCity:GetGold():IsBuildingFaithPurchaseEnabled(item.Hash)
+        end)
+        offered = okF and flag == true
+    end
+    if not offered then return -1 end
+    local tp = {{}}
+    if isUnit then
+        tp[CityCommandTypes.PARAM_UNIT_TYPE] = item.Hash
+        tp[CityCommandTypes.PARAM_MILITARY_FORMATION_TYPE] = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION
+    else
+        tp[CityCommandTypes.PARAM_BUILDING_TYPE] = item.Hash
+    end
+    tp[CityCommandTypes.PARAM_YIELD_TYPE] = faithRow.Index
+    local okG, gate = pcall(function() return CityManager.CanStartCommand(pCity, CityCommandTypes.PURCHASE, true, tp, false) end)
+    if not okG or not gate then return -1 end
+    local okC, canBuy = pcall(function() return CityManager.CanStartCommand(pCity, CityCommandTypes.PURCHASE, false, tp, true) end)
+    if not okC or not canBuy then return -1 end
+    local okP, cost = pcall(function()
+        if isUnit then
+            return pCity:GetGold():GetPurchaseCost(faithRow.Index, item.Hash, MilitaryFormationTypes.STANDARD_MILITARY_FORMATION)
+        end
+        return pCity:GetGold():GetPurchaseCost(faithRow.Index, item.Hash, -1)
+    end)
+    if okP and cost and cost > 0 then return math.floor(cost) end
+    return -1
+end
 print("UNITS:")
 for unit in GameInfo.Units() do
     if bq:CanProduce(unit.Hash, true) then
@@ -337,6 +423,8 @@ for unit in GameInfo.Units() do
                 local adjCost = unit.Cost
                 pcall(function() local c = bq:GetProductionCost(unit.Hash); if c > 0 then adjCost = math.floor(c) end end)
                 print("UNIT|" .. unit.UnitType .. "|" .. adjCost .. "|" .. t .. "|" .. gc)
+                local fp = getFaithPrice(unit, true)
+                if fp > 0 then print("FAITH|" .. unit.UnitType .. "|" .. fp) end
             end
         end
     end
@@ -357,6 +445,8 @@ for bldg in GameInfo.Buildings() do
             local adjCost = bldg.Cost
             pcall(function() local c = bq:GetProductionCost(bldg.Hash); if c > 0 then adjCost = math.floor(c) end end)
             print("BUILDING|" .. bldg.BuildingType .. "|" .. adjCost .. "|" .. t .. "|" .. gc)
+            local fp = getFaithPrice(bldg, false)
+            if fp > 0 then print("FAITH|" .. bldg.BuildingType .. "|" .. fp) end
         end
     end
 end
@@ -366,7 +456,31 @@ for dist in GameInfo.Districts() do
         local t = bq:GetTurnsLeft(dist.Hash)
         local adjCost = dist.Cost
         pcall(function() local c = bq:GetProductionCost(dist.Hash); if c > 0 then adjCost = math.floor(c) end end)
-        print("DISTRICT|" .. dist.DistrictType .. "|" .. adjCost .. "|" .. t .. "|-1")
+        -- No legal plot in this city: set_city_production would fail, so the listing marks it.
+        -- Target lists can hold placeholder entries, so each candidate plot is checked
+        -- with CanStartOperation and the first legal one ends the search.
+        local noTile = ""
+        local okT, hasTile = pcall(function()
+            local targets = CityManager.GetOperationTargets(pCity, CityOperationTypes.BUILD, {{[CityOperationTypes.PARAM_DISTRICT_TYPE] = dist.Hash}})
+            if not targets then return false end
+            for _, v in pairs(targets) do
+                if type(v) == "table" then
+                    for _, idx in ipairs(v) do
+                        local plot = Map.GetPlotByIndex(idx)
+                        if plot then
+                            local tCheck = {{}}
+                            tCheck[CityOperationTypes.PARAM_DISTRICT_TYPE] = dist.Hash
+                            tCheck[CityOperationTypes.PARAM_X] = plot:GetX()
+                            tCheck[CityOperationTypes.PARAM_Y] = plot:GetY()
+                            if CityManager.CanStartOperation(pCity, CityOperationTypes.BUILD, tCheck, true) then return true end
+                        end
+                    end
+                end
+            end
+            return false
+        end)
+        if okT and not hasTile then noTile = "|NOTILE" end
+        print("DISTRICT|" .. dist.DistrictType .. "|" .. adjCost .. "|" .. t .. "|-1" .. noTile)
     end
 end
 print("PROJECTS:")
@@ -513,7 +627,7 @@ end
 local tCheck = {{}}
 tCheck[CityOperationTypes.{param_key}] = item.Hash
 {xy_check_params}
-local canStart = CityManager.CanStartOperation(pCity, CityOperationTypes.BUILD, tCheck, true)
+local canStart, startResults = CityManager.CanStartOperation(pCity, CityOperationTypes.BUILD, tCheck, true)
 local tParams = {{}}
 tParams[CityOperationTypes.{param_key}] = item.Hash
 {xy_params}
@@ -527,6 +641,15 @@ if canStart then
     local turnsLeft = bq:GetTurnsLeft(item.Hash)
     print("OK:PRODUCING|{item_name}|" .. turnsLeft .. " turns")
 else
+    -- The game's own failure reasons (e.g. missing strategic resource)
+    pcall(function()
+        local failed = startResults and startResults[CityOperationResults.FAILURE_REASONS]
+        if failed and #failed > 0 then
+            local texts = {{}}
+            for _, r in ipairs(failed) do table.insert(texts, Locale.Lookup(r)) end
+            print("REASONS|" .. table.concat(texts, "; "))
+        end
+    end)
     -- Check for pillaged districts to give actionable error
     local pillaged = {{}}
     for _, d in pCity:GetDistricts():Members() do
@@ -570,12 +693,23 @@ print("{SENTINEL}")
 
 
 def build_purchase_item(
-    city_id: int, item_type: str, item_name: str, yield_type: str = "YIELD_GOLD"
+    city_id: int,
+    item_type: str,
+    item_name: str,
+    yield_type: str = "YIELD_GOLD",
+    target_x: int | None = None,
+    target_y: int | None = None,
+    confirm: bool = False,
 ) -> str:
-    """Purchase a unit or building with gold/faith via CityManager.RequestCommand (InGame context).
+    """Purchase a unit, building or district with gold/faith (InGame context).
 
     The engine's CanStartCommand accepts some items the production panel never
     offers (Walls for gold), so the panel's offer rule is checked first.
+    A district is placed at target_x/target_y as the panel does (PARAM_X/Y with
+    PARAM_DISTRICT_TYPE and PARAM_YIELD_TYPE). The 25% spending guard runs in this
+    chunk, on the price and balance read just before the request; a price or balance
+    that can't be read is refused unless confirm is set. The district is read back
+    by build_district_purchase_readback after the request, in a later call.
     """
     lua_ident(item_name, "item_name")
     lua_ident(yield_type, "yield_type")
@@ -584,13 +718,27 @@ def build_purchase_item(
     param_key = _ITEM_PARAM_MAP.get(itype)
     if table_name is None or param_key is None:
         return _bail(
-            f"ERR:INVALID_TYPE|Can only purchase UNIT or BUILDING, got {item_type}"
+            f"ERR:INVALID_TYPE|Can only purchase UNIT, BUILDING or DISTRICT, got {item_type}"
+        )
+    has_xy = target_x is not None and target_y is not None
+    key_names = ["PARAM_YIELD_TYPE", param_key]
+    xy_params = ""
+    x_lua = y_lua = 0
+    if has_xy:
+        x_lua = lua_int(target_x, "target_x")
+        y_lua = lua_int(target_y, "target_y")
+        key_names += ["PARAM_X", "PARAM_Y"]
+        xy_params = (
+            f"tParams[CityCommandTypes.PARAM_X] = {x_lua}\n"
+            f"tParams[CityCommandTypes.PARAM_Y] = {y_lua}"
         )
     if yield_type not in ("YIELD_GOLD", "YIELD_FAITH"):
         return _bail(
             f"ERR:INVALID_YIELD|Can only purchase with YIELD_GOLD or YIELD_FAITH, got {yield_type}"
         )
     word = "faith" if yield_type == "YIELD_FAITH" else "gold"
+    key_lua = ", ".join(f'{{"{name}", CityCommandTypes.{name}}}' for name in key_names)
+    confirm_lua = "true" if confirm else "false"
     # Offer rule from ProductionPanel.lua (ComposeUnitForPurchase, ComposeBldgForPurchase,
     # ComposeDistrictForPurchase). Projects have no PurchaseYield and the panel never sells them.
     if itype == "DISTRICT":
@@ -610,8 +758,19 @@ local item = GameInfo.{table_name}["{item_name}"]
 if item == nil then {_bail(f"ERR:ITEM_NOT_FOUND|{item_name}")} end
 local yieldRow = GameInfo.Yields["{yield_type}"]
 if yieldRow == nil then {_bail(f"ERR:YIELD_NOT_FOUND|{yield_type}")} end
-local cityGold = pCity:GetGold()
-if not ({offered}) then
+-- A missing key would make the table index below fail with a raw Lua error
+for _, kv in ipairs({{ {key_lua} }}) do
+    if kv[2] == nil then {_bail_lua('"ERR:PARAM_MISSING|CityCommandTypes." .. kv[1] .. " is not defined in this game build, so nothing was bought"')} end
+end
+local okG, cityGold = pcall(function() return pCity:GetGold() end)
+if not okG or cityGold == nil then
+    {_bail(f"ERR:CITY_GOLD_UNREADABLE|Could not read the city's purchase data, so {item_name} was not bought")}
+end
+local okO, isOffered = pcall(function() return {offered} end)
+if not okO then
+    {_bail(f"ERR:CITY_GOLD_UNREADABLE|Could not check whether {item_name} can be bought with {word}, so nothing was bought")}
+end
+if not isOffered then
     {_bail(f"ERR:CANNOT_PURCHASE|{item_name} can't be bought with {word} (the game only allows production)")}
 end
 -- The panel's first gate (is it offered at all in this city), with the same parameters it uses
@@ -624,6 +783,7 @@ end
 local tParams = {{}}
 tParams[CityCommandTypes.{param_key}] = item.Hash
 tParams[CityCommandTypes.PARAM_YIELD_TYPE] = yieldRow.Index
+{xy_params}
 if "{itype}" == "UNIT" then
     tParams[CityCommandTypes.PARAM_MILITARY_FORMATION_TYPE] = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION
     local cx, cy = pCity:GetX(), pCity:GetY()
@@ -635,21 +795,58 @@ if "{itype}" == "UNIT" then
                 local uDef = GameInfo.Units[u:GetType()]
                 if uDef and uDef.FormationClass == targetClass then
                     local uid = u:GetID() + u:GetOwner() * 65536
-                    {_bail_lua(f'"ERR:STACKING_CONFLICT|Cannot purchase {item_name} — " .. uDef.UnitType .. " (unit_id=" .. uid .. ") is on the city tile. Move it with unit_action(unit_id=" .. uid .. ", action=\'move\', target_x, target_y) first, then retry the purchase."')}
+                    {_bail_lua(f'"ERR:STACKING_CONFLICT|Cannot purchase {item_name} - " .. uDef.UnitType .. " (unit_id=" .. uid .. ") is on the city tile. Move it with unit_action(unit_id=" .. uid .. ", action=\'move\', target_x, target_y) first, then retry the purchase."')}
                 end
             end
         end
     end
 end
-local cost = pCity:GetGold():GetPurchaseCost(yieldRow.Index, item.Hash, MilitaryFormationTypes.STANDARD_MILITARY_FORMATION)
+local cost = nil
+pcall(function()
+    if "{itype}" == "DISTRICT" then
+        cost = cityGold:GetPurchaseCost(yieldRow.Index, item.Hash)
+    else
+        cost = cityGold:GetPurchaseCost(yieldRow.Index, item.Hash, MilitaryFormationTypes.STANDARD_MILITARY_FORMATION)
+    end
+end)
 local isFaith = ("{yield_type}" == "YIELD_FAITH")
-local balance
-if isFaith then
-    balance = Players[me]:GetReligion():GetFaithBalance()
-else
-    balance = Players[me]:GetTreasury():GetGoldBalance()
+local function balanceNow()
+    local v = nil
+    pcall(function()
+        if isFaith then
+            v = Players[me]:GetReligion():GetFaithBalance()
+        else
+            v = Players[me]:GetTreasury():GetGoldBalance()
+        end
+    end)
+    return v
 end
+local balance = balanceNow()
 local suffix = isFaith and "f" or "g"
+local unitWord = "{word}"
+local priceKnown = type(cost) == "number" and cost >= 0
+local balanceKnown = type(balance) == "number" and balance >= 0
+local function shown(v)
+    if type(v) == "number" then return tostring(math.floor(v)) .. suffix end
+    return "unknown"
+end
+if not balanceKnown then
+    {_bail(f"ERR:BALANCE_UNREADABLE|Could not read your {word} balance, so the 25% spending guard can't run. Nothing was bought.")}
+end
+if not {confirm_lua} then
+    if not priceKnown then
+        {_bail(f"ERR:NEEDS_CONFIRM|{item_name} price or balance could not be read, so the 25% spending guard cannot be checked. Pass confirm=True to buy anyway.")}
+    end
+    if cost > 0.25 * balance then
+        local turns = nil
+        pcall(function() turns = pCity:GetBuildQueue():GetTurnsLeft(item.Hash) end)
+        local turnsKnown = type(turns) == "number" and turns >= 0
+        local pct = balance > 0 and math.floor(100 * cost / balance + 0.5) or nil
+        local share = pct and (" (" .. pct .. "% of your " .. math.floor(balance) .. " " .. unitWord .. ")") or ""
+        local built = turnsKnown and ("builds in " .. math.floor(turns) .. " turns") or "turns to build unknown"
+        {_bail_lua(f'"ERR:NEEDS_CONFIRM|{item_name} costs " .. math.floor(cost) .. " " .. unitWord .. share .. ", over the 25% spending guard (balance " .. math.floor(balance) .. " " .. unitWord .. "); " .. built .. ". Pass confirm=True to buy anyway, or let it build."')}
+    end
+end
 local canBuy, results = CityManager.CanStartCommand(pCity, CityCommandTypes.PURCHASE, false, tParams, true)
 if not canBuy then
     local reasons = {{}}
@@ -661,16 +858,196 @@ if not canBuy then
             end
         end
     end
-    if cost > balance then
+    if priceKnown and balanceKnown and cost > balance then
         table.insert(reasons, 1, "costs " .. math.floor(cost) .. suffix .. " but you only have " .. math.floor(balance) .. suffix)
     end
     local reason = #reasons > 0 and table.concat(reasons, "; ") or "unknown"
     {_bail_lua('"ERR:CANNOT_PURCHASE|" .. reason')}
 end
 CityManager.RequestCommand(pCity, CityCommandTypes.PURCHASE, tParams)
-print("OK:PURCHASED|{item_name}|cost=" .. math.floor(cost) .. suffix .. " (had " .. math.floor(balance) .. suffix .. ")")
+local balanceAfter = balanceNow()
+print("OK:PURCHASED|{item_name}|cost=" .. shown(cost) .. " (had " .. shown(balance) .. ", now " .. shown(balanceAfter) .. ")")
 print("{SENTINEL}")
 """
+
+
+def build_district_purchase_readback(target_x: int, target_y: int, district_type: str) -> str:
+    """InGame read-only: the district on a tile after a purchase, as ``DISTRICT|state``.
+
+    State is ``complete`` or ``placed_incomplete`` when the tile holds ``district_type``
+    or a unique replacement of it (either way, per GameInfo.DistrictReplaces),
+    ``other:<DISTRICT_TYPE>`` for a different district, ``not_found`` for an empty tile,
+    or ``unreadable``. Run it in its own call after the purchase, so the request has
+    time to apply.
+    """
+    lua_ident(district_type, "district_type")
+    x = lua_int(target_x, "target_x")
+    y = lua_int(target_y, "target_y")
+    return f"""
+local replaces = {{}}
+pcall(function()
+    for row in GameInfo.DistrictReplaces() do replaces[row.CivUniqueDistrictType] = row.ReplacesDistrictType end
+end)
+local okD, state = pcall(function()
+    local d = CityManager.GetDistrictAt(Map.GetPlot({x}, {y}))
+    if d == nil then return "not_found" end
+    local info = GameInfo.Districts[d:GetType()]
+    local found = info and info.DistrictType or "unknown"
+    local want = "{district_type}"
+    local same = found == want or replaces[found] == want or replaces[want] == found
+    if not same then return "other:" .. found end
+    local done = d:IsComplete()
+    if done == true then return "complete" end
+    if done == false then return "placed_incomplete" end
+    return "unreadable"
+end)
+print("DISTRICT|" .. (okD and state or "unreadable"))
+print("{SENTINEL}")
+"""
+
+
+def parse_district_purchase_readback(lines: list[str]) -> str | None:
+    """The state from build_district_purchase_readback; None when no DISTRICT line came."""
+    for line in lines:
+        if line.startswith("DISTRICT|"):
+            return line[len("DISTRICT|") :]
+    return None
+
+
+def build_purchase_quote(
+    city_id: int, item_type: str, item_name: str, yield_type: str = "YIELD_GOLD"
+) -> str:
+    """Read-only price check before a purchase (InGame context, no RequestCommand).
+
+    Prints QUOTE|cost|balance|turns_left for the item in its yield: cost -1 when
+    the engine gives no price, turns -1 when the queue has no estimate. Cost
+    does not depend on the plot, so no coordinates are needed.
+    """
+    lua_ident(item_name, "item_name")
+    lua_ident(yield_type, "yield_type")
+    itype = item_type.upper()
+    table_name = _ITEM_TABLE_MAP.get(itype)
+    if table_name is None:
+        return _bail(
+            f"ERR:INVALID_TYPE|Can only purchase UNIT, BUILDING or DISTRICT, got {item_type}"
+        )
+    if yield_type not in ("YIELD_GOLD", "YIELD_FAITH"):
+        return _bail(
+            f"ERR:INVALID_YIELD|Can only purchase with YIELD_GOLD or YIELD_FAITH, got {yield_type}"
+        )
+    return f"""
+{_lua_get_city(city_id)}
+local item = GameInfo.{table_name}["{item_name}"]
+if item == nil then {_bail(f"ERR:ITEM_NOT_FOUND|{item_name}")} end
+local yieldRow = GameInfo.Yields["{yield_type}"]
+if yieldRow == nil then {_bail(f"ERR:YIELD_NOT_FOUND|{yield_type}")} end
+local cost = -1
+pcall(function()
+    if "{itype}" == "DISTRICT" then
+        cost = pCity:GetGold():GetPurchaseCost(yieldRow.Index, item.Hash)
+    else
+        cost = pCity:GetGold():GetPurchaseCost(yieldRow.Index, item.Hash, MilitaryFormationTypes.STANDARD_MILITARY_FORMATION)
+    end
+end)
+local balance = -1
+pcall(function()
+    if "{yield_type}" == "YIELD_FAITH" then
+        balance = Players[me]:GetReligion():GetFaithBalance()
+    else
+        balance = Players[me]:GetTreasury():GetGoldBalance()
+    end
+end)
+local turns = -1
+pcall(function() turns = pCity:GetBuildQueue():GetTurnsLeft(item.Hash) end)
+print("QUOTE|" .. math.floor(cost) .. "|" .. math.floor(balance) .. "|" .. math.floor(turns))
+print("{SENTINEL}")
+"""
+
+
+def parse_purchase_quote(lines: list[str]) -> tuple[int, int, int] | None:
+    """(cost, balance, turns_left) from build_purchase_quote; None if no quote line."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "QUOTE" and len(parts) == 4:
+            try:
+                return int(parts[1]), int(parts[2]), int(parts[3])
+            except ValueError:
+                return None
+    return None
+
+
+def build_floodplain_guard(city_id: int, building_name: str) -> str:
+    """Floodplain check for the district a building sits in (InGame context, read-only).
+
+    Prints FLOOD|status|x|y|district for the floodplain district of the city that
+    the building needs: UNPROTECTED (its river has no Dam of ours), UNKNOWN (the
+    river can't be read), PROTECTED, or NONE (no such district, or not on
+    floodplains). Dams are DISTRICT_DAM, one per river.
+    """
+    lua_ident(building_name, "item_name")
+    return f"""
+{_lua_get_city(city_id)}
+local bInfo = GameInfo.Buildings["{building_name}"]
+local dInfo = nil
+if bInfo ~= nil and bInfo.PrereqDistrict ~= nil then dInfo = GameInfo.Districts[bInfo.PrereqDistrict] end
+local damInfo = GameInfo.Districts["DISTRICT_DAM"]
+local function riverOf(plot)
+    local ok, name = pcall(function() return RiverManager.GetRiverName(plot) end)
+    if ok and type(name) == "string" and name ~= "" then return name end
+    return nil
+end
+local function isFloodplain(plot)
+    local f = plot:GetFeatureType()
+    local fi = nil
+    if f >= 0 then fi = GameInfo.Features[f] end
+    return fi ~= nil and string.find(fi.FeatureType, "FLOODPLAIN") ~= nil
+end
+local damRivers = {{}}
+if damInfo ~= nil then
+    for _, c in Players[me]:GetCities():Members() do
+        for _, d in c:GetDistricts():Members() do
+            if d:GetType() == damInfo.Index then
+                local r = riverOf(Map.GetPlot(d:GetX(), d:GetY()))
+                if r ~= nil then damRivers[r] = true end
+            end
+        end
+    end
+end
+local status, fx, fy = "NONE", -1, -1
+if dInfo ~= nil then
+    for _, d in pCity:GetDistricts():Members() do
+        if d:GetType() == dInfo.Index then
+            local plot = Map.GetPlot(d:GetX(), d:GetY())
+            if plot ~= nil and isFloodplain(plot) then
+                local r = riverOf(plot)
+                local s = "UNKNOWN"
+                if r ~= nil then
+                    if damRivers[r] then s = "PROTECTED" else s = "UNPROTECTED" end
+                end
+                if status == "NONE" or s == "UNPROTECTED" or (s == "UNKNOWN" and status == "PROTECTED") then
+                    status, fx, fy = s, d:GetX(), d:GetY()
+                end
+            end
+        end
+    end
+end
+local dname = ""
+if dInfo ~= nil then dname = Locale.Lookup(dInfo.Name) end
+print("FLOOD|" .. status .. "|" .. fx .. "|" .. fy .. "|" .. (string.gsub(dname, "|", "/")))
+print("{SENTINEL}")
+"""
+
+
+def parse_floodplain_guard(lines: list[str]) -> tuple[str, int, int, str] | None:
+    """(status, x, y, district) from build_floodplain_guard; None if no FLOOD line."""
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "FLOOD" and len(parts) >= 5:
+            try:
+                return parts[1], int(parts[2]), int(parts[3]), parts[4]
+            except ValueError:
+                return None
+    return None
 
 
 def build_city_yield_focus_query(city_id: int) -> str:
@@ -1079,11 +1456,12 @@ def parse_reactors(lines: list[str]) -> list[dict]:
     return out
 
 
-def build_city_names_query() -> str:
-    """Our cities as CITYNAME|id|name (for name lookups)."""
+def build_city_names_query(owner: int | None = None) -> str:
+    """Our cities (or those of ``owner``) as CITYNAME|id|name, for name lookups."""
+    who = "Game.GetLocalPlayer()" if owner is None else str(lua_int(owner, "owner"))
     return f"""
-local me = Game.GetLocalPlayer()
-for _, c in Players[me]:GetCities():Members() do
+local owner = {who}
+for _, c in Players[owner]:GetCities():Members() do
     local name = Locale.Lookup(c:GetName()):gsub("|", "/")
     print("CITYNAME|" .. c:GetID() .. "|" .. name)
 end
@@ -1508,10 +1886,10 @@ def parse_cities_response(lines: list[str]) -> tuple[list[CityInfo], list[str]]:
                 cid = int(p[1])
                 if cid in city_by_id:
                     city_by_id[cid].unimproved_resources = [
-                        r for r in p[2].split(",") if r
+                        r for r in p[2].split(";") if r
                     ]
                     city_by_id[cid].pillaged_improvements = [
-                        r for r in p[3].split(",") if r
+                        r for r in p[3].split(";") if r
                     ]
             continue
         if line.startswith("CITYBLDG|"):
@@ -1588,6 +1966,12 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
     """Parse available production options from build_city_production_query query."""
     options = []
     current: list[str] | None = None
+    faith_prices: dict[str, int] = {}
+    for line in lines:
+        if line.startswith("FAITH|"):
+            parts = line.split("|")
+            if len(parts) == 3 and parts[2].isdigit():
+                faith_prices[parts[1]] = int(parts[2])
     for line in lines:
         if line.startswith("CURPROJ|"):
             current = line.split("|")
@@ -1599,6 +1983,7 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
         parts = line.split("|")
         if len(parts) >= 3 and parts[0] in ("UNIT", "BUILDING", "DISTRICT", "PROJECT"):
             is_repair = len(parts) > 5 and parts[5] == "REPAIR"
+            no_tile = parts[0] == "DISTRICT" and len(parts) > 5 and parts[5] == "NOTILE"
             repair_x = None
             repair_y = None
             if is_repair and parts[0] == "DISTRICT" and len(parts) > 6:
@@ -1612,7 +1997,11 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
                     cost=int(parts[2]),
                     turns=int(parts[3]) if len(parts) > 3 else 0,
                     gold_cost=int(parts[4]) if len(parts) > 4 else -1,
+                    faith_cost=(
+                        faith_prices.get(parts[1], -1) if not is_repair else -1
+                    ),
                     is_repair=is_repair,
+                    no_tile=no_tile,
                     repair_x=repair_x,
                     repair_y=repair_y,
                 )
