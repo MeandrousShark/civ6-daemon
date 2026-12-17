@@ -99,7 +99,12 @@ def narrate_overview(ov: lq.GameOverview) -> str:
             score_status = " -> GOLDEN AGE"
         elif ov.era_score < ov.era_dark_threshold:
             deficit = ov.era_dark_threshold - ov.era_score
-            score_status = f" !! {deficit} short of avoiding Dark Age"
+            # Early in an era the deficit is normal; only warn once the end is near.
+            soonest = ov.era_min_turns_left if ov.era_min_turns_left is not None else ov.era_turns_left
+            if 0 < soonest <= 10:
+                score_status = f" !! {deficit} short of avoiding Dark Age"
+            else:
+                score_status = f" ({deficit} to Normal)"
         ends = ""
         if ov.era_turns_left > 0:
             ends = f" (ends in {ov.era_turns_left} turn{'s' if ov.era_turns_left != 1 else ''})"

@@ -2810,6 +2810,62 @@ class GameState:
         )
 
     # ------------------------------------------------------------------
+    # Barbarian Clans camp commands (InGame context)
+    # ------------------------------------------------------------------
+
+    async def treat_clan_camp(self, unit_index: int, disperse: bool) -> str:
+        """Disperse or raid the barbarian camp under a military unit, then read the result back."""
+        lines = await self.conn.execute_write(
+            lq.build_clan_camp_command(unit_index, disperse)
+        )
+        result = _action_result(lines)
+        sent = lq.parse_clan_sent(result) if result.startswith("CLAN_SENT|") else None
+        if sent is None:
+            return result
+        after = None
+        for _ in range(4):
+            await asyncio.sleep(0.25)
+            try:
+                after = lq.parse_clan_state(
+                    await self.conn.execute_write(
+                        lq.build_clan_camp_readback(sent["x"], sent["y"])
+                    )
+                )
+            except Exception:
+                log.debug("Clan camp readback failed", exc_info=True)
+                after = None
+                break
+            if after is None:
+                continue
+            changed = (not after["camp"]) if disperse else (after["gold"] != sent["gold"])
+            if changed:
+                break
+        head = f"{sent['unit']} at ({sent['x']},{sent['y']})."
+        if after is None:
+            return (
+                f"{head} The camp could not be read back; re-check the tile before counting it. "
+                f"Accepted, not verified."
+            )
+        gold = (
+            f"Gold {sent['gold']:.2f} -> {after['gold']:.2f} "
+            f"({after['gold'] - sent['gold']:+.2f})."
+        )
+        if disperse:
+            if after["camp"]:
+                verdict = (
+                    "ACCEPTED BUT THE CAMP IS STILL THERE after ~1s; re-check the tile before counting it."
+                )
+            else:
+                verdict = "CAMP DISPERSED."
+        else:
+            camp = "camp still there" if after["camp"] else "camp gone"
+            if after["gold"] != sent["gold"]:
+                verdict = f"RAIDED, {camp}."
+            else:
+                verdict = f"ACCEPTED BUT NO GOLD CHANGE after ~1s ({camp})."
+        return f"{head} {verdict} {gold}"
+
+    # ------------------------------------------------------------------
     # Trader teleport (InGame context)
     # ------------------------------------------------------------------
 

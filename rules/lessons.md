@@ -20,8 +20,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   `get_map_area` radius 4 around each city; fog within ~6 tiles gets a scout.
 - **Read effects from the game, never from memory** (buildings, units, policies, GPs,
   government-exclusive cards). Rome T127 (Intelligence Agency), T171 (New Deal on
-  Monarchy). Check: `Locale.Lookup(GameInfo.<Table>[x].Description)` or the tool's
-  description; `HasTech` before estimating turns to a tech.
+  Monarchy); England T55 (planned to buy walls: only Valletta's suzerain can). Check:
+  `Locale.Lookup(GameInfo.<Table>[x].Description)` or the tool's description; `HasTech`
+  before estimating turns to a tech; a buy plan needs a `buy:` price in
+  `get_city_production`.
 - **Read a Great General/Admiral's aura before retiring it**; at war the aura usually
   beats activation. India T210 (Samori Toure). Check: passives in `get_great_people`.
 - **Levied city-state units go home when the levy ends.** India T120. Check: note the

@@ -891,6 +891,102 @@ print("{SENTINEL}")
 """
 
 
+def build_clan_camp_command(unit_index: int, disperse: bool) -> str:
+    """InGame: a military unit on a barbarian camp runs the Barbarian Clans disperse or raid command.
+
+    These are UnitCommands, so they need the InGame context (CanStartCommand is nil in GameCore).
+    The real CanStartCommand check gates the order, not the loose UI check. Prints
+    ``OK:CLAN_SENT|unit|x|y|gold`` (parse_clan_sent); the outcome is read back with build_clan_camp_readback.
+    """
+    command = (
+        "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE" if disperse else "UNITCOMMAND_TREAT_WITH_CLAN_RAID"
+    )
+    verb = "disperse" if disperse else "raid"
+    mode_off = _bail(
+        f"ERR:MODE_OFF|Barbarian Clans mode is not active in this game ({command} is not in the game data)."
+    )
+    not_on_camp = _bail_lua(
+        '"ERR:NOT_ON_CAMP|" .. uName .. " at (" .. ux .. "," .. uy .. ") is not on a barbarian camp. '
+        'Move it onto the camp first."'
+    )
+    cannot = _bail_lua(
+        '"ERR:CANNOT_COMMAND|" .. uName .. " cannot '
+        + verb
+        + ' the camp at (" .. ux .. "," .. uy .. "), moves left " .. string.format("%g", moves) .. ". " .. hint'
+    )
+    return f"""
+{_lua_get_unit(unit_index)}
+local ux, uy = unit:GetX(), unit:GetY()
+local uInfo = GameInfo.Units[unit:GetType()]
+local uName = uInfo and uInfo.UnitType or "UNKNOWN"
+local cmdRow = GameInfo.UnitCommands["{command}"]
+if cmdRow == nil then
+    {mode_off}
+end
+local plot = Map.GetPlot(ux, uy)
+local imp = plot:GetImprovementType()
+local impRow = nil
+if imp ~= nil and imp >= 0 then impRow = GameInfo.Improvements[imp] end
+if impRow == nil or impRow.ImprovementType ~= "IMPROVEMENT_BARBARIAN_CAMP" then
+    {not_on_camp}
+end
+local moves = unit:GetMovesRemaining()
+if not UnitManager.CanStartCommand(unit, cmdRow.Hash, nil, true) then
+    local hint = "The game refuses it now."
+    if moves <= 0 then hint = "No moves left (attacking into the camp uses them); try again next turn." end
+    {cannot}
+end
+local gold = Players[me]:GetTreasury():GetGoldBalance()
+UnitManager.RequestCommand(unit, cmdRow.Hash, {{}})
+print("OK:CLAN_SENT|" .. uName .. "|" .. ux .. "|" .. uy .. "|" .. string.format("%.2f", gold))
+print("{SENTINEL}")
+"""
+
+
+def parse_clan_sent(text: str) -> dict | None:
+    """Readings from the OK:CLAN_SENT line (build_clan_camp_command), or None if it doesn't match."""
+    parts = text.split("|")
+    if len(parts) != 5 or parts[0] != "CLAN_SENT":
+        return None
+    try:
+        return {
+            "unit": parts[1],
+            "x": int(parts[2]),
+            "y": int(parts[3]),
+            "gold": float(parts[4]),
+        }
+    except ValueError:
+        return None
+
+
+def build_clan_camp_readback(x: int, y: int) -> str:
+    """InGame, read only: ``CLAN_STATE|camp|gold`` for the tile and the treasury (parse_clan_state)."""
+    return f"""
+local me = Game.GetLocalPlayer()
+local plot = Map.GetPlot({int(x)}, {int(y)})
+local imp = plot:GetImprovementType()
+local camp = 0
+if imp ~= nil and imp >= 0 and GameInfo.Improvements[imp] and GameInfo.Improvements[imp].ImprovementType == "IMPROVEMENT_BARBARIAN_CAMP" then camp = 1 end
+print(string.format("CLAN_STATE|%d|%.2f", camp, Players[me]:GetTreasury():GetGoldBalance()))
+print("{SENTINEL}")
+"""
+
+
+def parse_clan_state(lines: list[str]) -> dict | None:
+    """Readings from build_clan_camp_readback, or None if the state line is missing."""
+    for line in lines:
+        if not line.startswith("CLAN_STATE|"):
+            continue
+        parts = line.split("|")
+        if len(parts) != 3:
+            return None
+        try:
+            return {"camp": parts[1] == "1", "gold": float(parts[2])}
+        except ValueError:
+            return None
+    return None
+
+
 def build_unit_position_query(
     unit_index: int,
     move_target_x: int | None = None,

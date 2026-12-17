@@ -1864,7 +1864,7 @@ async def unit_action(
 
     Args:
         unit_id: The unit's composite ID (from get_units output)
-        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic
+        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp
         target_x: Target X coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
         target_y: Target Y coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
         target_unit_id: Partner unit id for form_corps/form_army (instead of target_x/target_y)
@@ -1910,6 +1910,10 @@ async def unit_action(
         game accepts the order but the tile stays unpillaged.
     For condemn_heretic: a military unit standing on target_x/target_y (move there first) condemns the
         rival religious unit on that tile, then checks it is gone. Refuses if the unit is elsewhere.
+    For disperse_camp/raid_camp: a military unit standing on a barbarian camp (Barbarian Clans mode) disperses
+        it (camp destroyed, 10 XP) or raids it (gold, camp survives). Needs moves left, and attacking into the
+        camp uses them, so disperse on a later turn. Reports whether the camp is gone and the gold change.
+        Refused when the unit is not on a camp or the mode is off.
     For move: a land military unit ordered onto a water tile is refused unless allow_embark=True.
         A move that ends within 2 tiles of visible enemy military adds an EXPOSED warning line
         (warning only, the move still happens).
@@ -2002,6 +2006,10 @@ async def unit_action(
                 if target_x is None or target_y is None:
                     return "Error: condemn_heretic requires target_x and target_y of the religious unit's tile"
                 return await gs.condemn_heretic(unit_index, target_x, target_y)
+            case "disperse_camp":
+                return await gs.treat_clan_camp(unit_index, disperse=True)
+            case "raid_camp":
+                return await gs.treat_clan_camp(unit_index, disperse=False)
             case "teleport":
                 if target_x is None or target_y is None:
                     return "Error: teleport requires target_x and target_y of the destination city"
@@ -2021,7 +2029,7 @@ async def unit_action(
                     target_unit_id,
                 )
             case _:
-                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic"
+                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp"
 
     result = await _logged(ctx, "unit_action", params, _run)
     if (

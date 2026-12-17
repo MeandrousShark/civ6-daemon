@@ -180,6 +180,7 @@ engine-computed, so read the live price in the outpost popup.
   - **Ransom** a captured unit: 0.75x its price.
   - **Raid** (combat unit enters): gold, outpost survives, cooldown 10.
   - **Disperse**: destroys it, 10 XP (plus the base camp gold/era score, unverified).
+    Tool: `unit_action` `disperse_camp` / `raid_camp`; the unit needs moves left, and attacking into the camp uses them, so disperse the turn after.
 - Conversion to a city-state at 120 points, mostly from food on unowned tiles nearby;
   hire +5, bribe +8, raid -10, incite/ransom -5. Converting gives a new city-state to
   envoy, nothing direct.
