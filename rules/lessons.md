@@ -59,6 +59,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Moves can embark mid-path even when the destination is land.** England T71-93: a
   horseman, swordsmen and a settler ended embarked next to enemies. Check: near the
   front, move to an adjacent land tile per call.
+- **Re-read a unit's tile right before moving it when the user is playing along.** England
+  T191 (user): the Modern Armor stood next to a 3 HP city, and a move planned from its old
+  tile drove it away from the capture. Check: `get_units` in the call before the move, and
+  no move for a unit whose tile changed since the plan.
 - **Never attack with a land unit from the water.** England T185 (user): an embarked Tank
   took 42 damage from a city for 7 dealt, and the preview said 11. Check: before a land
   unit's `attack`, its own tile is land; use naval melee for cities ringed by water.
@@ -118,6 +122,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   England T100-101. Check: `get_game_overview` turn matches the turn being played.
 - **`skip_remaining_units` zeroes every unmoved unit**, civilians and marching armies
   included; order everything first. Rome T64; India T136.
+- **A new Corporation must be named before the turn can end**, and only the user can type
+  the name in the game popup. England T193 (user): `end_turn` hung on it. Check: after
+  founding one, stop, suggest a few silly names, and wait for the user to name it.
 - **After exploration moves, check `get_pending_diplomacy` before `end_turn`**; a
   first-meet greeting can hang the turn. Rome T122.
 - **Pin every target, attack tile and settle site** with `set_map_pin`
