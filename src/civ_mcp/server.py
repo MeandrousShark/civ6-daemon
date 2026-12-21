@@ -1678,6 +1678,8 @@ async def set_policies(ctx: Context, assignments: str) -> str:
     Wildcard slots can accept any policy type. Military slots accept
     military policies, economic slots accept economic policies, etc.
     Obsolete cards (a newer unlocked card replaces them) are refused.
+    A card already in another slot moves only if that slot is listed too,
+    and a card can be listed for one slot only.
     """
     gs = _get_game(ctx)
 

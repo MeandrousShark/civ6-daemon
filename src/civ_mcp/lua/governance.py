@@ -203,63 +203,84 @@ def parse_policy_assignments(text: str) -> dict[int, str]:
     return parsed
 
 
+def _set_policy_checks(slot: int, policy: str) -> str:
+    """Lua checks for one requested card, run before UNLOCK_POLICIES."""
+    s = slot
+    obsolete = _bail_lua(
+        f'"ERR:POLICY_OBSOLETE|{policy} is obsolete (replaced by " .. obs_{s} .. "); '
+        "the game removes obsolete cards at turn processing. "
+        'Slot the newer card instead."'
+    )
+    moving = _bail_lua(
+        f'"ERR:CANNOT_SLOT|{policy} is already in slot " .. at_{s} .. ", which is not in '
+        f'this request. List slot " .. at_{s} .. " too (" .. at_{s} .. "=NONE or another card) '
+        'to move it"'
+    )
+    rejected = _bail_lua(
+        f'"ERR:CANNOT_SLOT|{policy} (" .. pType_{s} .. ") rejected for slot {s} ("'
+        f' .. sName_{s} .. ")"'
+    )
+    mismatch = _bail_lua(
+        f'"ERR:SLOT_MISMATCH|{policy} (" .. pType .. ") cannot go in slot {s} ("'
+        ' .. sName .. ")"'
+    )
+    return (
+        f'local pe_{s} = GameInfo.Policies["{policy}"]; '
+        f"if pe_{s} == nil then {_bail(f'ERR:POLICY_NOT_FOUND|{policy}')} end; "
+        f"local obs_{s} = civmcpObsoleteBy(pe_{s}); "
+        f'if obs_{s} ~= "" then {obsolete} end; '
+        f"local at_{s} = slotOf[pe_{s}.Index]; "
+        f"if at_{s} ~= nil and at_{s} ~= {s} and not listed[at_{s}] then {moving} end; "
+        # CanSlotPolicy is false for slotted cards; ask it only for unslotted ones.
+        f"if at_{s} == nil and not pCulture:CanSlotPolicy(pe_{s}.Index, {s}) then "
+        f'local pType_{s} = pe_{s}.GovernmentSlotType or "unknown"; '
+        f"local st_{s} = pCulture:GetSlotType({s}); "
+        f'local sName_{s} = slotNames[st_{s}] or ("type_" .. st_{s}); '
+        f"{rejected} end; "
+        f"local sType_{s} = pCulture:GetSlotType({s}); "
+        f"local pSlot_{s} = slotTypeMap[pe_{s}.GovernmentSlotType] or -1; "
+        f"if sType_{s} < 3 and pSlot_{s} ~= sType_{s} "
+        f"  and pe_{s}.GovernmentSlotType ~= 'SLOT_WILDCARD' then "
+        f'local sName = slotNames[sType_{s}] or "unknown"; '
+        f'local pType = pe_{s}.GovernmentSlotType or "unknown"; '
+        f"{mismatch} end"
+    )
+
+
 def build_set_policies(assignments: dict[int, str]) -> str:
     """Set policy cards in government slots (InGame context).
 
-    assignments maps slot_index -> policy_type string.
-    Slots not listed keep their current policy. Use "NONE" to explicitly clear a slot.
-    Three-step: pre-checks (before UNLOCK), UNLOCK_POLICIES, then RequestPolicyChanges.
+    assignments maps slot_index -> policy_type; "NONE" clears a slot. Every slot is
+    cleared and re-added, as GovernmentScreen.lua does, so a card left out of the
+    request keeps its effects. A card already slotted elsewhere moves only when that
+    slot is in the request too. A card listed for two slots raises ValueError.
 
-    Pre-checks run before UNLOCK_POLICIES because CanSlotPolicy is reliable there.
-    It becomes stale same-frame after UNLOCK_POLICIES in the same Lua string.
+    Reads and checks run before UNLOCK_POLICIES: GetSlotPolicy and CanSlotPolicy go
+    stale same-frame after it.
     """
-    pre_checks = []  # policy lookup + CanSlotPolicy + type check — BEFORE UNLOCK_POLICIES
-    add_entries = []  # addList[slot] = hash — AFTER UNLOCK_POLICIES
-    clear_entries = []  # clearList entries — only slots we're touching
+    listed: list[int] = []
+    pre_checks: list[str] = []
+    add_entries: list[str] = []  # addList[slot] = hash for listed cards
+    clear_entries: list[str] = []  # clearList entries for listed slots
+    slot_of_card: dict[str, int] = {}
 
     for slot_idx, policy_type in assignments.items():
         slot_idx = lua_int(slot_idx, "slot index")
-        # Always clear the slot we're about to reassign (or explicitly clearing)
+        listed.append(slot_idx)
         clear_entries.append(f"table.insert(clearList, {slot_idx})")
-
         if policy_type.upper() == "NONE":
-            # Explicit clear — add to clearList but skip addList/pre-checks
             continue
         lua_ident(policy_type, "policy")
-
-        pre_checks.append(
-            f'local pe_{slot_idx} = GameInfo.Policies["{policy_type}"]; '
-            f"if pe_{slot_idx} == nil then {_bail(f'ERR:POLICY_NOT_FOUND|{policy_type}')} end; "
-            # The game strips obsolete cards at turn processing, so refuse them here.
-            f"local obs_{slot_idx} = civmcpObsoleteBy(pe_{slot_idx}); "
-            f'if obs_{slot_idx} ~= "" then '
-            + _bail_lua(
-                f'"ERR:POLICY_OBSOLETE|{policy_type} is obsolete (replaced by " .. obs_{slot_idx}'
-                ' .. "); the game removes obsolete cards at turn processing. '
-                'Slot the newer card instead."'
+        if policy_type in slot_of_card:
+            raise ValueError(
+                f"{policy_type} is listed for slots {slot_of_card[policy_type]} and "
+                f"{slot_idx}; a card fits in one slot"
             )
-            + " end; "
-            # CanSlotPolicy pre-check (reliable before UNLOCK_POLICIES).
-            # CanSlotPolicy returns false when the policy is already in that exact slot,
-            # so we also check alreadyThere to avoid false positives on replace-in-place.
-            f"local canSlot_{slot_idx} = pCulture:CanSlotPolicy(pe_{slot_idx}.Index, {slot_idx}); "
-            f"local alreadyThere_{slot_idx} = (pCulture:GetSlotPolicy({slot_idx}) == pe_{slot_idx}.Index); "
-            f"if not canSlot_{slot_idx} and not alreadyThere_{slot_idx} then "
-            f'local pType_{slot_idx} = pe_{slot_idx}.GovernmentSlotType or "unknown"; '
-            f"local st_{slot_idx} = pCulture:GetSlotType({slot_idx}); "
-            f'local sName_{slot_idx} = slotNames[st_{slot_idx}] or ("type_" .. st_{slot_idx}); '
-            f"{_bail_lua(f''' "ERR:CANNOT_SLOT|{policy_type} (" .. pType_{slot_idx} .. ") rejected for slot {slot_idx} (" .. sName_{slot_idx} .. ")" ''')} end; "
-            # Belt-and-suspenders type string check, now covers Economic/Military/Diplomatic (sType < 3)
-            f"local sType_{slot_idx} = pCulture:GetSlotType({slot_idx}); "
-            f"local pSlot_{slot_idx} = slotTypeMap[pe_{slot_idx}.GovernmentSlotType] or -1; "
-            f"if sType_{slot_idx} < 3 and pSlot_{slot_idx} ~= sType_{slot_idx} "
-            f"  and pe_{slot_idx}.GovernmentSlotType ~= 'SLOT_WILDCARD' then "
-            f'local sName = slotNames[sType_{slot_idx}] or "unknown"; '
-            f'local pType = pe_{slot_idx}.GovernmentSlotType or "unknown"; '
-            f"{_bail_lua(f''' "ERR:SLOT_MISMATCH|{policy_type} (" .. pType .. ") cannot go in slot {slot_idx} (" .. sName .. ")" ''')} end"
-        )
+        slot_of_card[policy_type] = slot_idx
+        pre_checks.append(_set_policy_checks(slot_idx, policy_type))
         add_entries.append(f"addList[{slot_idx}] = pe_{slot_idx}.Hash")
 
+    listed_lua = "{" + ", ".join(f"[{s}] = true" for s in listed) + "}"
     pre_lua = "; ".join(pre_checks)
     add_lua = "; ".join(add_entries)
     clear_lua = "; ".join(clear_entries)
@@ -272,12 +293,25 @@ if numSlots <= 0 then {_bail("ERR:NO_GOVERNMENT|No government selected")} end
 local slotNames = {{[0]="Economic", [1]="Military", [2]="Diplomatic", [3]="Wildcard", [4]="Wildcard"}}
 local slotTypeMap = {{SLOT_ECONOMIC=0, SLOT_MILITARY=1, SLOT_DIPLOMATIC=2, SLOT_WILDCARD=3, SLOT_GREAT_PERSON=4}}
 {_LUA_POLICY_FLAGS}
+local curSlot, slotOf = {{}}, {{}}
+for s = 0, numSlots - 1 do
+    curSlot[s] = pCulture:GetSlotPolicy(s)
+    if curSlot[s] >= 0 then slotOf[curSlot[s]] = s end
+end
+local listed = {listed_lua}
 {pre_lua}
-UI.RequestPlayerOperation(me, PlayerOperations.UNLOCK_POLICIES, {{}})
 local clearList = {{}}
 {clear_lua}
 local addList = {{}}
 {add_lua}
+-- Unlisted slots keep their card: clear it and re-add it, as the game UI does.
+for s = 0, numSlots - 1 do
+    if not listed[s] then
+        table.insert(clearList, s)
+        if curSlot[s] >= 0 then addList[s] = GameInfo.Policies[curSlot[s]].Hash end
+    end
+end
+UI.RequestPlayerOperation(me, PlayerOperations.UNLOCK_POLICIES, {{}})
 pCulture:RequestPolicyChanges(clearList, addList)
 print("OK:POLICIES_SET|Policies updated. Use get_policies to verify.")
 print("{SENTINEL}")
