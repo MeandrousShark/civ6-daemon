@@ -31,6 +31,15 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   `get_city_production`.
 - **Read a Great General/Admiral's aura before retiring it**; at war the aura usually
   beats activation. India T210 (Samori Toure). Check: passives in `get_great_people`.
+- **Read a Great Person's effect in one call, pick the tile, then activate in the next.**
+  England T142: Galileo (250 science per adjacent mountain) was activated in the same command
+  that read his text, on a 1-mountain tile with a 3-mountain tile next door. Check: no
+  `action=activate` in a command that also reads the effect.
+- **A Great Merchant must be unspent to found a Corporation**; one that has used any charge
+  can't. A suzerain city-state's copy counts toward the 3 resources. England T170 (user).
+  Check: full charges, plus our copies and city-state copies, before moving the merchant.
+- **Check a city's districts before sending a spy** (gold needs a Commercial Hub).
+  England T160 (Tyre). Check: list the target's districts before `spy_action travel`.
 - **Levied city-state units go home when the levy ends.** India T120. Check: note the
   end turn in the plan; units vanishing with no combat were probably levied.
 - **Levied units can't act on the levy turn.** Levy the turn before declaring war so they
