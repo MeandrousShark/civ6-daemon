@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -2194,6 +2195,14 @@ def _f(v: Any, nd: int = 0) -> str:
         return str(v)
 
 
+def _balance(v: Any) -> str:
+    """Whole gold/faith on hand, floored like the game's top bar."""
+    try:
+        return str(math.floor(float(v)))
+    except (TypeError, ValueError, OverflowError):
+        return _f(v)
+
+
 def _wc_note(wc: dict | None) -> str:
     n = (wc or {}).get("turns")
     if not isinstance(n, int) or isinstance(n, bool):
@@ -2228,9 +2237,9 @@ def render(report: dict) -> str:
         if w.get("kind") != "NUKE_USED":
             L.append(f"!! {w['kind']}: {w['msg']}")
     L.append(
-        f"Gold {_f(ov.get('gold'))} ({_f(ov.get('gpt'), 1)}/t) | "
+        f"Gold {_balance(ov.get('gold'))} ({_f(ov.get('gpt'), 1)}/t) | "
         f"Sci {_f(ov.get('science'), 1)} Cul {_f(ov.get('culture'), 1)} "
-        f"Faith {_f(ov.get('faith'))} Favor {_f(ov.get('favor'))} | "
+        f"Faith {_balance(ov.get('faith'))} Favor {_f(ov.get('favor'))} | "
         f"Score {ov.get('score')}"
     )
     L.append(

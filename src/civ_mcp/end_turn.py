@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from typing import TYPE_CHECKING
 
 import civ_mcp.narrate as nr
@@ -864,7 +865,7 @@ async def _check_empire_warnings(
                     priority=2,
                     category="economy",
                     message=(
-                        f"DEFICIT: Gold {overview.gold_per_turn:+.0f}/t with {overview.gold:.0f} in treasury "
+                        f"DEFICIT: Gold {overview.gold_per_turn:+.0f}/t with {math.floor(overview.gold)} in treasury "
                         f"— bankrupt in ~{turns_to_zero} turns."
                     ),
                 )
