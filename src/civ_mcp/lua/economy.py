@@ -450,7 +450,7 @@ def build_make_trade_route(unit_index: int, target_x: int, target_y: int) -> str
 {_lua_get_unit(unit_index)}
 if unit:GetMovesRemaining() == 0 then {_bail("ERR:NO_MOVES|Trader has no moves remaining")} end
 local destCity = CityManager.GetCityAt({target_x}, {target_y})
-if destCity == nil then {_bail("ERR:NO_CITY|No city at ({target_x},{target_y})")} end
+if destCity == nil then {_bail(f"ERR:NO_CITY|No city at ({target_x},{target_y})")} end
 local opHash = UnitOperationTypes.MAKE_TRADE_ROUTE
 local tParams = {{}}
 tParams[UnitOperationTypes.PARAM_X0] = {target_x}

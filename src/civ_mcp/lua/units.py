@@ -1951,7 +1951,7 @@ if cityDist ~= nil then
     if cityOwner ~= 63 and not Players[me]:GetDiplomacy():IsAtWarWith(cityOwner) then
         local ownerCfg = PlayerConfigurations[cityOwner]
         local ownerName = ownerCfg and Locale.Lookup(ownerCfg:GetCivilizationDescription()) or ("player " .. cityOwner)
-        {_bail_lua('"ERR:NOT_AT_WAR|Cannot attack the city or district at ({target_x},{target_y}): you are at peace with " .. ownerName .. ". Declare war first."')}
+        {_bail_lua(f'"ERR:NOT_AT_WAR|Cannot attack the city or district at ({target_x},{target_y}): you are at peace with " .. ownerName .. ". Declare war first."')}
     end
     local dInfo = GameInfo.Districts[cityDist:GetType()]
     local dType = dInfo and dInfo.DistrictType or "DISTRICT"
