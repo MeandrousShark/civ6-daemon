@@ -59,6 +59,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Moves can embark mid-path even when the destination is land.** England T71-93: a
   horseman, swordsmen and a settler ended embarked next to enemies. Check: near the
   front, move to an adjacent land tile per call.
+- **Never attack with a land unit from the water.** England T185 (user): an embarked Tank
+  took 42 damage from a city for 7 dealt, and the preview said 11. Check: before a land
+  unit's `attack`, its own tile is land; use naval melee for cities ringed by water.
 - **Near the front, march one leg at a time and stop at named safe tiles**; keep units
   4+ tiles from a defended enemy city until the assault turn. Route civilians through
   waypoints behind the line. India T226 (Tank next to a Vampire), T231 (builders), T232
@@ -98,6 +101,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **World Congress:** queue votes the turn before the session (only `IsNew` rows count);
   vote YES on every non-hostile special-session proposal (World's Fair, Games, aid);
   size votes to beat the biggest rival plus one. Rome T138, T188; India T117, T147, T207.
+- **Never queue an empty Congress ballot (`votes='[]'`)**: the handler then votes option A on
+  everything and spreads all our favor. England T180 (157 favor). Check: queue explicit
+  entries; a listed resolution with `votes: 1` is free, and unlisted ones get the free vote.
 
 ## Turn flow
 
