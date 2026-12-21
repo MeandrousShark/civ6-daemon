@@ -225,7 +225,7 @@ def test_coordinates_must_be_integers():
 def test_guard_refuses_over_a_quarter_of_the_balance():
     conn = _LuaConn(cost=1200, balance=4000, turns=11)
     out = _buy(conn)
-    assert out.startswith("Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30% of your 4000 gold)")
+    assert out.startswith("Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30 percent of your 4000 gold)")
     assert "balance 4000 gold" in out and "builds in 11 turns" in out
     assert "confirm=True" in out
     assert conn.requests() == 0
@@ -335,8 +335,8 @@ def test_guard_treats_nil_turns_as_unknown():
     conn = _LuaConn(cost=1200, balance=4000, setup="TURNS = nil")
     out = _buy(conn)
     assert out == (
-        "Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30% of your 4000 gold), "
-        "over the 25% spending guard (balance 4000 gold); turns to build unknown. "
+        "Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30 percent of your 4000 gold), "
+        "over the 25 percent spending guard (balance 4000 gold); turns to build unknown. "
         "Pass confirm=True to buy anyway, or let it build."
     )
     assert conn.requests() == 0

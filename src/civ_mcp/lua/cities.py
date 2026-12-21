@@ -710,6 +710,8 @@ def build_purchase_item(
     chunk, on the price and balance read just before the request; a price or balance
     that can't be read is refused unless confirm is set. The district is read back
     by build_district_purchase_readback after the request, in a later call.
+    Printed messages spell out "percent": the game crashed both times the guard's
+    "25% spending" text was due to print, probably read as a printf format.
     """
     lua_ident(item_name, "item_name")
     lua_ident(yield_type, "yield_type")
@@ -831,20 +833,20 @@ local function shown(v)
     return "unknown"
 end
 if not balanceKnown then
-    {_bail(f"ERR:BALANCE_UNREADABLE|Could not read your {word} balance, so the 25% spending guard can't run. Nothing was bought.")}
+    {_bail(f"ERR:BALANCE_UNREADABLE|Could not read your {word} balance, so the 25 percent spending guard can't run. Nothing was bought.")}
 end
 if not {confirm_lua} then
     if not priceKnown then
-        {_bail(f"ERR:NEEDS_CONFIRM|{item_name} price or balance could not be read, so the 25% spending guard cannot be checked. Pass confirm=True to buy anyway.")}
+        {_bail(f"ERR:NEEDS_CONFIRM|{item_name} price or balance could not be read, so the 25 percent spending guard cannot be checked. Pass confirm=True to buy anyway.")}
     end
     if cost > 0.25 * balance then
         local turns = nil
         pcall(function() turns = pCity:GetBuildQueue():GetTurnsLeft(item.Hash) end)
         local turnsKnown = type(turns) == "number" and turns >= 0
         local pct = balance > 0 and math.floor(100 * cost / balance + 0.5) or nil
-        local share = pct and (" (" .. pct .. "% of your " .. math.floor(balance) .. " " .. unitWord .. ")") or ""
+        local share = pct and (" (" .. pct .. " percent of your " .. math.floor(balance) .. " " .. unitWord .. ")") or ""
         local built = turnsKnown and ("builds in " .. math.floor(turns) .. " turns") or "turns to build unknown"
-        {_bail_lua(f'"ERR:NEEDS_CONFIRM|{item_name} costs " .. math.floor(cost) .. " " .. unitWord .. share .. ", over the 25% spending guard (balance " .. math.floor(balance) .. " " .. unitWord .. "); " .. built .. ". Pass confirm=True to buy anyway, or let it build."')}
+        {_bail_lua(f'"ERR:NEEDS_CONFIRM|{item_name} costs " .. math.floor(cost) .. " " .. unitWord .. share .. ", over the 25 percent spending guard (balance " .. math.floor(balance) .. " " .. unitWord .. "); " .. built .. ". Pass confirm=True to buy anyway, or let it build."')}
     end
 end
 local canBuy, results = CityManager.CanStartCommand(pCity, CityCommandTypes.PURCHASE, false, tParams, true)
