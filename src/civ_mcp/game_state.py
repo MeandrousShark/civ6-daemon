@@ -1994,7 +1994,7 @@ class GameState:
         """
         await asyncio.sleep(8)
         try:
-            if self._pending_end_turn:
+            if await self._end_turn_in_flight():
                 return
             # Phase 1: close session → view goes to OVERVIEW_MODE
             lua1 = lq.build_war_close_session(other_player_id)
@@ -2003,7 +2003,7 @@ class GameState:
             # Let engine process OnDiplomacySessionClosed
             await asyncio.sleep(1)
 
-            if self._pending_end_turn:
+            if await self._end_turn_in_flight():
                 return
             # Phase 2: close the OVERVIEW_MODE view
             await self.close_diplomacy_view()
@@ -3208,6 +3208,20 @@ class GameState:
         except Exception:
             return None
 
+    async def _end_turn_in_flight(self) -> bool:
+        """True while our ACTION_ENDTURN has not advanced the turn yet.
+
+        Read-only: the flag stays set for end_turn, which reports the transition
+        and clears it. An unknown turn number counts as in flight.
+        """
+        if not self._pending_end_turn:
+            return False
+        sent_from = self._pending_end_turn_from
+        live = await self._read_turn_quiet()
+        if sent_from is None or live is None:
+            return True
+        return live <= sent_from
+
     async def now_turn_line(self) -> str:
         """Turn line for replies from calls that can advance the turn."""
         turn = await self._read_turn_quiet()
@@ -3913,7 +3927,7 @@ class GameState:
         right before the close (it may arrive during the wait or the delay);
         the view is then left up and the pending-reply warning is returned.
         """
-        if self._pending_end_turn:
+        if await self._end_turn_in_flight():
             return None
         try:
             if not await self._wait_session_closed(player, session_id=session_id):
@@ -3946,7 +3960,7 @@ class GameState:
         from civ_mcp.game_lifecycle import dismiss_popup
 
         if close_diplomacy is None:
-            close_diplomacy = not self._pending_end_turn
+            close_diplomacy = not await self._end_turn_in_flight()
         return await dismiss_popup(
             self.conn, close_diplomacy=close_diplomacy, guard=self._reply_pending
         )

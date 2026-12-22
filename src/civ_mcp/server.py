@@ -2289,6 +2289,7 @@ async def end_turn(
     tooling: str = "",
     planning: str = "",
     hypothesis: str = "",
+    turn: int = 0,
 ) -> str:
     """End the current turn.
 
@@ -2303,6 +2304,9 @@ async def end_turn(
         planning: Concrete actions for the next 5-10 turns.
         hypothesis: Predictions — enemy behavior, resource needs, timelines.
 
+    turn: The turn you are ending. Refused if the game is on another turn,
+        e.g. after an AI deal advanced it. 0 skips the check.
+
     IMPORTANT: Reflections are recorded BEFORE the AI processes its turn.
     Anything that surfaces after end_turn (diplomacy proposals, AI movements,
     events reported in the turn result) belongs in the NEXT turn's diary.
@@ -2310,6 +2314,14 @@ async def end_turn(
     the diary entry from the first call is kept — do not repeat reflections.
     """
     gs = _get_game(ctx)
+
+    if turn:
+        live_turn = await gs._read_turn_quiet()
+        if live_turn is not None and live_turn != turn:
+            return (
+                f"Refused: the game is on turn {live_turn}, not {turn}. "
+                f"Play turn {live_turn} first."
+            )
 
     reflections = {
         "tactical": tactical,

@@ -13,7 +13,7 @@ import pytest
 from trade_fakes import PROPOSED, TradeConn, response_event
 
 import civ_mcp.lua as lq
-from civ_mcp import game_lifecycle
+from civ_mcp import game_launcher, game_lifecycle
 from civ_mcp.game_state import GameState
 
 FORCE_HIDE_MARKERS = (
@@ -672,3 +672,107 @@ def test_session_that_never_closes_warns_and_skips_view(no_sleep, caplog):
     assert conn.recloses == 1
     assert conn.state_calls == []
     assert any("still open" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# end_turn in flight: an advanced turn releases the diplomacy screen
+# ---------------------------------------------------------------------------
+
+
+class TurnConn(SessionConn):
+    """Session already closed; GameCore turn reads answer ``turn`` (None: unreadable)."""
+
+    def __init__(self, turn: int | None):
+        super().__init__(open_polls=0)
+        self.turn = turn
+
+    async def execute_read(self, lua, timeout=5.0):
+        if "GetCurrentGameTurn" not in lua:
+            return []
+        if self.turn is None:
+            raise ConnectionError("GameCore read failed")
+        return [str(self.turn), "---END---"]
+
+
+def _ending(conn, sent_from: int = 92) -> GameState:
+    gs = GameState(conn)  # type: ignore[arg-type]
+    gs._pending_end_turn = True
+    gs._pending_end_turn_from = sent_from
+    return gs
+
+
+def test_flag_counts_only_until_the_turn_passes_it():
+    assert asyncio.run(_ending(TurnConn(93))._end_turn_in_flight()) is False
+    assert asyncio.run(_ending(TurnConn(92))._end_turn_in_flight()) is True
+    assert asyncio.run(_ending(TurnConn(None))._end_turn_in_flight()) is True
+    unknown_from = _ending(TurnConn(93))
+    unknown_from._pending_end_turn_from = None
+    assert asyncio.run(unknown_from._end_turn_in_flight()) is True
+    unset = GameState(TurnConn(93))  # type: ignore[arg-type]
+    assert asyncio.run(unset._end_turn_in_flight()) is False
+
+
+def test_helper_never_clears_the_flag():
+    gs = _ending(TurnConn(93))
+    asyncio.run(gs._end_turn_in_flight())
+    assert gs._pending_end_turn is True
+    assert gs._pending_end_turn_from == 92
+
+
+def test_advanced_turn_closes_the_view_after_a_scripted_session(no_sleep):
+    conn = TurnConn(93)
+    gs = _ending(conn)
+    asyncio.run(gs._close_diplomacy_view_after(3))
+    assert [i for i, _ in conn.state_calls] == [149]
+    assert gs._pending_end_turn is True
+
+
+def test_same_turn_leaves_the_view_alone(no_sleep):
+    conn = TurnConn(92)
+    asyncio.run(_ending(conn)._close_diplomacy_view_after(3))
+    assert conn.state_calls == []
+
+
+def test_unreadable_turn_leaves_the_view_alone(no_sleep):
+    conn = TurnConn(None)
+    asyncio.run(_ending(conn)._close_diplomacy_view_after(3))
+    assert conn.state_calls == []
+
+
+@pytest.fixture
+def no_crash_scan(monkeypatch):
+    async def none():
+        return []
+
+    monkeypatch.setattr(game_launcher, "dismiss_crash_dialogs", none)
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_dismiss_popup_closes_the_view_once_the_turn_advanced():
+    conn = TurnConn(93)
+    result = asyncio.run(_ending(conn).dismiss_popup())
+    assert result == "Dismissed: DiplomacyActionView"
+    assert [i for i, _ in conn.state_calls] == [149]
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+@pytest.mark.parametrize("turn", [92, None], ids=["same_turn", "unreadable"])
+def test_dismiss_popup_leaves_the_view_while_end_turn_in_flight(turn):
+    conn = TurnConn(turn)
+    result = asyncio.run(_ending(conn).dismiss_popup())
+    assert result == "No popups to dismiss."
+    assert conn.state_calls == []
+
+
+@pytest.mark.parametrize("turn", [92, None], ids=["same_turn", "unreadable"])
+def test_war_cleanup_waits_while_end_turn_in_flight(no_sleep, turn):
+    conn = TurnConn(turn)
+    asyncio.run(_ending(conn)._cleanup_war_diplomacy(1))
+    assert conn.writes == []
+    assert conn.state_calls == []
+
+
+def test_war_cleanup_runs_once_the_turn_advanced(no_sleep):
+    conn = TurnConn(93)
+    asyncio.run(_ending(conn)._cleanup_war_diplomacy(1))
+    assert [i for i, _ in conn.state_calls] == [149]
