@@ -376,18 +376,19 @@ if winnerId >= 0 then
         end)
     end
     if victoryType == "Unknown" then
-        -- Culture: winner's visiting tourists exceed all others' domestic tourists
+        -- Culture: winner's total visiting tourists exceed every other civ's domestic tourists
         pcall(function()
+            local okV, visit = pcall(function() return wp:GetCulture():GetTouristsTo() end)
+            if not okV or visit == nil then return end
             local dominated = true
             local checked = 0
             for i = 0, 62 do
                 local q = Players[i]
                 if q and q:IsMajor() and q:IsAlive() and i ~= winnerId then
                     local okS, stay = pcall(function() return q:GetCulture():GetStaycationers() end)
-                    local okV, visit = pcall(function() return wp:GetCulture():GetTouristsFrom(i) end)
-                    if okS and okV and stay and visit then
+                    if okS and stay then
                         checked = checked + 1
-                        if visit < stay then
+                        if visit <= stay then
                             dominated = false
                             break
                         end

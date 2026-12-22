@@ -276,6 +276,7 @@ from civ_mcp.lua.models import (  # noqa: F401
     CombatSim,
     CongressProposal,
     CongressResolution,
+    CultureTotal,
     DealItem,
     DealOptions,
     DedicationChoice,
@@ -492,11 +493,13 @@ from civ_mcp.lua.units import (  # noqa: F401
     parse_units_response,
 )
 from civ_mcp.lua.victory import (  # noqa: F401
+    build_culture_totals_query,
     build_original_capitals_query,
     build_space_race_query,
     build_victory_progress_query,
     build_victory_proximity_query,
     original_capital_holders,
+    parse_culture_totals_response,
     parse_original_capitals,
     parse_space_flags,
     space_flags_known,

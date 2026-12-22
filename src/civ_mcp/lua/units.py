@@ -1135,6 +1135,8 @@ if UnitManager.GetMoveToPath then
         for tag in pairs(unitTags) do
             if zocTags[tag] then ignoresZoc = true end
         end
+        -- Giant Death Robot: its Jump action passes zone of control (not in the ability data; seen live)
+        if info and info.UnitType == "UNIT_GIANT_DEATH_ROBOT" then ignoresZoc = true end
     end)
     -- Enemy city centers, encampments and similar districts exert ZOC too
     local function civmcpDistrictZoc(n)

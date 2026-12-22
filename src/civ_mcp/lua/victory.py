@@ -6,6 +6,7 @@ import logging
 
 from civ_mcp.lua._helpers import _LUA_COMPAT, _LUA_VICTORY_ENABLED, SENTINEL, _int
 from civ_mcp.lua.models import (
+    CultureTotal,
     DemographicEntry,
     OriginalCapital,
     SpaceProject,
@@ -182,7 +183,8 @@ def space_project_names(done: list[bool | None]) -> list[str]:
 def build_victory_proximity_query() -> str:
     """InGame: lightweight check for foreign victory threats. Safe for every turn."""
     return (
-        """
+        _LUA_COMPAT
+        + """
 local me = Game.GetLocalPlayer()
 local pDiplo = Players[me]:GetDiplomacy()
 local relCount = {}
@@ -219,6 +221,13 @@ for i = 0, 62 do
                 print("DIPLO_THREAT|" .. Locale.Lookup(cfg:GetCivilizationShortDescription()) .. "|" .. dvp)
             end
 
+        end
+        if i ~= me then
+            local turnsCul = civmcpCall(-1, p:GetCulture(), "GetTurnsUntilVictory")
+            if turnsCul > 0 then
+                local cfg = PlayerConfigurations[i]
+                print("CULT_THREAT|" .. Locale.Lookup(cfg:GetCivilizationShortDescription()):gsub("|", "/") .. "|" .. turnsCul)
+            end
         end
     end
 end
@@ -444,6 +453,7 @@ def parse_victory_progress_response(lines: list[str]) -> VictoryProgress:
     players: list[VictoryPlayerProgress] = []
     our_tourists: dict[str, int] = {}
     their_stay: dict[str, int] = {}
+    culture_dominant: dict[str, bool] = {}
     capitals: dict[str, bool] = {}
     rel_majority: dict[str, str] = {}
     rel_founded_names: dict[str, str] = {}
@@ -502,6 +512,7 @@ def parse_victory_progress_response(lines: list[str]) -> VictoryProgress:
             if len(p) >= 5:
                 our_tourists[p[1]] = int(p[2])
                 their_stay[p[1]] = int(p[3])
+                culture_dominant[p[1]] = p[4] == "true"
         elif line.startswith("CAPITAL|"):
             p = line.split("|")
             if len(p) >= 3:
@@ -552,6 +563,7 @@ def parse_victory_progress_response(lines: list[str]) -> VictoryProgress:
         players=players,
         our_tourists_from=our_tourists,
         their_staycationers=their_stay,
+        culture_dominant=culture_dominant,
         capitals_held=capitals,
         religion_majority=rel_majority,
         religion_founded_names=rel_founded_names,
@@ -655,6 +667,58 @@ def parse_original_capitals(lines: list[str]) -> list[OriginalCapital]:
         except ValueError:
             log.warning("Unparseable ORIGCAP line: %r", line)
     return out
+
+
+def build_culture_totals_query() -> str:
+    """InGame: visiting and domestic tourists and the culture countdown for every living major.
+
+    Prints CULTURETOT|pid|name|visiting|domestic|turnsUntilVictory|isUs. Visiting is all
+    tourists visiting that civ; the game wins culture with more than every other civ's
+    domestic count. turnsUntilVictory is -1 when the game shows no countdown.
+    """
+    return (
+        _LUA_COMPAT
+        + """
+local me = Game.GetLocalPlayer()
+for i = 0, 62 do
+    local p = Players[i]
+    if p and p:IsMajor() and p:IsAlive() then
+        local cu = p:GetCulture()
+        local name = Locale.Lookup(PlayerConfigurations[i]:GetCivilizationShortDescription()):gsub("|", "/")
+        local visiting = civmcpCall(0, cu, "GetTouristsTo")
+        local domestic = civmcpCall(0, cu, "GetStaycationers")
+        local turns = civmcpCall(-1, cu, "GetTurnsUntilVictory")
+        print("CULTURETOT|" .. i .. "|" .. name .. "|" .. visiting .. "|" .. domestic .. "|" .. turns .. "|" .. (i == me and 1 or 0))
+    end
+end
+print("{SENTINEL}")
+"""
+    ).replace("{SENTINEL}", SENTINEL)
+
+
+def parse_culture_totals_response(lines: list[str]) -> list[CultureTotal]:
+    """Parse CULTURETOT| lines; malformed lines are skipped."""
+    rows: list[CultureTotal] = []
+    for line in lines:
+        if not line.startswith("CULTURETOT|"):
+            continue
+        p = line.split("|")
+        if len(p) < 7:
+            continue
+        try:
+            rows.append(
+                CultureTotal(
+                    player_id=_int(p[1]),
+                    name=p[2],
+                    visiting=_int(p[3]),
+                    staycationers=_int(p[4]),
+                    turns_until_victory=_int(p[5]),
+                    is_us=p[6] == "1",
+                )
+            )
+        except ValueError:
+            log.warning("Unparseable CULTURETOT line: %r", line)
+    return rows
 
 
 def original_capital_holders(caps: list[OriginalCapital]) -> dict[str, bool]:

@@ -780,6 +780,18 @@ class OriginalCapital:
 
 
 @dataclass
+class CultureTotal:
+    """Culture victory inputs for one living major civ, as the game counts them."""
+
+    player_id: int
+    name: str
+    visiting: int  # all tourists visiting this civ (GetTouristsTo)
+    staycationers: int  # its domestic tourists
+    turns_until_victory: int  # game culture countdown, -1 when none
+    is_us: bool = False
+
+
+@dataclass
 class VictoryProgress:
     """Full victory progress snapshot."""
 
@@ -787,10 +799,14 @@ class VictoryProgress:
     # Culture victory details (our perspective)
     our_tourists_from: dict[str, int] = field(
         default_factory=dict
-    )  # civ_name -> tourists
+    )  # civ_name -> tourists from that civ only (info, not the win test)
     their_staycationers: dict[str, int] = field(
         default_factory=dict
     )  # civ_name -> domestic tourists
+    # Visiting and domestic tourists and countdown for every living major (see CultureTotal)
+    culture_totals: list[CultureTotal] = field(default_factory=list)
+    # The game's IsDominantOver flag per civ_name
+    culture_dominant: dict[str, bool] = field(default_factory=dict)
     # Domination: who holds their original capital?
     capitals_held: dict[str, bool] = field(
         default_factory=dict

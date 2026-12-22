@@ -462,6 +462,13 @@ class GameState:
         else:
             vp.original_capitals = caps
             vp.capitals_held = lq.original_capital_holders(caps)
+        # Culture totals are a separate query too: the victory query's output is a golden fixture.
+        try:
+            vp.culture_totals = lq.parse_culture_totals_response(
+                await self.conn.execute_write(lq.build_culture_totals_query())
+            )
+        except Exception:
+            log.warning("Culture totals read failed", exc_info=True)
         # Project flags come from a state that has GetNumProjectsAdvanced.
         try:
             rows = {r["player_id"]: r for r in await self.get_space_race()}

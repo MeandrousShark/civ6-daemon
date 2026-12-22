@@ -13,7 +13,7 @@ lupa = pytest.importorskip("lupa.lua51")
 
 import civ_mcp.lua as lq  # noqa: E402
 
-SPEARMAN, TANK = 0, 1
+SPEARMAN, TANK, ROBOT = 0, 1, 3
 START = (44, 22)
 TARGET = (46, 25)
 
@@ -23,12 +23,14 @@ TAGS = {
     {Type = "UNIT_SPEARMAN", Tag = "CLASS_SPEARMAN"},
     {Type = "UNIT_TANK", Tag = "CLASS_HEAVY_CAVALRY"},
     {Type = "ABILITY_IGNORE_ZOC", Tag = "CLASS_HEAVY_CAVALRY"},
+    {Type = "UNIT_GIANT_DEATH_ROBOT", Tag = "CLASS_GIANT_DEATH_ROBOT"},
 }
 GameInfo = {
     Units = {
         [0] = {UnitType = "UNIT_SPEARMAN", Combat = 25, RangedCombat = 0, Range = 0, Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", ZoneOfControl = true},
         [1] = {UnitType = "UNIT_TANK", Combat = 85, RangedCombat = 0, Range = 0, Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", ZoneOfControl = true},
         [2] = {UnitType = "UNIT_WARRIOR", Combat = 20, RangedCombat = 0, Range = 0, Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", ZoneOfControl = true},
+        [3] = {UnitType = "UNIT_GIANT_DEATH_ROBOT", Combat = 130, RangedCombat = 120, Range = 3, Domain = "DOMAIN_LAND", FormationClass = "FORMATION_CLASS_LAND_COMBAT", ZoneOfControl = true},
     },
     Districts = {DISTRICT_CITY_CENTER = {Index = 5}},
     Features = {},
@@ -184,4 +186,21 @@ def test_spearman_with_the_same_engine_path_is_still_held_by_zone_of_control() -
     assert requests == []
     assert any(
         l.startswith("ERR:NOT_REACHABLE|") and "zone of control" in l for l in lines
+    )
+
+
+def test_giant_death_robot_attacks_when_the_engine_reaches_the_target_this_turn() -> None:
+    # Not in the ZOC ability data (its Jump action is); live it took cities in one melee order from 3 tiles
+    lines, requests = _run(ROBOT, engine_path=_path(T238_PLOTS, [1, 1, 1, 1, 1, 1]))
+    assert requests == ["mv"]
+    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (46,25)") for l in lines)
+    assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
+
+
+def test_giant_death_robot_is_refused_when_the_engine_needs_a_second_turn() -> None:
+    lines, requests = _run(ROBOT, engine_path=_path(T238_PLOTS, [1, 1, 1, 1, 2, 2]))
+    assert requests == []
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|Target at (46,25) is 5 tiles away; the engine path does not reach it this turn")
+        for l in lines
     )

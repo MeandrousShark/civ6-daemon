@@ -736,6 +736,19 @@ async def _check_victory_proximity(gs: GameState) -> list[lq.TurnEvent]:
                             message=f"Diplomatic race: {parts[1]} has {dvp}/20 DVP.",
                         )
                     )
+        elif line.startswith("CULT_THREAT|"):
+            if enabled and "VICTORY_CULTURE" not in enabled:
+                continue
+            parts = line.split("|")
+            if len(parts) >= 3:
+                turns = int(float(parts[2]))
+                events.append(
+                    lq.TurnEvent(
+                        priority=1,
+                        category="victory",
+                        message=f"!! CULTURE VICTORY COUNTDOWN: {parts[1]} has {turns} turns left on the game's culture victory countdown!",
+                    )
+                )
     if not enabled or "VICTORY_TECHNOLOGY" in enabled:
         try:
             for priority, message in lq.space_threat_events(await gs.get_space_race()):

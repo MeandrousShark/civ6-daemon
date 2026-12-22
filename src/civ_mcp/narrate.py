@@ -2349,6 +2349,23 @@ def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
     return out
 
 
+def _culture_figures(
+    vp: lq.VictoryProgress,
+) -> tuple[lq.CultureTotal, lq.CultureTotal, int] | None:
+    """Our visiting tourists against the highest rival domestic count.
+
+    The game wins culture with more visiting tourists than every other civ's domestic
+    count, so gap = top domestic + 1 - our visiting; gap <= 0 means we are past it.
+    Returns (ours, top rival, gap), or None when the totals are missing.
+    """
+    ours = next((c for c in vp.culture_totals if c.is_us), None)
+    rivals = [c for c in vp.culture_totals if not c.is_us]
+    if ours is None or not rivals:
+        return None
+    top = max(rivals, key=lambda c: c.staycationers)
+    return ours, top, top.staycationers + 1 - ours.visiting
+
+
 def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
     if not vp.players:
         return "No victory data available."
@@ -2438,15 +2455,48 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
     # --- Culture Victory ---
     if all_enabled or "VICTORY_CULTURE" in ev:
         lines.append("")
-        lines.append("CULTURE (your tourists > every civ's domestic tourists)")
-        if us:
-            lines.append(f"  Our domestic tourists: {us.staycationers}")
-            for name, our_tourists in vp.our_tourists_from.items():
-                their_dom = vp.their_staycationers.get(name, 0)
-                gap = their_dom - our_tourists
-                status = "DOMINANT" if gap <= 0 else f"need {gap} more"
+        lines.append("CULTURE (your total visiting tourists > every other civ's domestic tourists)")
+        figs = _culture_figures(vp)
+        if figs is None:
+            lines.append("  Culture totals unavailable this turn.")
+        else:
+            ours, top, gap = figs
+            lines.append(
+                f"  Our visiting tourists: {ours.visiting} | our domestic: {ours.staycationers}"
+            )
+            if gap > 0:
                 lines.append(
-                    f"  vs {name}: {our_tourists}/{their_dom} tourists ({status})"
+                    f"  Highest rival domestic: {top.staycationers} ({top.name}) | need {gap} more"
+                )
+            else:
+                lines.append(
+                    f"  Highest rival domestic: {top.staycationers} ({top.name}) | ahead by {1 - gap}"
+                )
+            if ours.turns_until_victory > 0:
+                lines.append(
+                    f"  Game culture countdown (ours): {ours.turns_until_victory} turns"
+                )
+            for c in vp.culture_totals:
+                if not c.is_us and c.turns_until_victory > 0:
+                    lines.append(
+                        f"  !! RIVAL CULTURE COUNTDOWN: {c.name} has {c.turns_until_victory} turns "
+                        "left on the game's culture victory"
+                    )
+            for c in vp.culture_totals:
+                if c.is_us:
+                    continue
+                rival_gap = c.staycationers + 1 - ours.visiting
+                if vp.culture_dominant.get(c.name):
+                    status = "DOMINANT (game flag)"
+                elif rival_gap > 0:
+                    status = f"need {rival_gap} more"
+                else:
+                    status = "ahead on count"
+                from_them = vp.our_tourists_from.get(c.name)
+                extra = f"; tourists from them: {from_them}" if from_them is not None else ""
+                lines.append(
+                    f"  vs {c.name}: {ours.visiting}/{c.staycationers} visiting vs domestic "
+                    f"({status}){extra}"
                 )
 
     # --- Religious Victory ---
@@ -2597,33 +2647,35 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                     )
                 )
 
-        # Culture: compare our tourists vs their staycationers
+        # Culture: our visiting tourists vs the highest rival domestic count
         if all_enabled or "VICTORY_CULTURE" in ev:
-            if vp.our_tourists_from:
-                culture_gaps = []
-                for name, our_tourists in vp.our_tourists_from.items():
-                    their_dom = vp.their_staycationers.get(name, 0)
-                    culture_gaps.append(their_dom - our_tourists)
-                max_gap = max(culture_gaps) if culture_gaps else 999
-                if max_gap <= 0:
+            figs = _culture_figures(vp)
+            if figs is not None:
+                ours, _top, gap = figs
+                countdown = (
+                    f" (game countdown {ours.turns_until_victory} turns)"
+                    if ours.turns_until_victory > 0
+                    else ""
+                )
+                if gap <= 0:
                     assessments.append(
-                        ("Culture", 95, "CULTURALLY DOMINANT over all civs!")
+                        ("Culture", 95, "CULTURALLY DOMINANT over all civs!" + countdown)
                     )
-                elif max_gap <= 10:
+                elif gap <= 10:
                     assessments.append(
                         (
                             "Culture",
                             70,
-                            f"Close to cultural victory (max gap: {max_gap})",
+                            f"Close to cultural victory (gap: {gap}){countdown}",
                         )
                     )
-                elif max_gap <= 30:
+                elif gap <= 30:
                     assessments.append(
-                        ("Culture", 40, f"Tourism growing (max gap: {max_gap})")
+                        ("Culture", 40, f"Tourism growing (gap: {gap}){countdown}")
                     )
                 else:
                     assessments.append(
-                        ("Culture", 15, f"Large tourism gap (max gap: {max_gap})")
+                        ("Culture", 15, f"Large tourism gap (gap: {gap}){countdown}")
                     )
             else:
                 assessments.append(("Culture", 20, "No tourism data"))
