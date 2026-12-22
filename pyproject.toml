@@ -82,6 +82,8 @@ packages = ["src/civ_mcp"]
 [tool.pytest.ini_options]
 # scripts/test_*.py are manual smoke tests that need a running game.
 testpaths = ["tests"]
+# Some tests import helpers from other test modules.
+pythonpath = ["."]
 
 [build-system]
 requires = ["hatchling"]
