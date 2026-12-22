@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 
 DIPLOMACY_VIEW_STATE = "DiplomacyActionView"
 _PENDING_REPLY = "PENDING_REPLY|an AI reply is queued; the view was left up"
+# Cinematic popups whose OnLocalPlayerTurnEnd closes them only while locked.
+CINEMATIC_LOCK_STATES = ("NaturalDisasterPopup", "NaturalWonderPopup")
 
 
 async def close_diplomacy_view(
@@ -54,6 +56,29 @@ async def close_diplomacy_view(
     return lq.parse_close_diplomacy_view(lines)
 
 
+async def _release_cinematic_locks(conn: GameConnection) -> list[str]:
+    """Release engine locks held by hidden cinematic popups.
+
+    Runs each popup's own turn-end handler, which closes it only while its
+    ExclusivePopupManager is locked, so it does nothing otherwise.
+    """
+    released = []
+    for name in CINEMATIC_LOCK_STATES:
+        try:
+            idx = tuner_client.find_lua_state(conn.lua_states, name)
+            if idx is None:
+                log.debug("No %s state; nothing to release", name)
+                continue
+            lines = await conn.execute_in_state(
+                idx, f'pcall(OnLocalPlayerTurnEnd); print("{lq.SENTINEL}")'
+            )
+            if any(f"PopupManager.Unlock '{name}'" in line for line in lines):
+                released.append(f"{name} (lock released)")
+        except Exception as e:
+            log.debug("Cinematic lock release failed for %s: %s", name, e)
+    return released
+
+
 async def dismiss_popup(
     conn: GameConnection,
     close_diplomacy: bool = True,
@@ -70,6 +95,8 @@ async def dismiss_popup(
     3. Safety net: always fire ExclusivePopupManager Close LuaEvents to
        ensure BulkHide counters are decremented even if Phase 1 caught
        the popup by name (SetHide) without proper cleanup.
+    4. If Phase 1 reset a cinematic camera, release hidden disaster and
+       wonder popups that still hold their lock (see _release_cinematic_locks).
 
     ``close_diplomacy=False`` skips the diplomacy screen close, for callers
     running while AI turns are processing (or that close it themselves).
@@ -309,6 +336,10 @@ async def dismiss_popup(
                         pass
         except Exception as e:
             log.debug("Phase 3 probe failed: %s", e)
+
+    # Phase 1 reset the camera, but a hidden popup can still hold the lock.
+    if "cinematic_camera" in dismissed:
+        dismissed.extend(await _release_cinematic_locks(conn))
 
     # Final phase: dismiss Windows-level crash dialogs (Firaxis Crash
     # Reporter, Unhandled Exception).  These are Win32 dialogs that appear

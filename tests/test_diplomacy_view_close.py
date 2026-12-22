@@ -764,6 +764,133 @@ def test_dismiss_popup_leaves_the_view_while_end_turn_in_flight(turn):
     assert conn.state_calls == []
 
 
+class PopupConn:
+    """Popup dismissal fake: Phase 1 and the pre-check reply by marker.
+
+    ``replies`` maps a state index to a queue of replies (line lists, or an
+    exception to raise), one per call; an empty queue answers ``[]``.
+    """
+
+    def __init__(self, states, cinematic=False, visible=False, replies=None):
+        self.lua_states = states
+        self.cinematic = cinematic
+        self.visible = visible
+        self.replies = replies or {}
+        self.state_calls: list[tuple[int, str]] = []
+
+    async def execute_write(self, lua, timeout=5.0):
+        if "EXCL_VISIBLE" in lua:
+            return ["EXCL_VISIBLE"] if self.visible else []
+        if "STILL_VISIBLE|" in lua:
+            return []
+        if "cinematic_camera" in lua and self.cinematic:
+            return ["DISMISSED|cinematic_camera"]
+        return []
+
+    async def execute_in_state(self, idx, lua, timeout=5.0):
+        self.state_calls.append((idx, lua))
+        queue = self.replies.get(idx, [])
+        if not queue:
+            return []
+        reply = queue.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+POPUP_STATES = {210: "InGame", 300: "NaturalDisasterPopup", 301: "NaturalWonderPopup"}
+
+
+def _unlock(name: str) -> list[str]:
+    return [f"PopupManager.Unlock '{name}', id: 7, priority:2"]
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+@pytest.mark.parametrize(
+    "name, idx",
+    [("NaturalDisasterPopup", 300), ("NaturalWonderPopup", 301)],
+)
+def test_cinematic_reset_releases_hidden_locked_popup(name, idx):
+    conn = PopupConn(dict(POPUP_STATES), cinematic=True, replies={idx: [_unlock(name)]})
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == f"Dismissed: cinematic_camera, {name} (lock released)"
+    assert [i for i, _ in conn.state_calls] == [300, 301]
+    for _, lua in conn.state_calls:
+        assert "pcall(OnLocalPlayerTurnEnd)" in lua
+        assert "Close" not in lua
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_cinematic_reset_without_an_unlock_line_reports_no_release():
+    conn = PopupConn(dict(POPUP_STATES), cinematic=True)
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "Dismissed: cinematic_camera"
+    assert [i for i, _ in conn.state_calls] == [300, 301]
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_release_skipped_when_the_camera_was_not_cinematic():
+    conn = PopupConn(dict(POPUP_STATES), cinematic=False)
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "No popups to dismiss."
+    assert conn.state_calls == []
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_missing_state_does_not_stop_the_other_release():
+    conn = PopupConn(
+        {210: "InGame", 301: "NaturalWonderPopup"},
+        cinematic=True,
+        replies={301: [_unlock("NaturalWonderPopup")]},
+    )
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "Dismissed: cinematic_camera, NaturalWonderPopup (lock released)"
+    assert [i for i, _ in conn.state_calls] == [301]
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_raising_state_does_not_stop_the_other_release():
+    conn = PopupConn(
+        dict(POPUP_STATES),
+        cinematic=True,
+        replies={
+            300: [TimeoutError("lua timed out")],
+            301: [_unlock("NaturalWonderPopup")],
+        },
+    )
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "Dismissed: cinematic_camera, NaturalWonderPopup (lock released)"
+    assert [i for i, _ in conn.state_calls] == [300, 301]
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_visible_popup_path_is_unchanged_without_a_cinematic_reset():
+    conn = PopupConn(
+        dict(POPUP_STATES),
+        visible=True,
+        replies={300: [["DISMISSED"]]},
+    )
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "Dismissed: NaturalDisasterPopup"
+    # Phase 2 closes each state (the disaster state drains once), no release call.
+    assert [i for i, _ in conn.state_calls] == [300, 300, 301]
+    assert not any("OnLocalPlayerTurnEnd" in lua for _, lua in conn.state_calls)
+
+
+@pytest.mark.usefixtures("no_crash_scan")
+def test_visible_popup_closed_by_phase_two_is_not_counted_twice():
+    conn = PopupConn(
+        dict(POPUP_STATES),
+        cinematic=True,
+        visible=True,
+        replies={300: [["DISMISSED"]]},
+    )
+    result = asyncio.run(game_lifecycle.dismiss_popup(conn, close_diplomacy=False))
+    assert result == "Dismissed: cinematic_camera, NaturalDisasterPopup"
+    release = [("OnLocalPlayerTurnEnd" in lua) for _, lua in conn.state_calls]
+    assert release == [False, False, False, True, True]
+
+
 @pytest.mark.parametrize("turn", [92, None], ids=["same_turn", "unreadable"])
 def test_war_cleanup_waits_while_end_turn_in_flight(no_sleep, turn):
     conn = TurnConn(turn)
