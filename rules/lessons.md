@@ -103,7 +103,8 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   diplomacy must be paced across separate calls, never request/send/close in one Lua
   chunk (India T48-T125 hangs; details in `docs/scripted-play.md`).
 - **World Congress:** queue votes the turn before the session (only `IsNew` rows count);
-  vote YES on every non-hostile special-session proposal (World's Fair, Games, aid);
+  vote YES on every non-hostile special-session proposal (World's Fair, Games, aid), and
+  NEVER vote down a World's Fair (England T212, user);
   size votes to beat the biggest rival plus one. Rome T138, T188; India T117, T147, T207.
 - **Never queue an empty Congress ballot (`votes='[]'`)**: the handler then votes option A on
   everything and spreads all our favor. England T180 (157 favor). Check: queue explicit
