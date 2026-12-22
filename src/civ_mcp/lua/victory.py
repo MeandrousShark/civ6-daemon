@@ -225,8 +225,11 @@ for i = 0, 62 do
         if i ~= me then
             local turnsCul = civmcpCall(-1, p:GetCulture(), "GetTurnsUntilVictory")
             if turnsCul > 0 then
-                local cfg = PlayerConfigurations[i]
-                print("CULT_THREAT|" .. Locale.Lookup(cfg:GetCivilizationShortDescription()):gsub("|", "/") .. "|" .. turnsCul)
+                local cultName = "Unknown civilization"
+                if pDiplo:HasMet(i) then
+                    cultName = Locale.Lookup(PlayerConfigurations[i]:GetCivilizationShortDescription()):gsub("|", "/")
+                end
+                print("CULT_THREAT|" .. cultName .. "|" .. turnsCul)
             end
         end
     end
@@ -578,10 +581,11 @@ def parse_victory_progress_response(lines: list[str]) -> VictoryProgress:
 def build_original_capitals_query() -> str:
     """InGame: original capital of every major civ that was ever alive.
 
-    Prints ORIGCAP|pid|civ|alive|isUs|met|cityName|x|y|ownerId|ownerName.
-    A civ whose original capital is gone has an empty city name and -1 for
-    x, y and the owner. City-states never appear: their capitals don't count
-    for domination.
+    Prints ORIGCAP|pid|civ|alive|isUs|met|cityName|x|y|ownerId|ownerName, then
+    ORIGVIS|pid|revealed for each met rival whose capital was found (1 when its
+    plot is revealed to us). A civ whose original capital is gone has an empty
+    city name and -1 for x, y and the owner. City-states never appear: their
+    capitals don't count for domination.
     """
     return (
         _LUA_COMPAT
@@ -632,6 +636,13 @@ for pid = 0, 62 do
         else
             print("ORIGCAP|" .. pid .. "|" .. name .. "|" .. alive .. "|" .. isUs .. "|" .. met .. "||-1|-1|-1|")
         end
+        if c ~= nil and met == 1 and isUs == 0 then
+            local revealed = 0
+            pcall(function()
+                if PlayersVisibility[me]:IsRevealed(c:GetX(), c:GetY()) then revealed = 1 end
+            end)
+            print("ORIGVIS|" .. pid .. "|" .. revealed)
+        end
     end
 end
 print("{SENTINEL}")
@@ -640,8 +651,17 @@ print("{SENTINEL}")
 
 
 def parse_original_capitals(lines: list[str]) -> list[OriginalCapital]:
-    """Parse ORIGCAP| lines from build_original_capitals_query, in player-id order."""
+    """Parse ORIGCAP| lines from build_original_capitals_query, in player-id order.
+
+    An ORIGVIS| line marks a met rival's capital plot as hidden (0) or revealed (1).
+    A civ without one counts as revealed.
+    """
     out: list[OriginalCapital] = []
+    plot_revealed = {
+        p[1]: p[2] == "1"
+        for p in (line.split("|") for line in lines if line.startswith("ORIGVIS|"))
+        if len(p) >= 3
+    }
     for line in lines:
         if not line.startswith("ORIGCAP|"):
             continue
@@ -662,6 +682,7 @@ def parse_original_capitals(lines: list[str]) -> list[OriginalCapital]:
                     y=int(p[8]),
                     owner_id=int(p[9]),
                     owner_name=p[10],
+                    revealed=plot_revealed.get(p[1], True),
                 )
             )
         except ValueError:

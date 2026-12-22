@@ -2020,12 +2020,30 @@ def narrate_trade_routes(status: lq.TradeRouteStatus) -> str:
     return "\n".join(lines)
 
 
-def narrate_trade_destinations(dests: list[lq.TradeDestination]) -> str:
+def _trade_slot_line(capacity: int | None, active: int) -> str | None:
+    """One line when no route can start: capacity 0, or every slot in use."""
+    if capacity is None:
+        return None
+    if capacity <= 0:
+        return "No trade route capacity (0 slots): no route can start."
+    if active >= capacity:
+        return f"No free trade route slots: {active}/{capacity} in use."
+    return None
+
+
+def narrate_trade_destinations(
+    dests: list[lq.TradeDestination],
+    capacity: int | None = None,
+    active: int = 0,
+) -> str:
+    slot = _trade_slot_line(capacity, active)
+    head = [slot] if slot else []
     if not dests:
-        return "No valid trade route destinations. Check that your trader is in a city and has moves."
+        empty = "No valid trade route destinations. Check that your trader is in a city and has moves."
+        return "\n".join(head + [empty])
     domestic = [d for d in dests if d.is_domestic]
     foreign = [d for d in dests if not d.is_domestic]
-    lines = [f"{len(dests)} trade route destinations:"]
+    lines = head + [f"{len(dests)} trade route destinations:"]
 
     def _fmt_dest(d: lq.TradeDestination, show_owner: bool = False) -> str:
         owner = f" ({d.owner_name})" if show_owner and d.owner_name else ""
@@ -2351,11 +2369,30 @@ def _space_summary(p: lq.VictoryPlayerProgress) -> str:
     return " | ".join(parts)
 
 
+_UNMET_CIV = "Unmet civ"
+
+
+def _hidden(c: lq.OriginalCapital) -> bool:
+    """A rival we have not met: its name and capital stay hidden."""
+    return not (c.met or c.is_us)
+
+
+def _capital_where(c: lq.OriginalCapital, owner: str) -> str:
+    """City and owner; coordinates only while the plot is revealed to us."""
+    coords = f" ({c.x},{c.y})" if c.revealed else ""
+    return f"{c.city_name}{coords} owned by {owner}"
+
+
+def _culture_name(c: lq.CultureTotal) -> str:
+    return c.name if c.met or c.is_us else _UNMET_CIV
+
+
 def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
     """Original capital of every major civ ever alive, then held/remaining.
 
     Only living rival civs with a found capital count toward the total,
-    the same set the game's domination check looks at.
+    the same set the game's domination check looks at. Unmet civs are
+    counted but shown as "Unmet civ" with no name, city or coordinates.
     """
     caps = vp.original_capitals
     if not caps:
@@ -2364,19 +2401,22 @@ def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
     me_id = next((c.player_id for c in caps if c.is_us), None)
     out: list[str] = []
     for c in caps:
-        if c.city_name:
-            owner = "us" if c.owner_id == me_id else c.owner_name
-            where = f"{c.city_name} ({c.x},{c.y}) owned by {owner}"
-        else:
-            where = "original capital not found"
         tags = []
         if c.is_us:
             tags.append("you")
         if not c.alive:
             tags.append("eliminated")
-        if not c.met and not c.is_us:
+        if _hidden(c):
             tags.append("not met")
         tag = f" ({', '.join(tags)})" if tags else ""
+        if _hidden(c):
+            out.append(f"  {_UNMET_CIV}{tag}")
+            continue
+        if c.city_name:
+            owner = "us" if c.owner_id == me_id else c.owner_name
+            where = _capital_where(c, owner)
+        else:
+            where = "original capital not found"
         mil = f" | military {military[c.player_id]}" if c.player_id in military else ""
         marker = " <--" if c.is_us else ""
         out.append(f"  {c.civ_name}{tag}: {where}{mil}{marker}")
@@ -2385,13 +2425,18 @@ def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
     held = [c for c in rivals if c.owner_id == me_id]
     remaining = [c for c in rivals if c.owner_id != me_id]
     rest = ", ".join(
-        f"{c.city_name} ({c.x},{c.y}) owned by {c.owner_name}" for c in remaining
+        _UNMET_CIV if _hidden(c) else _capital_where(c, c.owner_name)
+        for c in remaining
     )
     summary = (
         f"  Original capitals held: {len(held)}/{len(rivals)}; "
         f"remaining: {rest or 'none'}"
     )
-    missing = [c.civ_name for c in caps if not c.is_us and c.alive and not c.city_name]
+    missing = [
+        _UNMET_CIV if _hidden(c) else c.civ_name
+        for c in caps
+        if not c.is_us and c.alive and not c.city_name
+    ]
     if missing:
         summary += f" (no capital found for: {', '.join(missing)})"
     out.append(summary)
@@ -2530,11 +2575,11 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
             )
             if gap > 0:
                 lines.append(
-                    f"  Highest rival domestic: {top.staycationers} ({top.name}) | need {gap} more"
+                    f"  Highest rival domestic: {top.staycationers} ({_culture_name(top)}) | need {gap} more"
                 )
             else:
                 lines.append(
-                    f"  Highest rival domestic: {top.staycationers} ({top.name}) | ahead by {1 - gap}"
+                    f"  Highest rival domestic: {top.staycationers} ({_culture_name(top)}) | ahead by {1 - gap}"
                 )
             if ours.turns_until_victory > 0:
                 lines.append(
@@ -2543,7 +2588,7 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
             for c in vp.culture_totals:
                 if not c.is_us and c.turns_until_victory > 0:
                     lines.append(
-                        f"  !! RIVAL CULTURE COUNTDOWN: {c.name} has {c.turns_until_victory} turns "
+                        f"  !! RIVAL CULTURE COUNTDOWN: {_culture_name(c)} has {c.turns_until_victory} turns "
                         "left on the game's culture victory"
                     )
             for c in vp.culture_totals:
@@ -2563,7 +2608,7 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                     else ""
                 )
                 lines.append(
-                    f"  vs {c.name}: {ours.visiting}/{c.staycationers} visiting vs domestic "
+                    f"  vs {_culture_name(c)}: {ours.visiting}/{c.staycationers} visiting vs domestic "
                     f"({status}){extra}"
                 )
 

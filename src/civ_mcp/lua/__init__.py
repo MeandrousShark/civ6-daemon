@@ -349,6 +349,7 @@ from civ_mcp.lua.models import (  # noqa: F401
     TileInfo,
     TradeableCity,
     TradeDestination,
+    TradeDestinations,
     TraderInfo,
     TradeRouteStatus,
     TurnEvent,

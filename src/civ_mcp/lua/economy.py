@@ -11,7 +11,12 @@ from civ_mcp.lua._helpers import (
     _bail_lua,
     _lua_get_unit,
 )
-from civ_mcp.lua.models import TradeDestination, TraderInfo, TradeRouteStatus
+from civ_mcp.lua.models import (
+    TradeDestination,
+    TradeDestinations,
+    TraderInfo,
+    TradeRouteStatus,
+)
 
 
 def build_trade_capacity_check() -> str:
@@ -175,8 +180,10 @@ def build_trade_destinations_query(unit_index: int) -> str:
 
     Tries CanStartOperation first.  If ALL destinations fail (capacity bug
     from stale route counts), falls back to listing reachable cities directly.
+    Other players' cities are listed only when met and on a revealed plot.
     Enriches each destination with yield preview, religious pressure,
     city-state quest status, and trading post info.
+    Prints TDCAP|capacity|active first (route slots, InGame).
     """
     return f"""
 {_lua_get_unit(unit_index)}
@@ -244,28 +251,37 @@ local function enrichDest(i, city, cx, cy, isDom)
     end)
     print("TDEST|" .. Locale.Lookup(city:GetName()) .. "|" .. civ .. "|" .. cx .. "," .. cy .. "|" .. (isDom and "1" or "0") .. "|" .. (isCS and "1" or "0") .. "|" .. (hasQ and "1" or "0") .. "|" .. (hasTP and "1" or "0") .. "|" .. pOut .. "|" .. relName .. "|" .. pIn .. "|" .. relIn .. "|" .. oy .. "|" .. dy)
 end
+local pDiplo = Players[me]:GetDiplomacy()
+local pVis = PlayersVisibility[me]
+-- Other players' cities stay hidden until we have met the owner and see the plot
+local function isKnown(owner, cx, cy)
+    return owner == me or (pDiplo:HasMet(owner) and pVis:IsRevealed(cx, cy))
+end
+local pTrade = Players[me]:GetTrade()
+local nOut = pTrade:GetNumOutgoingRoutes()
+local capVal = pTrade:GetOutgoingRouteCapacity()
+print("TDCAP|" .. capVal .. "|" .. nOut)
 local found = 0
 for i = 0, 62 do
     if Players[i]:IsAlive() and i ~= 63 then
         for _, city in Players[i]:GetCities():Members() do
             local cx, cy = city:GetX(), city:GetY()
-            local tParams = {{}}
-            tParams[UnitOperationTypes.PARAM_X0] = cx
-            tParams[UnitOperationTypes.PARAM_Y0] = cy
-            tParams[UnitOperationTypes.PARAM_X1] = ux
-            tParams[UnitOperationTypes.PARAM_Y1] = uy
-            local can = UnitManager.CanStartOperation(unit, opHash, nil, tParams, true)
-            if can then
-                enrichDest(i, city, cx, cy, i == me)
-                found = found + 1
+            if isKnown(i, cx, cy) then
+                local tParams = {{}}
+                tParams[UnitOperationTypes.PARAM_X0] = cx
+                tParams[UnitOperationTypes.PARAM_Y0] = cy
+                tParams[UnitOperationTypes.PARAM_X1] = ux
+                tParams[UnitOperationTypes.PARAM_Y1] = uy
+                local can = UnitManager.CanStartOperation(unit, opHash, nil, tParams, true)
+                if can then
+                    enrichDest(i, city, cx, cy, i == me)
+                    found = found + 1
+                end
             end
         end
     end
 end
 if found == 0 then
-    local pTrade = Players[me]:GetTrade()
-    local nOut = pTrade:GetNumOutgoingRoutes()
-    local capVal = pTrade:GetOutgoingRouteCapacity()
     if nOut >= capVal then
         print("WARN:CAPACITY_FULL|Routes at capacity (" .. nOut .. "/" .. capVal .. "). Trader already on an active route or build Markets/Lighthouses for more slots.")
     else
@@ -283,7 +299,7 @@ if found == 0 then
             if not atWar then
                 for _, city in Players[i]:GetCities():Members() do
                     local cx, cy = city:GetX(), city:GetY()
-                    if cx ~= ux or cy ~= uy then
+                    if (cx ~= ux or cy ~= uy) and isKnown(i, cx, cy) then
                         enrichDest(i, city, cx, cy, i == me)
                     end
                 end
@@ -395,14 +411,22 @@ def parse_trade_routes_response(lines: list[str]) -> TradeRouteStatus:
     )
 
 
-def parse_trade_destinations_response(lines: list[str]) -> list[TradeDestination]:
-    """Parse TDEST| lines with enriched data.
+def parse_trade_destinations_response(lines: list[str]) -> TradeDestinations:
+    """Parse TDCAP| and TDEST| lines with enriched data.
 
-    Format: TDEST|name|owner|x,y|isDom|isCS|hasQ|hasTP|pOut|relOut|pIn|relIn|origY|destY
+    TDCAP format: TDCAP|capacity|active
+    TDEST format: TDEST|name|owner|x,y|isDom|isCS|hasQ|hasTP|pOut|relOut|pIn|relIn|origY|destY
     """
     results: list[TradeDestination] = []
+    capacity: int | None = None
+    active = 0
     for line in lines:
-        if line.startswith("TDEST|"):
+        if line.startswith("TDCAP|"):
+            parts = line.split("|")
+            if len(parts) >= 3:
+                capacity = int(parts[1])
+                active = int(parts[2])
+        elif line.startswith("TDEST|"):
             parts = line.split("|")
             if len(parts) >= 14:
                 coords = parts[3].split(",")
@@ -436,7 +460,9 @@ def parse_trade_destinations_response(lines: list[str]) -> list[TradeDestination
                         is_domestic=parts[4] == "1",
                     )
                 )
-    return results
+    return TradeDestinations(
+        destinations=results, capacity=capacity, active_count=active
+    )
 
 
 def build_make_trade_route(unit_index: int, target_x: int, target_y: int) -> str:

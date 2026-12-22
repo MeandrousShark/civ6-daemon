@@ -2833,8 +2833,10 @@ async def get_trade_destinations(ctx: Context, unit_id: int) -> str:
     unit_index = unit_id % 65536
 
     async def _run():
-        dests = await gs.get_trade_destinations(unit_index)
-        return nr.narrate_trade_destinations(dests)
+        res = await gs.get_trade_destinations(unit_index)
+        return nr.narrate_trade_destinations(
+            res.destinations, res.capacity, res.active_count
+        )
 
     return await _logged(ctx, "get_trade_destinations", {"unit_id": unit_id}, _run)
 

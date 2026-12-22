@@ -779,6 +779,7 @@ class OriginalCapital:
     y: int
     owner_id: int  # who holds the city now, -1 when not found
     owner_name: str
+    revealed: bool = True  # capital plot visible to us (ORIGVIS); False hides its coordinates
 
 
 @dataclass
@@ -791,6 +792,7 @@ class CultureTotal:
     staycationers: int  # its domestic tourists
     turns_until_victory: int  # game culture countdown, -1 when none
     is_us: bool = False
+    met: bool = True  # False for an unmet civ; set from the victory query's player lines
 
 
 @dataclass
@@ -1358,6 +1360,15 @@ class TradeDestination:
     religion_out: str = ""  # our majority religion name
     pressure_in: float = 0.0  # their religion → our city
     religion_in: str = ""  # destination's majority religion name
+
+
+@dataclass
+class TradeDestinations:
+    """get_trade_destinations result: the destinations and the route slots."""
+
+    destinations: list[TradeDestination] = field(default_factory=list)
+    capacity: int | None = None  # None when the query printed no TDCAP line
+    active_count: int = 0
 
 
 @dataclass

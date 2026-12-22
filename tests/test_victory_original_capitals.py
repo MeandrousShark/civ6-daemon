@@ -142,9 +142,9 @@ def test_parse_and_narrate_domination_section():
         "  India (you): Delhi (10,10) owned by us | military 150 <--",
         "  America: Washington (49,29) owned by America | military 151",
         "  Egypt (eliminated): Thebes (20,12) owned by us",
-        "  Sweden (not met): original capital not found",
+        "  Unmet civ (not met)",
         "  Original capitals held: 0/1; remaining: Washington (49,29) owned by America"
-        " (no capital found for: Sweden)",
+        " (no capital found for: Unmet civ)",
         "",
     ]
 

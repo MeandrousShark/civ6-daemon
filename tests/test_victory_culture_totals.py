@@ -274,6 +274,18 @@ def test_lua_proximity_warns_only_about_rival_culture_countdowns() -> None:
     assert lines == ["CULT_THREAT|Greece|4"]
 
 
+@needs_lua
+def test_lua_proximity_hides_the_name_of_an_unmet_civ() -> None:
+    prelude = _PROXIMITY_PRELUDE.replace(
+        "HasMet = function() return true end", "HasMet = function() return false end"
+    )
+    body = lq.build_victory_proximity_query().replace(lq.SENTINEL, "---END---")
+    lines = [
+        l for l in run_generated(prelude, body) if l.startswith("CULT_THREAT|")
+    ]
+    assert lines == ["CULT_THREAT|Unknown civilization|4"]
+
+
 class _ProximityGS:
     def __init__(self, lines):
         self.conn = _Lines(lines)

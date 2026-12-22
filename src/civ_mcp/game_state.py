@@ -490,6 +490,10 @@ class GameState:
             )
         except Exception:
             log.warning("Culture totals read failed", exc_info=True)
+        # Only met civs get a PLAYER line in the victory query
+        met_names = {p.name for p in vp.players}
+        for c in vp.culture_totals:
+            c.met = c.is_us or c.name in met_names
         # Project flags come from a state that has GetNumProjectsAdvanced.
         try:
             rows = {r["player_id"]: r for r in await self.get_space_race()}
@@ -2766,9 +2770,7 @@ class GameState:
         )  # InGame context (GetOutgoingRoutes is InGame-only)
         return lq.parse_trade_routes_response(lines)
 
-    async def get_trade_destinations(
-        self, unit_index: int
-    ) -> list[lq.TradeDestination]:
+    async def get_trade_destinations(self, unit_index: int) -> lq.TradeDestinations:
         lua = lq.build_trade_destinations_query(unit_index)
         lines = await self.conn.execute_write(lua)
         return lq.parse_trade_destinations_response(lines)
