@@ -10,12 +10,10 @@ from __future__ import annotations
 import builtins
 import importlib.metadata
 import os
-import tomllib
 from pathlib import Path
 
 from civ_mcp import game_launcher, version
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCALE_ENCODING = "gbk"
 
 
@@ -29,24 +27,19 @@ def _open_with_locale_default(file, mode="r", *args, **kwargs):
     return builtins.open(file, mode, *args, **kwargs)
 
 
-def test_pyproject_is_not_ascii() -> None:
-    # The premise of the version test: the file really does need UTF-8.
-    raw = (REPO_ROOT / "pyproject.toml").read_bytes()
-    assert not raw.isascii()
-    raw.decode("utf-8")
-
-
-def test_version_fallback_reads_pyproject_as_utf8(monkeypatch) -> None:
+def test_version_fallback_reads_pyproject_as_utf8(monkeypatch, tmp_path) -> None:
     def not_installed(name: str) -> str:
         raise importlib.metadata.PackageNotFoundError(name)
 
     monkeypatch.setattr(importlib.metadata, "version", not_installed)
     monkeypatch.setattr(Path, "read_text", _read_text_with_locale_default)
 
-    expected = tomllib.loads(
-        (REPO_ROOT / "pyproject.toml").read_bytes().decode("utf-8")
-    )["project"]["version"]
-    assert version._get_version() == expected
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_bytes(
+        '[project]\ndescription = "Civ \u2014 \u6e38\u620f"\nversion = "9.8.7"\n'.encode("utf-8")
+    )
+    monkeypatch.setattr(version, "__file__", str(tmp_path / "src/civ_mcp/version.py"))
+    assert version._get_version() == "9.8.7"
 
 
 def test_steam_library_with_non_ascii_path_is_found(monkeypatch, tmp_path) -> None:

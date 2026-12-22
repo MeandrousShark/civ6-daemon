@@ -9,11 +9,11 @@ Safety guardrails for automated agents:
 
 Platform support:
 - macOS: fully supported (process mgmt, OCR, window automation)
-  Install with: uv pip install 'civ6-mcp[launcher-macos]'
+  Install with: uv pip install 'civ6-daemon[launcher-macos]'
 - Windows: fully supported (process mgmt, OCR, window automation)
-  Install with: uv pip install 'civ6-mcp[launcher-windows]'
+  Install with: uv pip install 'civ6-daemon[launcher-windows]'
 - Linux: fully supported (process mgmt, OCR, window automation)
-  Install with: uv pip install 'civ6-mcp[launcher-linux]'
+  Install with: uv pip install 'civ6-daemon[launcher-linux]'
   System deps: sudo apt install xdotool tesseract-ocr
 """
 
@@ -154,7 +154,7 @@ def _require_gui_deps() -> None:
         except ImportError:
             raise RuntimeError(
                 "Game launcher requires Windows OCR support. "
-                "Install with: uv pip install 'civ6-mcp[launcher-windows]'"
+                "Install with: uv pip install 'civ6-daemon[launcher-windows]'"
             )
         return
     if sys.platform == "linux":
@@ -166,11 +166,11 @@ def _require_gui_deps() -> None:
         try:
             import mss  # noqa: F401
         except ImportError:
-            missing.append("python-mss (uv pip install 'civ6-mcp[launcher-linux]')")
+            missing.append("python-mss (uv pip install 'civ6-daemon[launcher-linux]')")
         try:
             import pytesseract  # noqa: F401
         except ImportError:
-            missing.append("pytesseract (uv pip install 'civ6-mcp[launcher-linux]')")
+            missing.append("pytesseract (uv pip install 'civ6-daemon[launcher-linux]')")
         if shutil.which("tesseract") is None:
             missing.append("tesseract-ocr (sudo apt install tesseract-ocr)")
         if missing:
@@ -184,7 +184,7 @@ def _require_gui_deps() -> None:
     except ImportError:
         raise RuntimeError(
             "Game launcher requires pyobjc GUI dependencies. "
-            "Install with: uv pip install 'civ6-mcp[launcher-macos]'"
+            "Install with: uv pip install 'civ6-daemon[launcher-macos]'"
         )
 
 

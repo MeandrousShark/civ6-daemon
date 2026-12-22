@@ -3518,7 +3518,7 @@ async def load_save_from_menu(ctx: Context, save_name: str | None = None) -> str
 
     After loading, wait ~10 seconds then call get_game_overview to verify.
 
-    Requires pyobjc: uv pip install 'civ6-mcp[launcher]'
+    Requires pyobjc: uv pip install 'civ6-daemon[launcher]'
     """
     _get_game(ctx).disarm_diplomacy_watch()
     result = await game_launcher.load_save_from_menu(save_name)

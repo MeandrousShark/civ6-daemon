@@ -11,4 +11,4 @@ from civ_mcp.version import _get_version
 
 
 def test_version_reads_installed_distribution():
-    assert _get_version() == importlib.metadata.version("civ6-mcp")
+    assert _get_version() == importlib.metadata.version("civ6-daemon")
