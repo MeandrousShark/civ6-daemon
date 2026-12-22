@@ -1580,20 +1580,11 @@ async def execute_end_turn(gs: GameState) -> str:
                 # --- Units blocking: auto-skip if all have 0 moves ---
                 if blocking_type == "ENDTURN_BLOCKING_UNITS":
                     try:
-                        check_lua = (
-                            f"local me = Game.GetLocalPlayer(); "
-                            f"local anyMoves = false; "
-                            f"for _, u in Players[me]:GetUnits():Members() do "
-                            f"  if u:GetX() ~= -9999 and u:GetMovesRemaining() > 0 then "
-                            f"    anyMoves = true; break end end; "
-                            f"if not anyMoves then "
-                            f"  for _, u in Players[me]:GetUnits():Members() do "
-                            f"    if u:GetX() ~= -9999 then UnitManager.FinishMoves(u) end "
-                            f'  end; print("AUTO_SKIPPED") '
-                            f'else print("UNITS_NEED_ORDERS") end; '
-                            f'print("{lq.SENTINEL}")'
+                        # Traders on a route keep their moves; the game moves them.
+                        route_ids, protect_all = await gs.route_trader_protection()
+                        skip_lines = await gs.conn.execute_read(
+                            lq.build_auto_skip_units(route_ids, protect_all)
                         )
-                        skip_lines = await gs.conn.execute_read(check_lua)
                         if any("AUTO_SKIPPED" in l for l in skip_lines):
                             resolved_any = True
                             continue

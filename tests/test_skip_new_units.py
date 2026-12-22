@@ -37,6 +37,8 @@ class FakeConn:
             if self.units is None:
                 raise RuntimeError("unit list read failed")
             return self.units
+        if lua == lq.build_route_trader_ids():
+            return ["ROUTEEND|0"]
         return ["OK:FORTIFIED|0 fortified, 0 healing"]
 
     async def execute_read(self, lua, timeout=5.0):

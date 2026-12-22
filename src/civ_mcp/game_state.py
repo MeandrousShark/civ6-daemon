@@ -1323,7 +1323,8 @@ class GameState:
         except Exception as e:
             log.debug("Fortify remaining failed: %s", e)
         # Then skip anything still with moves (GameCore context)
-        lua = lq.build_skip_remaining_units(excluded)
+        route_ids, protect_all = await self.route_trader_protection()
+        lua = lq.build_skip_remaining_units(excluded, route_ids, protect_all)
         lines = await self.conn.execute_read(lua)
         skip_result = _action_result(lines)
         if fortify_result and not fortify_result.startswith("Error"):
@@ -2784,6 +2785,21 @@ class GameState:
             lua
         )  # InGame context (GetOutgoingRoutes is InGame-only)
         return lq.parse_trade_routes_response(lines)
+
+    async def route_trader_protection(self) -> tuple[set[int], bool]:
+        """Trader ids on a trade route, and whether to protect every Trader.
+
+        A failed or partial read gives (set(), True): no Trader is skipped until the
+        read works again.
+        """
+        try:
+            lines = await self.conn.execute_write(lq.build_route_trader_ids())
+            return lq.parse_route_trader_ids(lines), False
+        except Exception:
+            log.warning(
+                "Trade route read failed; leaving every Trader alone", exc_info=True
+            )
+            return set(), True
 
     async def get_trade_destinations(self, unit_index: int) -> lq.TradeDestinations:
         lua = lq.build_trade_destinations_query(unit_index)

@@ -164,6 +164,42 @@ def test_a_request_still_in_flight_that_never_advances_commits_nothing(
     assert gs._pending_unit_ids == {10, 12}  # kept for a later advance
 
 
+class BlockedConn(Conn):
+    """One ENDTURN_BLOCKING_UNITS blocker, cleared once; records the auto-skip reads."""
+
+    def __init__(self, route_lines):
+        super().__init__(advances=True)
+        self.route_lines = route_lines
+        self.blockers = ["BLOCKING|ENDTURN_BLOCKING_UNITS|"]
+        self.reads: list[str] = []
+
+    async def execute_write(self, lua, timeout=5.0):
+        if lua == lq.build_end_turn_blocking_query():
+            blockers, self.blockers = self.blockers, ["NONE"]
+            return blockers
+        if lua == lq.build_route_trader_ids():
+            if self.route_lines is None:
+                raise RuntimeError("route read failed")
+            return self.route_lines
+        return await super().execute_write(lua, timeout)
+
+    async def execute_read(self, lua, timeout=5.0):
+        self.reads.append(lua)
+        return ["AUTO_SKIPPED"]
+
+
+def test_auto_skip_leaves_route_traders_alone(stubs, monkeypatch):
+    conn = BlockedConn(["ROUTER|11", "ROUTEEND|1"])
+    _run(monkeypatch, conn)
+    assert lq.build_auto_skip_units([11], False) in conn.reads
+
+
+def test_auto_skip_protects_every_trader_when_the_route_read_fails(stubs, monkeypatch):
+    conn = BlockedConn(None)
+    _run(monkeypatch, conn)
+    assert lq.build_auto_skip_units([], True) in conn.reads
+
+
 def test_ids_are_read_before_the_request_and_staged_after_it():
     import inspect
 

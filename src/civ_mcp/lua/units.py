@@ -2602,34 +2602,98 @@ print("{SENTINEL}")
 """.replace("EXCLUDE_TABLE", _exclude_lua(exclude_ids)).replace("{SENTINEL}", SENTINEL)
 
 
-def build_skip_remaining_units(exclude_ids: Iterable[int] = ()) -> str:
+def build_skip_remaining_units(
+    exclude_ids: Iterable[int] = (),
+    route_trader_ids: Iterable[int] = (),
+    protect_all_traders: bool = False,
+) -> str:
     """Skip all units with moves remaining (GameCore context, FinishMoves for each).
 
-    Units in exclude_ids are left alone (still counted in ``left``).
+    Units in exclude_ids are left alone (still counted in ``left``). Traders on a
+    trade route (route_trader_ids) keep their moves, since the game moves them in
+    turn processing; protect_all_traders keeps every trader when the route read
+    failed. Idle traders are skipped as usual.
     """
-    return """
+    return (
+        """
 local me = Game.GetLocalPlayer()
 local excluded = EXCLUDE_TABLE
+local routed = ROUTE_TABLE
+local protectAll = PROTECT_ALL
 local count = 0
 local left = 0
+local kept = 0
 for _, unit in Players[me]:GetUnits():Members() do
     local x = unit:GetX()
     if x ~= -9999 and unit:GetMovesRemaining() > 0 then
+        local info = GameInfo.Units[unit:GetType()]
         if excluded[unit:GetID()] then
             left = left + 1
+        elseif info and info.MakeTradeRoute and (protectAll or routed[unit:GetID()]) then
+            kept = kept + 1
         else
             UnitManager.FinishMoves(unit)
             count = count + 1
         end
     end
 end
-if left > 0 then
-    print("OK:SKIPPED|" .. count .. " units, " .. left .. " left alone (excluded)")
+local msg = count .. " units"
+if left > 0 then msg = msg .. ", " .. left .. " left alone (excluded)" end
+if kept > 0 then
+    if protectAll then
+        msg = msg .. ", " .. kept .. (kept == 1 and " trader" or " traders") .. " left alone (route check failed)"
+    else
+        msg = msg .. ", " .. kept .. " on trade routes (not skipped)"
+    end
+end
+print("OK:SKIPPED|" .. msg)
+print("{SENTINEL}")
+""".replace("EXCLUDE_TABLE", _exclude_lua(exclude_ids))
+        .replace("ROUTE_TABLE", _exclude_lua(route_trader_ids))
+        .replace("PROTECT_ALL", "true" if protect_all_traders else "false")
+        .replace("{SENTINEL}", SENTINEL)
+    )
+
+
+def build_auto_skip_units(
+    route_trader_ids: Iterable[int] = (), protect_all_traders: bool = False
+) -> str:
+    """Clears end_turn's ENDTURN_BLOCKING_UNITS blocker (GameCore context).
+
+    When no unit has moves left, FinishMoves every unit and print AUTO_SKIPPED;
+    otherwise print UNITS_NEED_ORDERS. Traders protected as in
+    build_skip_remaining_units are neither counted nor touched.
+    """
+    return (
+        """
+local me = Game.GetLocalPlayer()
+local routed = ROUTE_TABLE
+local protectAll = PROTECT_ALL
+local function protected(u)
+    if not (protectAll or routed[u:GetID()]) then return false end
+    local info = GameInfo.Units[u:GetType()]
+    return (info and info.MakeTradeRoute) and true or false
+end
+local anyMoves = false
+for _, u in Players[me]:GetUnits():Members() do
+    if u:GetX() ~= -9999 and u:GetMovesRemaining() > 0 and not protected(u) then
+        anyMoves = true
+        break
+    end
+end
+if anyMoves then
+    print("UNITS_NEED_ORDERS")
 else
-    print("OK:SKIPPED|" .. count .. " units")
+    for _, u in Players[me]:GetUnits():Members() do
+        if u:GetX() ~= -9999 and not protected(u) then UnitManager.FinishMoves(u) end
+    end
+    print("AUTO_SKIPPED")
 end
 print("{SENTINEL}")
-""".replace("EXCLUDE_TABLE", _exclude_lua(exclude_ids)).replace("{SENTINEL}", SENTINEL)
+""".replace("ROUTE_TABLE", _exclude_lua(route_trader_ids))
+        .replace("PROTECT_ALL", "true" if protect_all_traders else "false")
+        .replace("{SENTINEL}", SENTINEL)
+    )
 
 
 def build_our_units_list() -> str:

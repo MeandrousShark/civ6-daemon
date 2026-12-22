@@ -152,7 +152,9 @@ from civ_mcp.lua.economy import (  # noqa: F401
     build_teleport_to_city,
     build_trade_capacity_check,
     build_trade_destinations_query,
+    build_route_trader_ids,
     build_trade_routes_query,
+    parse_route_trader_ids,
     parse_trade_destinations_response,
     parse_trade_routes_response,
 )
@@ -420,6 +422,7 @@ from civ_mcp.lua.tech import (  # noqa: F401
 from civ_mcp.lua.units import (  # noqa: F401
     build_alert_unit,
     build_attack_followup_query,
+    build_auto_skip_units,
     build_attack_stop_query,
     build_attack_unit,
     build_district_state_query,

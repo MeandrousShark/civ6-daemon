@@ -2111,6 +2111,7 @@ async def skip_remaining_units(
 
     Useful after diplomacy encounters invalidate all standing orders.
     Uses GameCore FinishMoves on each unit: fast, reliable, no async issues.
+    Traders on a trade route are never skipped, since the game moves them.
     Refused while a military unit built since the last end_turn still has
     moves and is neither excluded nor allowed, so it isn't skipped in place.
 

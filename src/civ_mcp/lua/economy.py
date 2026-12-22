@@ -175,6 +175,55 @@ print("{SENTINEL}")
     )
 
 
+def build_route_trader_ids() -> str:
+    """Trader unit ids on an outgoing trade route (InGame).
+
+    Prints ``ROUTER|id`` per route, then ``ROUTEEND|count``. A city whose routes
+    can't be read, or a route without a trader id, prints ``ROUTEERR`` instead.
+    """
+    return """
+local me = Game.GetLocalPlayer()
+local n = 0
+local failed = false
+for _, city in Players[me]:GetCities():Members() do
+    local ok, routes = pcall(function() return city:GetTrade():GetOutgoingRoutes() end)
+    if not ok then
+        failed = true
+    elseif routes then
+        for _, r in ipairs(routes) do
+            if r.TraderUnitID == nil then
+                failed = true
+            else
+                print("ROUTER|" .. r.TraderUnitID)
+                n = n + 1
+            end
+        end
+    end
+end
+if failed then print("ROUTEERR") else print("ROUTEEND|" .. n) end
+print("{SENTINEL}")
+""".replace("{SENTINEL}", SENTINEL)
+
+
+def parse_route_trader_ids(lines: list[str]) -> set[int]:
+    """Trader ids from build_route_trader_ids; ValueError unless the read is complete."""
+    ids: set[int] = set()
+    rows = 0
+    end: int | None = None
+    for line in lines:
+        p = line.split("|")
+        if p[0] == "ROUTER" and len(p) == 2:
+            ids.add(int(p[1]))
+            rows += 1
+        elif p[0] == "ROUTEEND" and len(p) == 2:
+            end = int(p[1])
+        elif p[0] == "ROUTEERR":
+            raise ValueError("trade route read incomplete")
+    if end is None or end != rows:
+        raise ValueError(f"trade route read incomplete ({rows} routes, end {end})")
+    return ids
+
+
 def build_trade_destinations_query(unit_index: int) -> str:
     """List valid trade route destinations with yields, quests, and pressure.
 
