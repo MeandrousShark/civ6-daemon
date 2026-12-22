@@ -149,6 +149,9 @@ Consulate counts as the tier-3 building, Chancery as tier-6, for every type.
 - Fill every slot. Domestic yields go to the origin: feed new cities by starting routes
   there (rebase with `teleport`) until ~pop 8, then international for gold.
 - Sell surplus luxuries and spare favor to AIs (the user handles trades for now).
+- Amenities are a yield multiplier, not just a floor to stay above. Surplus 0 to 2 is Content
+  (no bonus), 3 to 4 Happy (+10% to all non-food yields), 5+ Ecstatic (+20%, and +20% growth).
+  Push the best science and production cities to 5 first, before space projects.
 - Strategic resources are a capped stockpile spent by units and upgrades.
 
 ## Secret Societies (game mode)
