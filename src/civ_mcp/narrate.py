@@ -157,7 +157,7 @@ def narrate_spies(
     lines.append("Actions:")
     lines.append(
         "  Travel: spy_action(unit_id, action='travel', target_x, target_y)"
-        " — send spy to own city or city-state"
+        " - send spy to any city except an ally's"
     )
     lines.append(
         "  Mission: spy_action(unit_id, action=MISSION_TYPE, target_x, target_y)"
@@ -166,7 +166,8 @@ def narrate_spies(
     lines.append(
         "  Mission types: COUNTERSPY, GAIN_SOURCES, SIPHON_FUNDS, STEAL_TECH_BOOST,"
         " SABOTAGE_PRODUCTION, GREAT_WORK_HEIST, RECRUIT_PARTISANS,"
-        " NEUTRALIZE_GOVERNOR, FABRICATE_SCANDAL, DISRUPT_ROCKETRY (targets the Spaceport)"
+        " NEUTRALIZE_GOVERNOR, FABRICATE_SCANDAL, FOMENT_UNREST, LISTENING_POST,"
+        " DISRUPT_ROCKETRY (targets the Spaceport), BREACH_DAM (targets the Dam)"
     )
     return "\n".join(lines)
 
@@ -2349,6 +2350,19 @@ def _domination_lines(vp: lq.VictoryProgress) -> list[str]:
     return out
 
 
+def _culture_countdown_score(turns: int) -> int:
+    """Viability floor from our running game culture countdown (0 when none or far off)."""
+    if turns <= 0:
+        return 0
+    if turns <= 5:
+        return 95
+    if turns <= 10:
+        return 85
+    if turns <= 20:
+        return 70
+    return 0
+
+
 def _culture_figures(
     vp: lq.VictoryProgress,
 ) -> tuple[lq.CultureTotal, lq.CultureTotal, int] | None:
@@ -2658,27 +2672,19 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                     else ""
                 )
                 if gap <= 0:
-                    assessments.append(
-                        ("Culture", 95, "CULTURALLY DOMINANT over all civs!" + countdown)
-                    )
+                    score, text = 95, "CULTURALLY DOMINANT over all civs!" + countdown
                 elif gap <= 10:
-                    assessments.append(
-                        (
-                            "Culture",
-                            70,
-                            f"Close to cultural victory (gap: {gap}){countdown}",
-                        )
-                    )
+                    score, text = 70, f"Close to cultural victory (gap: {gap}){countdown}"
                 elif gap <= 30:
-                    assessments.append(
-                        ("Culture", 40, f"Tourism growing (gap: {gap}){countdown}")
-                    )
+                    score, text = 40, f"Tourism growing (gap: {gap}){countdown}"
                 else:
-                    assessments.append(
-                        ("Culture", 15, f"Large tourism gap (gap: {gap}){countdown}")
-                    )
+                    score, text = 15, f"Large tourism gap (gap: {gap}){countdown}"
+                score = max(score, _culture_countdown_score(ours.turns_until_victory))
+                assessments.append(("Culture", score, text))
             else:
-                assessments.append(("Culture", 20, "No tourism data"))
+                ours = next((c for c in vp.culture_totals if c.is_us), None)
+                floor = _culture_countdown_score(ours.turns_until_victory) if ours else 0
+                assessments.append(("Culture", max(20, floor), "No tourism data"))
 
         # Religion: check if we founded one
         if all_enabled or "VICTORY_RELIGIOUS" in ev:

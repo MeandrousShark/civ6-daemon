@@ -2185,6 +2185,17 @@ class GameState:
         result = _action_result(lines)
         if not result.startswith("Error"):
             await self._close_diplomacy_view_after(other_player_id)
+            # The Lua state read can land before the game settles; re-read after a short wait.
+            await asyncio.sleep(1.0)
+            try:
+                civs = await self.get_diplomacy()
+            except Exception:
+                log.debug("Alliance state re-read failed", exc_info=True)
+                civs = []
+            civ = next((c for c in civs if c.player_id == other_player_id), None)
+            if civ is not None and civ.diplomatic_state == "ALLIED":
+                kind = f"{civ.alliance_type} " if civ.alliance_type else ""
+                return f"FORMED|{kind}alliance formed with {civ.civ_name}"
         return result
 
     # ------------------------------------------------------------------
@@ -2624,6 +2635,16 @@ class GameState:
         lines = await self.conn.execute_write(lq.build_tile_swap_audit_query())
         return lq.parse_tile_swap_audit(lines)
 
+    async def get_empire_levers(self) -> lq.EmpireLevers:
+        """Policy cards, governments and amenities, with what each is worth."""
+        lines = await self.conn.execute_write(
+            lq.build_levers_query(), timeout=lq.LEVERS_TIMEOUT
+        )
+        levers = lq.parse_levers_response(lines)
+        if levers is None:
+            raise ValueError("empire levers scan did not finish")
+        return levers
+
     # ------------------------------------------------------------------
     # Government change (InGame context)
     # ------------------------------------------------------------------
@@ -2635,16 +2656,6 @@ class GameState:
 
     # ------------------------------------------------------------------
     # Great People (InGame context)
-    async def get_empire_levers(self) -> lq.EmpireLevers:
-        """Policy cards, governments and amenities, with what each is worth."""
-        lines = await self.conn.execute_write(
-            lq.build_levers_query(), timeout=lq.LEVERS_TIMEOUT
-        )
-        levers = lq.parse_levers_response(lines)
-        if levers is None:
-            raise ValueError("empire levers scan did not finish")
-        return levers
-
     # ------------------------------------------------------------------
 
     async def get_great_people(self) -> list[lq.GreatPersonInfo]:

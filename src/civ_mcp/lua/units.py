@@ -2804,6 +2804,200 @@ print("{SENTINEL}")
 """
 
 
+# Lua: collectReasons(res) gives the localized failure reasons of a CanStartOperation result.
+_REASONS_LUA = """
+local function collectReasons(res)
+    local out = {}
+    if res == nil then return out end
+    local okList, list = pcall(function()
+        local l = nil
+        if UnitOperationResults ~= nil and UnitOperationResults.FAILURE_REASONS ~= nil then
+            l = res[UnitOperationResults.FAILURE_REASONS]
+        end
+        if l == nil then l = res.FailureReasons end
+        return l
+    end)
+    if okList and type(list) == "table" then
+        for _, r in ipairs(list) do
+            local ok, text = pcall(Locale.Lookup, r)
+            table.insert(out, (ok and text) or tostring(r))
+        end
+    end
+    return out
+end
+"""
+
+# Lua: parkDiagnosis(x, y) names the problem tiles of the closest vertical park diamond that
+# holds the Naturalist's tile. Explanation only; the game's strict check still decides.
+_PARK_DIAGNOSIS_LUA = """
+local function parkDiagnosis(ux, uy)
+    local charmingMin = nil
+    if GameInfo.AppealHousingChanges ~= nil then
+        for row in GameInfo.AppealHousingChanges() do
+            if row.Description == "LOC_TOOLTIP_APPEAL_CHARMING" then charmingMin = row.MinimumValue end
+        end
+    end
+    local function step(x, y, dir)
+        local p = Map.GetAdjacentPlot(x, y, dir)
+        if p == nil then return nil, nil end
+        return p:GetX(), p:GetY()
+    end
+    -- Diamond with bottom b: b, its NW and NE neighbours, and the tile above them.
+    local function diamond(bx, by)
+        local lx, ly = step(bx, by, DirectionTypes.DIRECTION_NORTHWEST)
+        local rx, ry = step(bx, by, DirectionTypes.DIRECTION_NORTHEAST)
+        if lx == nil or rx == nil then return nil end
+        local tx, ty = step(lx, ly, DirectionTypes.DIRECTION_NORTHEAST)
+        if tx == nil then return nil end
+        return { {bx, by}, {lx, ly}, {rx, ry}, {tx, ty} }
+    end
+    local function issuesFor(tiles)
+        local issues = {}
+        local cities = {}
+        for i, t in ipairs(tiles) do
+            local tag = "(" .. t[1] .. "," .. t[2] .. ")"
+            local plot = Map.GetPlot(t[1], t[2])
+            if plot ~= nil then
+                if plot:GetOwner() ~= me then table.insert(issues, tag .. " is not ours") end
+                cities[i] = Cities.GetPlotPurchaseCity(plot)
+                local imp = plot:GetImprovementType()
+                if imp ~= nil and imp >= 0 then table.insert(issues, tag .. " has an improvement") end
+                local dt = plot:GetDistrictType()
+                if dt ~= nil and dt >= 0 then table.insert(issues, tag .. " has a district") end
+                if plot:IsNationalPark() then table.insert(issues, tag .. " is already in a National Park") end
+                local exempt = plot:IsMountain()
+                local fType = plot:GetFeatureType()
+                if fType ~= nil and fType >= 0 and GameInfo.Features[fType] and GameInfo.Features[fType].NaturalWonder then
+                    exempt = true
+                end
+                if not exempt and charmingMin ~= nil then
+                    local appeal = plot:GetAppeal()
+                    if appeal ~= nil and appeal < charmingMin then
+                        table.insert(issues, tag .. " has appeal " .. appeal .. ", below Charming (" .. charmingMin .. ")")
+                    end
+                end
+            end
+        end
+        local names, counts, best, bestCount = {}, {}, nil, 0
+        for i = 1, #tiles do
+            if cities[i] ~= nil then
+                local nm = Locale.Lookup(cities[i]:GetName())
+                names[i] = nm
+                counts[nm] = (counts[nm] or 0) + 1
+            end
+        end
+        for nm, n in pairs(counts) do
+            if n > bestCount then best, bestCount = nm, n end
+        end
+        for i, t in ipairs(tiles) do
+            local tag = "(" .. t[1] .. "," .. t[2] .. ")"
+            if names[i] == nil then
+                table.insert(issues, tag .. " is not inside a city")
+            elseif names[i] ~= best then
+                table.insert(issues, tag .. " is in " .. names[i] .. " but the other tiles are in " .. best
+                    .. "; all four must be in one city (swap_tile can move a tile)")
+            end
+        end
+        return issues
+    end
+    local bottoms = { {ux, uy} }
+    local sx, sy = step(ux, uy, DirectionTypes.DIRECTION_SOUTHEAST)
+    if sx ~= nil then table.insert(bottoms, {sx, sy}) end
+    local wx, wy = step(ux, uy, DirectionTypes.DIRECTION_SOUTHWEST)
+    if wx ~= nil then
+        table.insert(bottoms, {wx, wy})
+        local bx, by = step(wx, wy, DirectionTypes.DIRECTION_SOUTHEAST)
+        if bx ~= nil then table.insert(bottoms, {bx, by}) end
+    end
+    local bestIssues, bestBottom = nil, nil
+    for _, b in ipairs(bottoms) do
+        local tiles = diamond(b[1], b[2])
+        if tiles ~= nil then
+            local issues = issuesFor(tiles)
+            if bestIssues == nil or #issues < #bestIssues then
+                bestIssues, bestBottom = issues, b
+            end
+        end
+    end
+    if bestIssues == nil then return "" end
+    local at = "(" .. bestBottom[1] .. "," .. bestBottom[2] .. ")"
+    if #bestIssues == 0 then
+        return " The closest park diamond (bottom at " .. at .. ") passes these checks, so the game's reason is all we know."
+    end
+    return " Closest park diamond (bottom at " .. at .. "): " .. table.concat(bestIssues, "; ") .. "."
+end
+"""
+
+
+def _improve_adjacent_lua(improvement_name: str, target: tuple[int, int] | None) -> str:
+    """Lua for an improvement that goes on a tile next to the builder (BuildOnAdjacentPlot).
+
+    Expects ``unit``, ``me`` and ``imp`` in scope and ``adjacentImp`` set by the caller.
+    Refusals list the valid adjacent tiles. Returns when it handles the order.
+    Ownership is the game's call: it allows a ski resort on our city-state's mountain.
+    """
+    given = "true" if target is not None else "false"
+    hint = (
+        " (it needs a mountain that is not a volcano, in a park or next to another ski resort)"
+        if improvement_name == "IMPROVEMENT_SKI_RESORT"
+        else ""
+    )
+    tx, ty = target if target is not None else (0, 0)
+    return f"""
+if adjacentImp then
+    {_REASONS_LUA}
+    local ux, uy = unit:GetX(), unit:GetY()
+    local hasTarget = {given}
+    local tgtX, tgtY = {tx}, {ty}
+    local neighbours = {{}}
+    local valid = {{}}
+    local function adjParams(x, y)
+        local p = {{}}
+        p[UnitOperationTypes.PARAM_X] = x
+        p[UnitOperationTypes.PARAM_Y] = y
+        p[UnitOperationTypes.PARAM_IMPROVEMENT_TYPE] = imp.Hash
+        return p
+    end
+    for dir = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
+        local adj = Map.GetAdjacentPlot(ux, uy, dir)
+        if adj then
+            local nx, ny = adj:GetX(), adj:GetY()
+            table.insert(neighbours, {{nx, ny}})
+            local okA, canA = pcall(function()
+                return UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT_ADJACENT, nil, adjParams(nx, ny))
+            end)
+            if okA and canA then table.insert(valid, "(" .. nx .. "," .. ny .. ")") end
+        end
+    end
+    local listStr = #valid > 0 and ("Valid adjacent tiles: " .. table.concat(valid, ", ")) or "No adjacent tile can take it from here"
+    if not hasTarget then
+        {_bail_lua(f'"ERR:TARGET_REQUIRED|{improvement_name} is built on a tile next to the builder at (" .. ux .. "," .. uy .. "). Pass target_x/target_y. " .. listStr')}
+    end
+    local isAdj = false
+    for _, n in ipairs(neighbours) do
+        if n[1] == tgtX and n[2] == tgtY then isAdj = true end
+    end
+    if not isAdj then
+        {_bail_lua('"ERR:NOT_ADJACENT|(" .. tgtX .. "," .. tgtY .. ") is not next to the builder at (" .. ux .. "," .. uy .. "). " .. listStr')}
+    end
+    if unit:GetMovesRemaining() <= 0 then
+        {_bail("ERR:CANNOT_IMPROVE|Builder has no moves remaining this turn")}
+    end
+    local params = adjParams(tgtX, tgtY)
+    local canBuild, opResult = UnitManager.CanStartOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT_ADJACENT, nil, params, true)
+    if not canBuild then
+        local reasons = collectReasons(opResult)
+        local reasonStr = #reasons > 0 and table.concat(reasons, "; ") or "the game gave no reason{hint}"
+        {_bail_lua(f'"ERR:CANNOT_IMPROVE|{improvement_name} cannot go on (" .. tgtX .. "," .. tgtY .. ") from (" .. ux .. "," .. uy .. "): " .. reasonStr .. ". " .. listStr')}
+    end
+    UnitManager.RequestOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT_ADJACENT, params)
+    print("OK:IMPROVING|{improvement_name}|" .. tgtX .. "," .. tgtY)
+    print("{SENTINEL}")
+    return
+end
+"""
+
+
 def build_improve_tile(
     unit_index: int,
     improvement_name: str,
@@ -2815,18 +3009,30 @@ def build_improve_tile(
     improvement_name is e.g. IMPROVEMENT_FARM, IMPROVEMENT_MINE, etc.
     With target_x/target_y the builder must already stand on that tile,
     otherwise nothing is built (NOT_AT_TARGET).
+    Improvements with BuildOnAdjacentPlot (ski resort, mountain road and tunnel) go on a
+    tile next to the builder: target_x/target_y is then required and must be adjacent.
     """
     lua_ident(improvement_name, "improvement")
+    target = None
     target_check = ""
     if target_x is not None and target_y is not None:
         tx = lua_int(target_x, "target_x")
         ty = lua_int(target_y, "target_y")
+        target = (tx, ty)
         target_check = f"""
 if unit:GetX() ~= {tx} or unit:GetY() ~= {ty} then
     {_bail_lua(f'"ERR:NOT_AT_TARGET|Builder is at (" .. unit:GetX() .. "," .. unit:GetY() .. "), not ({tx},{ty}); improve skipped"')}
 end"""
     return f"""
-{_lua_get_unit(unit_index)}{target_check}
+{_lua_get_unit(unit_index)}
+local adjacentImp = false
+if GameInfo.Improvements_XP2 ~= nil then
+    for row in GameInfo.Improvements_XP2() do
+        if row.ImprovementType == "{improvement_name}" and row.BuildOnAdjacentPlot then adjacentImp = true; break end
+    end
+end
+if not adjacentImp then{target_check}
+end
 local imp = GameInfo.Improvements["{improvement_name}"]
 if imp == nil then
     -- Feature removals (IMPROVEMENT_REMOVE_*) may not be in Improvements table.
@@ -2853,6 +3059,7 @@ if imp == nil then
         {_bail_lua(f'"ERR:IMPROVEMENT_NOT_FOUND|{improvement_name} not in game database" .. hint')}
     end
 end
+{_improve_adjacent_lua(improvement_name, target)}
 local plot = Map.GetPlot(unit:GetX(), unit:GetY())
 -- Improvements the data allows outside borders (Fort, Airstrip, Mountain Tunnel) go to CanStartOperation
 local outsideOk = imp.CanBuildOutsideTerritory == true or imp.CanBuildOutsideTerritory == 1
@@ -2958,6 +3165,39 @@ if not canBuild then
 end
 UnitManager.RequestOperation(unit, UnitOperationTypes.BUILD_IMPROVEMENT, params)
 print("OK:IMPROVING|{improvement_name}|" .. unit:GetX() .. "," .. unit:GetY())
+print("{SENTINEL}")
+"""
+
+
+def build_designate_park(unit_index: int) -> str:
+    """Designate a National Park on the Naturalist's tile (InGame context).
+
+    Both the UI's loose check and the strict check (no exclusion test, with results)
+    must pass, as the game's UnitPanel does. A refusal gives the game's reasons, the
+    placement rule, and the problem tile in the closest park diamond when one is found.
+    """
+    return f"""
+{_lua_get_unit(unit_index)}
+local opRow = GameInfo.UnitOperations["UNITOPERATION_DESIGNATE_PARK"]
+if opRow == nil then {_bail("ERR:OP_NOT_FOUND|UNITOPERATION_DESIGNATE_PARK not available")} end
+local op = opRow.Hash
+{_REASONS_LUA}
+{_PARK_DIAGNOSIS_LUA}
+local resFlag = (OperationResultsTypes ~= nil and OperationResultsTypes.NO_TARGETS) or true
+local looseOk, looseRes = UnitManager.CanStartOperation(unit, op, nil, true)
+local strictOk, strictRes = false, nil
+if looseOk then strictOk, strictRes = UnitManager.CanStartOperation(unit, op, nil, false, resFlag) end
+if not (looseOk and strictOk) then
+    local reasons = collectReasons(strictRes)
+    if #reasons == 0 then reasons = collectReasons(looseRes) end
+    local why = #reasons > 0 and table.concat(reasons, "; ") or "the game gave no reason"
+    why = (why:gsub("%.+$", ""))
+    local okDiag, diag = pcall(parkDiagnosis, unit:GetX(), unit:GetY())
+    if not okDiag or type(diag) ~= "string" then diag = "" end
+    {_bail_lua('"ERR:CANNOT_DESIGNATE_PARK|No National Park can be designated at (" .. unit:GetX() .. "," .. unit:GetY() .. "): " .. why .. "." .. diag .. " A park is four contiguous tiles in one vertical diamond inside one city, with no improvements or districts, each a mountain, a natural wonder or Charming appeal or better."')}
+end
+UnitManager.RequestOperation(unit, op)
+print("OK:PARK_DESIGNATED|" .. unit:GetX() .. "," .. unit:GetY())
 print("{SENTINEL}")
 """
 

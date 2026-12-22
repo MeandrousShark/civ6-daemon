@@ -32,7 +32,8 @@ from civ_mcp.diary import (
     merge_agent_reflections as _merge_agent_reflections,
     read_diary_entries as _read_diary_entries,
 )
-from civ_mcp.game_state import GameState
+from civ_mcp.game_state import GameState, _action_result
+from civ_mcp.lua.units import build_designate_park
 from civ_mcp.logger import GameLogger
 from civ_mcp.map_capture import MapCapture
 from civ_mcp.nukes import narrate_watch
@@ -806,15 +807,17 @@ async def spy_action(
         action: 'travel' to move spy to a city, or a mission type to launch a mission.
             Mission types: COUNTERSPY, GAIN_SOURCES, SIPHON_FUNDS, STEAL_TECH_BOOST,
             SABOTAGE_PRODUCTION, GREAT_WORK_HEIST, RECRUIT_PARTISANS,
-            NEUTRALIZE_GOVERNOR, FABRICATE_SCANDAL, DISRUPT_ROCKETRY (hits the rival Spaceport district)
+            NEUTRALIZE_GOVERNOR, FABRICATE_SCANDAL, FOMENT_UNREST, LISTENING_POST,
+            DISRUPT_ROCKETRY (hits the rival Spaceport district), BREACH_DAM (hits the
+            city's Dam district). The offensive set is the game's OFFENSIVESPY category.
         target_x: X coordinate of the target city tile
         target_y: Y coordinate of the target city tile
         confirm: True to launch an offensive mission when the target's owning city or its
             Gain Sources boost can't be read (refused otherwise)
 
     Travel notes:
-        - Valid targets: your own cities and city-states only.
-        - Allied civ cities are NOT valid travel targets.
+        - Valid targets: any city except an ally's (yours, rivals' and city-states).
+        - Two of your spies can share a city.
         - Travel is queued end-of-turn; spy position updates after turn ends.
 
     Mission notes:
@@ -1786,6 +1789,8 @@ async def form_alliance(
 
     Requires declared friendship and Civil Service civic.
     Use get_trade_options to check alliance eligibility first.
+    Returns FORMED|... when the alliance exists after a short re-read of the state
+    (the game can settle a moment after the proposal), otherwise the proposal's result.
     """
     gs = _get_game(ctx)
     return await _logged(
@@ -1850,6 +1855,11 @@ async def city_action(
             return f"Error: Unknown city action '{action}'. Available: attack, keep, reject, raze, liberate_founder, liberate_previous"
 
 
+async def _designate_park(gs: GameState, unit_index: int) -> str:
+    """Designate a National Park with the Naturalist on its tile."""
+    return _action_result(await gs.conn.execute_write(build_designate_park(unit_index)))
+
+
 @mcp.tool()
 async def unit_action(
     ctx: Context,
@@ -1869,9 +1879,9 @@ async def unit_action(
 
     Args:
         unit_id: The unit's composite ID (from get_units output)
-        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp
-        target_x: Target X coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
-        target_y: Target Y coordinate (required for move/attack/trade_route/teleport/condemn_heretic)
+        action: One of: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp, designate_park
+        target_x: Target X coordinate (required for move/attack/trade_route/teleport/condemn_heretic, and for improve with an adjacent-tile improvement)
+        target_y: Target Y coordinate (required for move/attack/trade_route/teleport/condemn_heretic, and for improve with an adjacent-tile improvement)
         target_unit_id: Partner unit id for form_corps/form_army (instead of target_x/target_y)
         allow_last: spread_religion only. An Apostle with 1 charge left keeps it (combat needs it) unless True.
         allow_embark: move only. A land military unit ordered onto a water tile (lake or sea) is refused
@@ -1894,9 +1904,20 @@ async def unit_action(
     For rebase: provide target_x and target_y of the base. Air units only. The base must be one the game lists
         for the unit (an Aerodrome, Airstrip or carrier, or a city with room); anything else is refused with the
         nearest valid bases. The result reports the unit's position after the move.
-    For improve: provide improvement name. Builder must be on the tile. Optional
+    For improve: provide improvement name. Builder must be on the tile (adjacent-tile
+        improvements below are the exception). Optional
         target_x/target_y: if given and the builder is elsewhere, refuses with
         NOT_AT_TARGET and builds nothing.
+        Adjacent-tile improvements (IMPROVEMENT_SKI_RESORT, IMPROVEMENT_MOUNTAIN_ROAD,
+        IMPROVEMENT_MOUNTAIN_TUNNEL) build on a tile next to the builder: target_x/target_y is
+        required and the builder need not stand on it. A missing or non-adjacent target is
+        refused with the valid adjacent tiles listed.
+    For designate_park: a Naturalist standing on a valid park tile designates a National Park
+        (the unit is consumed). The park is four contiguous tiles in one vertical diamond inside
+        one city, with no improvements or districts, each a mountain, a natural wonder or Charming
+        appeal or better. Refused with the game's reasons when the tile is not valid, plus the
+        problem tile of the closest park diamond (not ours, split between cities, improved,
+        already a park, or below Charming appeal) when one is found.
     For repair: repairs a pillaged improvement on the builder's current tile. No improvement name needed.
     For remove_improvement: demolishes an intact improvement on the builder's current tile (e.g. to replace a farm with a mine). Costs one charge.
     For activate: activates a Great Person on their matching district.
@@ -2032,6 +2053,8 @@ async def unit_action(
                 return await gs.treat_clan_camp(unit_index, disperse=True)
             case "raid_camp":
                 return await gs.treat_clan_camp(unit_index, disperse=False)
+            case "designate_park":
+                return await _designate_park(gs, unit_index)
             case "teleport":
                 if target_x is None or target_y is None:
                     return "Error: teleport requires target_x and target_y of the destination city"
@@ -2051,7 +2074,7 @@ async def unit_action(
                     target_unit_id,
                 )
             case _:
-                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp"
+                return f"Error: Unknown action '{action}'. Valid: move, attack, fortify, skip, found_city, improve, repair, remove_improvement, remove_feature, build_route, automate, heal, alert, sleep, delete, trade_route, activate, project_production (alias sacrifice_charges), teleport, rebase, spread_religion, remove_heresy, launch_inquisition, form_corps, form_army, pillage, condemn_heretic, disperse_camp, raid_camp, designate_park"
 
     result = await _logged(ctx, "unit_action", params, _run)
     if (
@@ -2968,11 +2991,6 @@ async def get_tile_swap_audit(ctx: Context) -> str:
         return nr.narrate_tile_swap_audit(await gs.get_tile_swap_audit())
 
     return await _logged(ctx, "get_tile_swap_audit", {}, _run)
-
-
-# ---------------------------------------------------------------------------
-# Government change
-# ---------------------------------------------------------------------------
 
 
 @mcp.tool()

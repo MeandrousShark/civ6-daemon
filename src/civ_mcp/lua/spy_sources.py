@@ -11,8 +11,9 @@ from dataclasses import dataclass
 
 from civ_mcp.lua._helpers import SENTINEL
 
-# Missions that don't depend on a Gain Sources boost in the target city.
-NO_SOURCES_NEEDED = frozenset({"TRAVEL", "COUNTERSPY", "GAIN_SOURCES"})
+# Missions that don't depend on a Gain Sources boost in the target city. LISTENING_POST has
+# no Offensive flag in the game data; the other unflagged missions are still gated.
+NO_SOURCES_NEEDED = frozenset({"TRAVEL", "COUNTERSPY", "GAIN_SOURCES", "LISTENING_POST"})
 
 
 @dataclass

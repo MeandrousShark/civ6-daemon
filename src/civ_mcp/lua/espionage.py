@@ -28,22 +28,36 @@ _SPY_OP_HASHES: dict[str, int] = {
     "FABRICATE_SCANDAL": -1766334630,
     # Targets the Spaceport district tile, not the city center.
     "DISRUPT_ROCKETRY": -1021949976,
+    # Offensive ops from the expansion data, hashed like the rest (~CRC32 of the
+    # UNITOPERATION_SPY_<NAME> row; the tests check the formula).
+    "FOMENT_UNREST": -1512775255,
+    "BREACH_DAM": -191750180,
+    "LISTENING_POST": -955496600,
 }
 
 # Ops whose target is a district tile of the city (op name -> district type).
 _DISTRICT_OPS: dict[str, str] = {
     "DISRUPT_ROCKETRY": "DISTRICT_SPACEPORT",
+    "BREACH_DAM": "DISTRICT_DAM",
 }
 
-# Lua: set spX, spY to the city's district tile of the given type (nil if none).
-_LUA_FIND_DISTRICT_TILE = (
-    "local spX, spY = nil, nil "
-    "local spIdx = GameInfo.Districts[{dist}] and GameInfo.Districts[{dist}].Index "
-    "if spIdx then "
-    "for _, d in {city}:GetDistricts():Members() do "
-    "if d:GetType() == spIdx then spX, spY = d:GetX(), d:GetY() break end "
-    "end end"
-)
+def _pick_district_lua(dist: str, city: str, unit: str, op_hash: int) -> str:
+    """Lua: pickX, pickY = the first district of this type in the city the unit can target.
+
+    A city can hold several districts of one type (Dams), so each one is tried. pickX
+    stays nil when the engine accepts none.
+    """
+    return f"""local pickX, pickY = nil, nil
+local pickIdx = GameInfo.Districts["{dist}"] and GameInfo.Districts["{dist}"].Index
+if pickIdx and {city} then
+    for _, d in {city}:GetDistricts():Members() do
+        if d:GetType() == pickIdx and pickX == nil then
+            local dp = {{[UnitOperationTypes.PARAM_X0]=d:GetX(), [UnitOperationTypes.PARAM_Y0]=d:GetY()}}
+            local okD, canD = pcall(function() return UnitManager.CanStartOperation({unit}, {op_hash}, nil, dp) end)
+            if okD and canD then pickX, pickY = d:GetX(), d:GetY() end
+        end
+    end
+end"""
 
 _RANK_NAMES = {1: "Recruit", 2: "Agent", 3: "Special Agent", 4: "Senior Agent"}
 
@@ -115,12 +129,8 @@ def build_get_spies_query() -> str:
     )
     district_lua = "\n".join(
         f"""                if pCity then
-                    {_LUA_FIND_DISTRICT_TILE.format(dist=f'"{dist}"', city="pCity")}
-                    if spX then
-                        local dparams = {{[UnitOperationTypes.PARAM_X0]=spX, [UnitOperationTypes.PARAM_Y0]=spY}}
-                        local okd, cand = pcall(function() return UnitManager.CanStartOperation(u, {_SPY_OP_HASHES[name]}, nil, dparams) end)
-                        if okd and cand then table.insert(availOps, "{name}") end
-                    end
+                    {_pick_district_lua(dist, "pCity", "u", _SPY_OP_HASHES[name])}
+                    if pickX then table.insert(availOps, "{name}") end
                 end"""
         for name, dist in _DISTRICT_OPS.items()
     )
@@ -238,20 +248,39 @@ def parse_spies_response(lines: list[str]) -> list[SpyInfo]:
     return spies
 
 
+def _travel_refusal_lua(target_x: int, target_y: int) -> str:
+    """Lua: pick the travel refusal that matches the target, then bail with it.
+
+    The game takes any city except an ally's; two of our spies can share a city.
+    Expects ``me`` in scope (from _lua_get_unit).
+    """
+    return f"""
+local tx, ty = {target_x}, {target_y}
+local tcity = CityManager.GetCityAt(tx, ty)
+local allied = false
+if tcity and tcity:GetOwner() ~= me then
+    local okS, st = pcall(function() return Players[tcity:GetOwner()]:GetDiplomaticAI():GetDiplomaticStateIndex(me) end)
+    allied = okS and st == 0
+end
+local errMsg = "ERR:CANNOT_TRAVEL|Cannot send spy to (" .. tx .. "," .. ty .. "): "
+if tcity == nil then
+    errMsg = errMsg .. "there is no city on that tile."
+elseif allied then
+    errMsg = errMsg .. "it belongs to an ally. Any other city is a valid target."
+else
+    errMsg = errMsg .. "the game refused and gave no reason. The spy may be busy: check its mission in get_spies."
+end
+{_bail_lua("errMsg")}"""
+
+
 def build_spy_travel(unit_index: int, target_x: int, target_y: int) -> str:
     """InGame context: send spy to a target city tile.
 
-    Valid targets: own cities and city-states. Allied civ cities return ERR:CANNOT_TRAVEL.
-    Travel is queued end-of-turn — spy does not immediately appear at destination.
+    Valid targets: any city except an ally's (ours, rivals' and city-states).
+    Travel is queued end-of-turn; the spy does not appear at the destination until then.
     """
     travel_hash = _SPY_OP_HASHES["TRAVEL"]
     sentinel = SENTINEL
-    # Build the Lua error message expression without backslash escapes in f-strings
-    err_lua = (
-        '"ERR:CANNOT_TRAVEL|Cannot send spy to (" .. '
-        f"{target_x} .. ',' .. {target_y} .. "
-        '"). Allied civ cities are not valid; only own cities and city-states."'
-    )
     return " ".join(
         [
             _lua_get_unit(unit_index),
@@ -260,7 +289,7 @@ def build_spy_travel(unit_index: int, target_x: int, target_y: int) -> str:
             f"local params = {{[UnitOperationTypes.PARAM_X0]={target_x}, [UnitOperationTypes.PARAM_Y0]={target_y}}}",
             f"local ok, can = pcall(function() return UnitManager.CanStartOperation(unit, {travel_hash}, nil, params) end)",
             f"if not ok or not can then",
-            f"  {_bail_lua(err_lua)}",
+            _travel_refusal_lua(target_x, target_y),
             "end",
             f"UnitManager.RequestOperation(unit, {travel_hash}, params)",
             f'print("OK:SPY_TRAVEL|Spy en route to ({target_x},{target_y}). Travel completes at end of turn.")',
@@ -298,13 +327,21 @@ def build_spy_mission(
     district_lua: list[str] = []
     dist = _DISTRICT_OPS.get(mission_type.upper())
     if dist:
-        # Aim at the city's district tile; if (x,y) is not a city, use it as given.
+        # Aim at the first district of that type the engine accepts; refuse when none is.
+        label = dist.removeprefix("DISTRICT_").title()
+        no_target = lua_str(
+            f"ERR:CANNOT_MISSION|{mission_type.upper()}: no {label} in the city at "
+            f"({target_x},{target_y}) can be targeted."
+        )
+        # A tile that is not a city is used as given.
         district_lua = [
             f"local tx, ty = {target_x}, {target_y}",
             f"local tcity = CityManager.GetCityAt({target_x}, {target_y})",
             "if tcity then",
-            _LUA_FIND_DISTRICT_TILE.format(dist=f'"{dist}"', city="tcity"),
-            "if spX then tx, ty = spX, spY end end",
+            _pick_district_lua(dist, "tcity", "unit", op_hash),
+            f"if pickX == nil then {_bail_lua(no_target)} end",
+            "tx, ty = pickX, pickY",
+            "end",
         ]
     px, py = ("tx", "ty") if dist else (str(target_x), str(target_y))
     return " ".join(

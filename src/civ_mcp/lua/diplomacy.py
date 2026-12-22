@@ -1110,10 +1110,10 @@ end
 local postState = Players[target]:GetDiplomaticAI():GetDiplomaticStateIndex(me)
 if postState == 0 then
     local aNames = {{"RESEARCH","CULTURAL","ECONOMIC","MILITARY","RELIGIOUS"}}
-    local typeName = "{alliance_type}"
+    local kind = ""
     local ok3, aType = pcall(function() return pDiplo:GetAllianceType(target) end)
-    if ok3 and aType and aType >= 0 then typeName = aNames[aType+1] or typeName end
-    print("OK:ACCEPTED|" .. typeName .. " alliance formed with " .. name)
+    if ok3 and aType and aType >= 0 and aNames[aType+1] then kind = aNames[aType+1] .. " " end
+    print("OK:ACCEPTED|" .. kind .. "alliance formed with " .. name)
 else
     if result == "REJECTED" then
         print("OK:REJECTED|" .. name .. " rejected the " .. "{alliance_type}" .. " alliance proposal")

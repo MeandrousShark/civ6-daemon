@@ -50,7 +50,7 @@ pcall(function()
     end
 end)
 for tech in GameInfo.Technologies() do
-    if te:CanResearch(tech.Index) and not te:HasTech(tech.Index) then
+    if te:CanResearch(tech.Index) and (not te:HasTech(tech.Index) or tech.Repeatable) then
         local cost = te:GetResearchCost(tech.Index)
         local progress = te:GetResearchProgress(tech.Index)
         local turns = te:GetTurnsToResearch(tech.Index)
@@ -107,7 +107,13 @@ end
 local eraLookup = {}
 for e in GameInfo.Eras() do eraLookup[e.EraType] = e.Index end
 for civic in GameInfo.Civics() do
-    if not cu:HasCivic(civic.Index) then
+    local repeatOk = false
+    if civic.Repeatable and cu:HasCivic(civic.Index) then
+        -- Keep the row when this context cannot tell; the InGame filter decides.
+        local okRep, canRep = pcall(function() return cu:CanProgress(civic.Index) end)
+        repeatOk = (not okRep) or canRep ~= false
+    end
+    if not cu:HasCivic(civic.Index) or repeatOk then
         local civicEra = eraLookup[civic.EraType] or 99
         if civicEra <= curEra + 2 then
             local canProgress = true
@@ -271,6 +277,25 @@ def filter_progressable(
     return status
 
 
+def _completed_guard(name: str, player_method: str, has_method: str, can_method: str) -> str:
+    """Lua: refuse a completed tech/civic unless its row is Repeatable and the game says yes.
+
+    Expects ``id`` and ``idx`` in scope, plus ``repeatable`` from the row lookup.
+    A repeat needs an explicit true from CanResearch/CanProgress; an API that
+    is missing or errors does not count as a yes here.
+    """
+    done_msg = f"ERR:ALREADY_COMPLETED|{name} is already researched"
+    repeat_msg = (
+        f"ERR:NOT_AVAILABLE|{name} is completed and cannot be repeated right now "
+        f"({can_method} is not true). Pick one from get_tech_civics."
+    )
+    return f"""if Players[id]:{player_method}():{has_method}(idx) then
+    if not repeatable then {_bail(done_msg)} end
+    local okRep, canRep = pcall(function() return Players[id]:{player_method}():{can_method}(idx) end)
+    if not (okRep and canRep == true) then {_bail(repeat_msg)} end
+end"""
+
+
 def _build_set_ingame(
     name: str,
     gi_table: str,
@@ -289,16 +314,27 @@ def _build_set_ingame(
     return f"""
 local id = Game.GetLocalPlayer()
 local idx = nil
+local hash = nil
+local repeatable = false
 for row in GameInfo.{gi_table}() do
-    if row.{type_field} == "{name}" then idx = row.Index; break end
+    if row.{type_field} == "{name}" then
+        idx = row.Index
+        hash = row.Hash
+        repeatable = row.Repeatable and true or false
+        break
+    end
 end
 if idx == nil then {_bail(f"ERR:{err_label}_NOT_FOUND|{name}")} end
-if Players[id]:{player_method}():{has_method}(idx) then
-    {_bail(f"ERR:ALREADY_COMPLETED|{name} is already researched")}
-end
+{_completed_guard(name, player_method, has_method, can_method)}
 {_can_guard(name, player_method, can_method, err_label)}
 local params = {{}}
-params[PlayerOperations.{param}] = idx
+if repeatable then
+    -- Repeatable rows are chosen by hash, exclusive, as the game's own chooser does
+    params[PlayerOperations.{param}] = hash
+    params[PlayerOperations.PARAM_INSERT_MODE] = PlayerOperations.VALUE_EXCLUSIVE
+else
+    params[PlayerOperations.{param}] = idx
+end
 UI.RequestPlayerOperation(id, PlayerOperations.{operation}, params)
 local list = NotificationManager.GetList(id)
 if list then
@@ -356,28 +392,33 @@ def _build_set_gamecore(
     err_label = "TECH" if "Tech" in gi_table else "CIVIC"
     verify = ""
     if getter:
+        fail_label = "RESEARCH" if "Tech" in gi_table else "CIVIC"
         verify = f"""
 local now = Players[id]:{player_method}():{getter}()
 if now == idx then
     print("{ok_prefix}|{name}")
 else
-    {_bail(f"ERR:RESEARCH_FAILED|GameCore also failed to set {name}")}
+    {_bail(f"ERR:{fail_label}_FAILED|GameCore also failed to set {name}")}
 end"""
     else:
         verify = f'\nprint("{ok_prefix}|{name}")'
     has_method = "HasTech" if "Tech" in gi_table else "HasCivic"
     completed_method = "GetTechs" if "Tech" in gi_table else "GetCulture"
+    can_method = "CanResearch" if "Tech" in gi_table else "CanProgress"
     return f"""
 local id = Game.GetLocalPlayer()
 local idx = nil
+local repeatable = false
 for row in GameInfo.{gi_table}() do
-    if row.{type_field} == "{name}" then idx = row.Index; break end
+    if row.{type_field} == "{name}" then
+        idx = row.Index
+        repeatable = row.Repeatable and true or false
+        break
+    end
 end
 if idx == nil then {_bail(f"ERR:{err_label}_NOT_FOUND|{name}")} end
-if Players[id]:{completed_method}():{has_method}(idx) then
-    {_bail(f"ERR:ALREADY_COMPLETED|{name} is already researched")}
-end
-{_can_guard(name, player_method, "CanResearch" if "Tech" in gi_table else "CanProgress", err_label)}
+{_completed_guard(name, completed_method, has_method, can_method)}
+{_can_guard(name, player_method, can_method, err_label)}
 Players[id]:{player_method}():{setter}(idx){verify}
 print("{SENTINEL}")
 """
@@ -404,7 +445,7 @@ def build_set_civic_gamecore(civic_name: str) -> str:
         "CivicType",
         "GetCulture",
         "SetProgressingCivic",
-        None,
+        "GetProgressingCivic",
         "OK:PROGRESSING_GC",
     )
 
