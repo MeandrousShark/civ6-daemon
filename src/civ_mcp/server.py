@@ -33,6 +33,11 @@ from civ_mcp.diary import (
     read_diary_entries as _read_diary_entries,
 )
 from civ_mcp.game_state import GameState, _action_result
+from civ_mcp.lua.parks import (
+    build_park_sites_query,
+    narrate_park_sites,
+    parse_park_sites,
+)
 from civ_mcp.lua.units import build_designate_park
 from civ_mcp.logger import GameLogger
 from civ_mcp.map_capture import MapCapture
@@ -2991,6 +2996,31 @@ async def get_tile_swap_audit(ctx: Context) -> str:
         return nr.narrate_tile_swap_audit(await gs.get_tile_swap_audit())
 
     return await _logged(ctx, "get_tile_swap_audit", {}, _run)
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_park_sites(ctx: Context) -> str:
+    """List where a National Park can go, and what almost-valid spots need.
+
+    Scans revealed tiles near your cities for vertical diamonds. Ready sites
+    come first, then the ones needing the fewest changes, then higher appeal.
+    Each shows the four tiles (bottom first), the owning city, total appeal,
+    where a Naturalist can stand, and the numbered changes (buy or swap tiles,
+    remove improvements, raise appeal). Act with unit_action designate_park;
+    the game's own check decides.
+    """
+    gs = _get_game(ctx)
+
+    async def _run():
+        lines = await gs.conn.execute_write(build_park_sites_query(), timeout=15.0)
+        return narrate_park_sites(parse_park_sites(lines))
+
+    return await _logged(ctx, "get_park_sites", {}, _run)
+
+
+# ---------------------------------------------------------------------------
+# Government change
+# ---------------------------------------------------------------------------
 
 
 @mcp.tool()

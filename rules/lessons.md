@@ -58,8 +58,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Plan museum themes before activating an artist.** An art museum needs 3 works of one type by
   3 different artists, and new art can't move for 10 turns. England T218 (Birmingham). Check:
   the target museum's works, and the type of the artist's next work, before `activate`.
-- **National Park tiles must all belong to one city**; swap them in first. Rome T156.
-  Check: `Cities.GetPlotPurchaseCity` on all 4 tiles, Charming+ appeal, no improvements.
+- **Run `get_park_sites` before buying a Naturalist.** All 4 tiles must belong to one city;
+  the tool lists ready sites and the exact changes for near misses. Rome T156, England T223
+  (one 375g tile purchase made a park).
 
 ## Units and civilians
 

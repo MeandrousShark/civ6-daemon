@@ -197,7 +197,7 @@ engine-computed, so read the live price in the outpost popup.
 - Culture: our total visiting tourists beat every other civ's domestic count, so eliminating the
   civ with the most domestic tourists lowers the bar. Open borders and trade routes +25% per civ;
   Environmentalism +25%, Heritage Tourism, Online Communities, luxury monopolies (+301% in game 3).
-  Base tourism: National Parks, Seaside Resorts, Alcazars and other improvements with culture.
+  Base tourism: National Parks (`get_park_sites`), Ski Resorts (never next to each other), Seaside Resorts, Alcazars and other improvements with culture.
 - Religion: if a rival nears majority everywhere, take its holy city; Inquisitors defend.
 - Domination: original capitals of major civs only (`get_victory_progress` lists them).
 - Diplomatic: 20 DVP; the AI votes against the leader.
