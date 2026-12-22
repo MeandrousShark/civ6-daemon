@@ -721,7 +721,12 @@ class GameState:
             waited += _ATTACK_POLL_STEP
 
     async def attack_unit(
-        self, unit_index: int, target_x: int, target_y: int, preview: bool = False
+        self,
+        unit_index: int,
+        target_x: int,
+        target_y: int,
+        preview: bool = False,
+        melee: bool = False,
     ) -> str:
         # Pre-attack: dismiss any blocking popups that would silently eat the attack.
         # A preview sends no order, so it leaves the UI alone.
@@ -734,7 +739,7 @@ class GameState:
         estimate_str = ""
         est: lq.CombatEstimate | None = None
         try:
-            est_lua = lq.build_combat_estimate_query(unit_index, target_x, target_y)
+            est_lua = lq.build_combat_estimate_query(unit_index, target_x, target_y, melee)
             est_lines = await self.conn.execute_write(est_lua)
             est = lq.parse_combat_estimate(est_lines, 0, 0)
             city_est = lq.parse_city_combat_estimate(est_lines)
@@ -744,7 +749,7 @@ class GameState:
                 estimate_str = narrate_city_combat_estimate(city_est) + "\n"
         except Exception as e:
             log.debug("Combat estimate failed: %s", e)
-        lua = lq.build_attack_unit(unit_index, target_x, target_y, preview)
+        lua = lq.build_attack_unit(unit_index, target_x, target_y, preview, melee)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
         if preview:

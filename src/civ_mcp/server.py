@@ -1863,6 +1863,7 @@ async def unit_action(
     allow_embark: bool = False,
     leave_city_empty: bool = False,
     preview: bool = False,
+    melee: bool = False,
 ) -> str:
     """Issue a command to a unit.
 
@@ -1879,6 +1880,9 @@ async def unit_action(
             (at war or barbarian) is within 2 tiles, which would leave the city open to capture. True skips that check.
         preview: attack only. Runs the same checks and the combat estimate, then stops before the order
             (no attack is made). Ends with PREVIEW|no attack made. Other actions are refused.
+        melee: attack only. Makes a unit that also has a ranged attack (e.g. Giant Death Robot) strike in melee,
+            including a capture from an adjacent tile. Without it such a unit shoots when it can in range.
+            Air units and units with no melee strength are refused. Other actions are refused.
         improvement: Improvement type for builders (required for improve), e.g.
             IMPROVEMENT_FARM, IMPROVEMENT_MINE, IMPROVEMENT_QUARRY,
             IMPROVEMENT_PLANTATION, IMPROVEMENT_CAMP, IMPROVEMENT_PASTURE,
@@ -1949,10 +1953,14 @@ async def unit_action(
         params["leave_city_empty"] = True
     if preview:
         params["preview"] = True
+    if melee:
+        params["melee"] = True
 
     async def _run():
         if preview and action.lower() != "attack":
             return "ERR:PREVIEW_ATTACK_ONLY|preview only applies to action=attack"
+        if melee and action.lower() != "attack":
+            return "ERR:MELEE_ATTACK_ONLY|melee only applies to action=attack"
         match action.lower():
             case "move":
                 if target_x is None or target_y is None:
@@ -1967,6 +1975,10 @@ async def unit_action(
             case "attack":
                 if target_x is None or target_y is None:
                     return "Error: attack requires target_x and target_y"
+                if melee:
+                    return await gs.attack_unit(
+                        unit_index, target_x, target_y, preview=preview, melee=True
+                    )
                 return await gs.attack_unit(unit_index, target_x, target_y, preview=preview)
             case "fortify":
                 return await gs.fortify_unit(unit_index)

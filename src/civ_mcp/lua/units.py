@@ -1341,25 +1341,57 @@ def parse_district_state(lines: list[str], prefix: str = "STATE") -> DistrictSta
     return DistrictState(garrison, outer or (0, 0), frozenset(pillaged))
 
 
-def _attack_preview_exit(kind: str, target_x: int, target_y: int) -> str:
-    """Lua: a preview stops here, after every check, before the operation is requested."""
+def _attack_preview_exit(kind: str, target_x: int, target_y: int, suffix: str = "") -> str:
+    """Lua: a preview stops here, after every check, before the operation is requested.
+
+    ``suffix`` is an extra Lua expression appended to the preview line.
+    """
     expr = (
         f'"OK:ATTACK_PREVIEW|{kind}|target:" .. enemyName .. " at ({target_x},{target_y})"'
         f' .. "|enemy HP:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP'
         f' .. "|from:" .. ux .. "," .. uy .. cityTag'
     )
+    if suffix:
+        expr += f" .. {suffix}"
     return f"if previewOnly then {_bail_lua(expr)} end"
 
 
+def _melee_request_check() -> str:
+    """Lua: melee=true on an air unit or a unit with no melee strength is refused, not shot.
+
+    Religious attackers are skipped: theological combat never takes the melee path.
+    Needs unitInfo and isAirUnit in scope.
+    """
+    refuse_air = _bail_lua(
+        '"ERR:NO_MELEE|" .. meleeName .. " is an air unit with no melee attack. '
+        'Drop melee=true; air units strike with action=attack."'
+    )
+    refuse_zero = _bail_lua(
+        '"ERR:NO_MELEE|" .. meleeName .. " has no melee strength (Combat 0), so it can only '
+        'attack at range. Drop melee=true."'
+    )
+    return f"""if meleeOnly and not religiousAttacker then
+    local meleeName = unitInfo and unitInfo.UnitType or "UNKNOWN"
+    if isAirUnit then {refuse_air} end
+    if (unitInfo and unitInfo.Combat or 0) <= 0 then {refuse_zero} end
+end"""
+
+
 def build_attack_unit(
-    unit_index: int, target_x: int, target_y: int, preview: bool = False
+    unit_index: int,
+    target_x: int,
+    target_y: int,
+    preview: bool = False,
+    melee: bool = False,
 ) -> str:
     lua_preview = "true" if preview else "false"
+    lua_melee = "true" if melee else "false"
     return f"""
 {_lua_get_unit(unit_index)}
 local ux, uy = unit:GetX(), unit:GetY()
 local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
 local previewOnly = {lua_preview}
+local meleeOnly = {lua_melee}
 {_LUA_LIVE_UNIT}
 {_LUA_LIVE_RANGE}
 {_LUA_AIR_DISTRICT}
@@ -1380,6 +1412,10 @@ end
 -- Air units: the enemy district on the tile (city center or other, with or without units) is a candidate target
 local unitInfo = GameInfo.Units[unit:GetType()]
 local isAirUnit = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_AIR"
+{_melee_request_check()}
+-- A unit with both attacks: its ranged strike gets a note on how to get the melee attack
+local dualUnit = unitInfo ~= nil and (unitInfo.Range or 0) > 0 and (unitInfo.RangedCombat or 0) > 0
+    and (unitInfo.Combat or 0) >= unitInfo.RangedCombat
 local airDistOwner, airDistCity, airDist = nil, nil, nil
 if isAirUnit then airDistOwner, airDistCity, airDist = civmcpEnemyDistrictAt({target_x}, {target_y}) end
 -- Empty enemy city center: its garrison is the target (ranged, or melee from an adjacent tile)
@@ -1556,7 +1592,7 @@ if religiousAttacker then
     print("{SENTINEL}"); return
 end
 -- Air units (DOMAIN_AIR) always take the air strike path, never the melee one (approach, ZOC, reachability)
-local isRanged = (not isAirUnit) and UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, true)
+local isRanged = (not isAirUnit) and (not meleeOnly) and UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, true)
 local isAir = isAirUnit or ((not isRanged) and UnitManager.CanStartOperation(unit, UnitOperationTypes.AIR_ATTACK, nil, params))
 if isRanged then
     if unit:GetMovesRemaining() <= 0 then
@@ -1574,10 +1610,11 @@ if isRanged then
     local canRanged = UnitManager.CanStartOperation(unit, UnitOperationTypes.RANGE_ATTACK, nil, losParams)
     if canRanged then
         civmcpStrikeCity()
-        {_attack_preview_exit("RANGE_ATTACK", target_x, target_y)}
+        local rangedNote = dualUnit and "|note:ranged attack; melee=true needed for a melee attack or capture" or ""
+        {_attack_preview_exit("RANGE_ATTACK", target_x, target_y, "rangedNote")}
         if districtTarget then civmcpPrintDistrictState("PRE_STATE", {target_x}, {target_y}) end
         UnitManager.RequestOperation(unit, UnitOperationTypes.RANGE_ATTACK, params)
-        print("OK:RANGE_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag)
+        print("OK:RANGE_ATTACK|target:" .. enemyName .. " at ({target_x},{target_y})|pre_hp:" .. enemyHP .. "/" .. enemyMaxHP .. "|your HP:" .. myHP .. "|range:" .. rng .. " dist:" .. dist .. "|from:" .. ux .. "," .. uy .. cityTag .. rangedNote)
         print("{SENTINEL}"); return
     elseif dist <= 1 then
         -- Ranged failed at melee range: fall through to melee attack below
@@ -1912,17 +1949,22 @@ def parse_blocked_diagnostic(lines: list[str]) -> str:
     return "unit did not move — impassable terrain, border, or no path"
 
 
-def build_combat_estimate_query(unit_index: int, target_x: int, target_y: int) -> str:
+def build_combat_estimate_query(
+    unit_index: int, target_x: int, target_y: int, melee: bool = False
+) -> str:
     """InGame context: gather combat stats for damage estimation (no attack executed).
 
     Includes: base CS, promotions, fortification, terrain (hills, forest/jungle),
     river defense, marsh/floodplains, flanking and support (Military Tradition).
+    With ``melee`` the estimate uses the melee strength (Combat), even for a dual unit.
     """
+    lua_melee = "true" if melee else "false"
     return f"""
 {_lua_get_unit(unit_index)}
 {_LUA_AIR_DISTRICT}
 local ux, uy = unit:GetX(), unit:GetY()
 local dist = Map.GetPlotDistance(ux, uy, {target_x}, {target_y})
+local meleeOnly = {lua_melee}
 local unitInfo = GameInfo.Units[unit:GetType()]
 local attType = unitInfo and unitInfo.UnitType or "UNKNOWN"
 local attCS = unitInfo and unitInfo.Combat or 0
@@ -1930,13 +1972,14 @@ local attCS = unitInfo and unitInfo.Combat or 0
 local attRS = math.max(unitInfo and unitInfo.RangedCombat or 0, unitInfo and unitInfo.Bombard or 0)
 local isAirUnit = unitInfo ~= nil and unitInfo.Domain == "DOMAIN_AIR"
 -- Ranged and bombard units shoot adjacent targets too, with no return fire
-local isRanged = isAirUnit or attRS > 0
+local isRanged = isAirUnit or (attRS > 0 and not meleeOnly)
 local effAttCS = (isRanged and attRS > 0) and attRS or attCS
 {_LUA_LIVE_UNIT}
 -- Find defender (a dead unit record does not count)
 local enemy, _, ghostCount = civmcpFindDefender({target_x}, {target_y})
 -- A religious attacker fights the religious unit on the tile (theological combat)
 local religiousAttacker = unitInfo ~= nil and (unitInfo.ReligiousStrength or 0) > 0
+{_melee_request_check()}
 if religiousAttacker then enemy, _, ghostCount = civmcpFindReligious({target_x}, {target_y}, unit) end
 -- An enemy city or district with garrison HP is what the attack fights, not the unit garrisoned in it
 local cityOwner, cityObj, cityDist = nil, nil, nil
@@ -1986,7 +2029,7 @@ if cityDist ~= nil then
     local isSiege = (unitInfo and (unitInfo.Bombard or 0) > 0) and 1 or 0
     local myHPc = unit:GetMaxDamage() - unit:GetDamage()
     -- A unit with a ranged attack shoots the city even from an adjacent tile
-    local cityRanged = isRanged or attRS > 0
+    local cityRanged = isRanged or (attRS > 0 and not meleeOnly)
     local cityCS = (cityRanged and attRS > 0) and attRS or effAttCS
     print("CITY_ESTIMATE|" .. attType .. "|" .. dType .. "|" .. cName .. "|" .. cityCS .. "|" .. (cityRanged and "1" or "0") .. "|" .. isSiege .. "|" .. (isAirUnit and "1" or "0") .. "|" .. (ram and "1" or "0") .. "|" .. (tower and "1" or "0") .. "|" .. defStr .. "|" .. wHP .. "|" .. wMax .. "|" .. gHP .. "|" .. gMax .. "|" .. myHPc)
     print("{SENTINEL}"); return
