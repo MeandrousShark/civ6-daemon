@@ -136,6 +136,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Trades are the user's** until a live send test passes (sends are gated). Multi-step
   diplomacy must be paced across separate calls, never request/send/close in one Lua
   chunk (India T48-T125 hangs; details in `docs/scripted-play.md`).
+- **Quote again after every sale; an AI's price is only good until its income changes.** Scotland T142
+  (user): India paid 15 a turn for tea, then a silk offer at its older 16 a turn quote only
+  opened an empty trade screen, three times (it could pay 4). Check: a fresh quote between two
+  sales to the same civ, and no second try after "did not answer".
 - **World Congress:** queue votes the turn before the session (only `IsNew` rows count);
   vote YES on every non-hostile special-session proposal (World's Fair, Games, aid), and
   NEVER vote down a World's Fair (England T212, user);
