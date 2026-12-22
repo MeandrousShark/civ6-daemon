@@ -44,6 +44,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   end turn in the plan; units vanishing with no combat were probably levied.
 - **Levied units can't act on the levy turn.** Levy the turn before declaring war so they
   strike first. England T22 (user). Check: levy turn < war turn.
+- **Plan museum themes before activating an artist.** An art museum needs 3 works of one type by
+  3 different artists, and new art can't move for 10 turns. England T218 (Birmingham). Check:
+  the target museum's works, and the type of the artist's next work, before `activate`.
 - **National Park tiles must all belong to one city**; swap them in first. Rome T156.
   Check: `Cities.GetPlotPurchaseCity` on all 4 tiles, Charming+ appeal, no improvements.
 
@@ -70,6 +73,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   4+ tiles from a defended enemy city until the assault turn. Route civilians through
   waypoints behind the line. India T226 (Tank next to a Vampire), T231 (builders), T232
   (two Tanks 2-3 tiles from Uppsala). Check: the move's `EXPOSED:` line.
+- **Never chain an action onto a move without checking the unit arrived.** England T215 (a farm
+  demolished on the wrong tile), T219 (El Greco painted in the wrong museum after a blocked
+  move). Check: the unit's x,y equals the target before `improve`, `remove_improvement` or
+  `activate`.
 - **Re-issue multi-turn moves each turn** for units not under plan marches. Rome T27.
 - **Drive scouts by hand.** Auto-explore walks into camps and stalls near foreign units.
 - **`unit_action attack` always attacks; never call it just to read the estimate.** Use
