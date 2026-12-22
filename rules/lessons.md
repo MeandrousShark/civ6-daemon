@@ -34,6 +34,12 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   +1073 science and Collective Activism (Social Media) +455 culture a turn, both unused while
   Raj and Wisselbanken held slots. Check: read the full `get_policies` output, never only the
   slot lines, and estimate each card's yield; per-suzerain cards are +5% each.
+- **Treat `Consider Changing Governments` as a decision, not noise.** England T214-222 (user):
+  stayed in Communism while Digital Democracy (+2 amenities per city, +2 culture per specialty
+  district, 3 diplomatic and 5 wildcard slots) and Synthetic Technocracy unlocked. Digital
+  Democracy's civic was open from T208 and started only at T214. Check: when the prompt fires,
+  compare slots, bonus and penalty with the current government; queue a government's civic the
+  turn it opens.
 - **Read a Great General/Admiral's aura before retiring it**; at war the aura usually
   beats activation. India T210 (Samori Toure). Check: passives in `get_great_people`.
 - **Read a Great Person's effect in one call, pick the tile, then activate in the next.**
