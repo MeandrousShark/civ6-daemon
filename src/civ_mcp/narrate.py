@@ -323,7 +323,11 @@ def narrate_builder_tasks(
                 elif t.resource_class == "strategic":
                     suffix = "*"
                 res_prefix = f"{t.resource}{suffix} — " if t.resource else ""
-                action = f"{res_prefix}build {imp_label}"
+                if t.replaces:
+                    old_label = t.replaces.replace("IMPROVEMENT_", "")
+                    action = f"{res_prefix}remove {old_label}, then build {imp_label}"
+                else:
+                    action = f"{res_prefix}build {imp_label}"
 
             builder_str = ""
             if t.nearest_builder_id >= 0:

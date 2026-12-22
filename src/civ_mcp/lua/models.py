@@ -1537,6 +1537,7 @@ class BuilderTask:
     city_name: str
     nearest_builder_id: int = -1
     distance: int = 999
+    replaces: str = ""  # current improvement to remove first, else ""
 
 
 # Tiles builders can't act on: flooded (needs a Flood Barrier), lost to the sea,

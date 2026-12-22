@@ -330,15 +330,19 @@ def apply_standing_orders(
 
     tasks: list[Any] = []
     builders: list[Any] = []
+    replace_tasks: list[Any] = []
     if plan.builders == "auto":
         bt = civ.builder_tasks()
+        # Flooded/submerged tiles and archaeology sites aren't builder work
+        open_tasks = [
+            t
+            for t in _get(bt, "tasks") or []
+            if _get(t, "priority") not in UNWORKABLE_PRIORITIES
+        ]
+        # A wrong improvement must be removed first, and no builder order does that yet
+        replace_tasks = [t for t in open_tasks if _get(t, "replaces")]
         tasks = sorted(
-            # Flooded/submerged tiles and archaeology sites aren't builder work
-            [
-                t
-                for t in _get(bt, "tasks") or []
-                if _get(t, "priority") not in UNWORKABLE_PRIORITIES
-            ],
+            [t for t in open_tasks if not _get(t, "replaces")],
             key=lambda t: PRIORITY_ORDER.get(str(_get(t, "priority")).lower(), 3),
         )
         builders = list(_get(bt, "builders") or [])
@@ -450,6 +454,10 @@ def apply_standing_orders(
             lines.append(f"SKIP builder {uid}: standing in a hot zone")
         else:
             avail[uid] = b
+    for t in replace_tasks:
+        tx, ty, imp = _get(t, "x"), _get(t, "y"), _get(t, "improvement")
+        old = _get(t, "replaces")
+        lines.append(f"SKIP builder task {imp} ({tx},{ty}): remove {old} first")
     map_info = _get(report, "map")
     for t in tasks:
         tx, ty, imp = _get(t, "x"), _get(t, "y"), _get(t, "improvement")

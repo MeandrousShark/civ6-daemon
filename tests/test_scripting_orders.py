@@ -516,3 +516,23 @@ def test_flooded_tasks_are_never_dispatched(tmp_path):
     lines = orders.apply_standing_orders(civ, _plan(tmp_path), report=_report())
     assert not [c for c in civ.calls if c[0] == "unit_action"]
     assert not any("builder" in ln for ln in lines)
+
+
+def test_replace_tasks_are_skipped_and_leave_the_builder_free(tmp_path):
+    civ = FakeCiv(
+        tasks=[
+            {
+                **_t(5, 5, imp="IMPROVEMENT_MINE", pri="urgent", nb=10),
+                "replaces": "IMPROVEMENT_FARM",
+            },
+            _t(3, 3, imp="IMPROVEMENT_FARM", nb=10),
+        ],
+        builders=[_b(10, 5, 5)],
+    )
+    lines = orders.apply_standing_orders(civ, _plan(tmp_path), report=_report())
+    assert (
+        "SKIP builder task IMPROVEMENT_MINE (5,5): remove IMPROVEMENT_FARM first"
+        in lines
+    )
+    ua = [c[1] for c in civ.calls if c[0] == "unit_action"]
+    assert ua == [{"unit_id": 10, "action": "move", "target_x": 3, "target_y": 3}]

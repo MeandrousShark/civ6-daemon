@@ -4351,12 +4351,15 @@ def build_builder_tasks_query() -> str:
 
     Outputs TASK| lines for tiles needing work and BUILDER| lines for builder units.
     Uses hardcoded resource mapping and terrain heuristics for improvement recommendations.
-    Strategic tiles at their stockpile cap get no task. Also prints ALT| lines for the
-    alternative improvements per resource; GameState runs the GameCore placement check
-    (build_placement_check_query) over these tasks. Does NOT use CanStartOperation with
-    remote tiles (corrupts engine state → crash). ImprovementBuilder is nil in InGame.
-    National Park tiles are skipped. Tasks are labeled with the tile's owning
-    city (GetPlotPurchaseCity). Flooded tiles (needs a Flood Barrier,
+    Strategic tiles at their stockpile cap get no task. A visible strategic or luxury
+    resource under the wrong improvement (a farm on niter) gets a task with a 10th
+    field, the current improvement to remove first; bonus resources, unrevealed ones,
+    blocked tiles and tiles already on a valid improvement get none. Also prints ALT|
+    lines for the alternative improvements per resource; GameState runs the GameCore
+    placement check (build_placement_check_query) over these tasks. Does NOT use
+    CanStartOperation with remote tiles (corrupts engine state → crash). ImprovementBuilder
+    is nil in InGame. National Park tiles are skipped. Tasks are labeled with the tile's
+    owning city (GetPlotPurchaseCity). Flooded tiles (needs a Flood Barrier,
     improvements can't be built or repaired) get priority "flooded" and
     submerged ones (lost to the sea) "submerged"; neither gets a builder match.
     """
@@ -4542,6 +4545,35 @@ for _, city in pCities:Members() do
                             end
                             local pri = state or "urgent"
                             print("TASK|" .. pri .. "|" .. px .. "," .. py .. "|REPAIR|" .. impName:gsub("IMPROVEMENT_", "") .. "|pillaged|" .. ownerName .. "|" .. nearId .. "|" .. nearDist)
+                        -- Strategic or luxury resource under the wrong improvement: remove it first
+                        elseif resIdx >= 0 and not blocked then
+                            local resInfo = GameInfo.Resources[resIdx]
+                            local curInfo = GameInfo.Improvements[impIdx]
+                            local resClass = resInfo and resInfo.ResourceClassType or ""
+                            local strategic = resClass == "RESOURCECLASS_STRATEGIC"
+                            local validImp = nil
+                            if curInfo and (strategic or resClass == "RESOURCECLASS_LUXURY") and not (strategic and atStockCap(resIdx)) then
+                                local wrong = true
+                                for _, n in ipairs(resImpCandidates(resInfo.ResourceType, nil)) do
+                                    if n == curInfo.ImprovementType then wrong = false end
+                                end
+                                if wrong then
+                                    for _, n in ipairs(resImpCandidates(resInfo.ResourceType, seaDomain)) do
+                                        if techReady(n) then validImp = n; break end
+                                    end
+                                end
+                            end
+                            if validImp then
+                                local nearId, nearDist = -1, 999
+                                for _, b in ipairs(builders) do
+                                    local d = Map.GetPlotDistance(b.x, b.y, px, py)
+                                    if d < nearDist then nearDist = d; nearId = b.id end
+                                end
+                                local resName = resInfo.ResourceType:gsub("RESOURCE_", "")
+                                local pri = strategic and "urgent" or "high"
+                                local classShort = strategic and "strategic" or "luxury"
+                                print("TASK|" .. pri .. "|" .. px .. "," .. py .. "|" .. validImp .. "|" .. resName .. "|" .. classShort .. "|" .. ownerName .. "|" .. nearId .. "|" .. nearDist .. "|" .. curInfo.ImprovementType)
+                            end
                         end
                     -- Check for unimproved resource tiles
                     elseif resIdx >= 0 and impIdx < 0 then
@@ -4679,6 +4711,7 @@ def parse_builder_tasks(
                         city_name=parts[6],
                         nearest_builder_id=int(parts[7]),
                         distance=int(parts[8]),
+                        replaces=parts[9] if len(parts) > 9 else "",
                     )
                 )
             elif line.startswith("BUILDER|"):

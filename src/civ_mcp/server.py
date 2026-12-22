@@ -1013,8 +1013,9 @@ async def get_builder_tasks(ctx: Context) -> str:
     build where and which builder is closest.
 
     Priority tiers:
-    - URGENT: Pillaged improvements (yield loss), unimproved strategic resources
-    - HIGH: Unimproved luxury/bonus resources
+    - URGENT: Pillaged improvements (yield loss), unimproved strategic resources,
+      strategic resources under the wrong improvement (remove it, then build)
+    - HIGH: Unimproved luxury/bonus resources, luxuries under the wrong improvement
     - NORMAL: Empty tiles that could benefit from farms/mines/lumber mills
 
     Tasks are labeled with the city that owns the tile. National Park tiles

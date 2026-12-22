@@ -241,12 +241,16 @@ class GameState:
         """Drop or swap improvement tasks the game refuses (one GameCore call).
 
         Candidates per task: its improvement, then the tech-ready alternatives for
-        its resource. A verdict of ? (or no verdict) keeps the task unchanged.
+        its resource. A verdict of ? (or no verdict) keeps the task unchanged. Tasks
+        that replace an improvement are never checked: the game refuses any new
+        improvement on an improved tile, so they are always kept.
         """
         cands: list[tuple[int, int, list[str]]] = []
         for t in tasks:
-            if t.priority in lq.UNWORKABLE_PRIORITIES or not t.improvement.startswith(
-                "IMPROVEMENT_"
+            if (
+                t.priority in lq.UNWORKABLE_PRIORITIES
+                or t.replaces
+                or not t.improvement.startswith("IMPROVEMENT_")
             ):
                 continue
             extra = [a for a in alts.get(t.resource, []) if a != t.improvement]
@@ -264,6 +268,9 @@ class GameState:
             return tasks
         kept: list[lq.BuilderTask] = []
         for t in tasks:
+            if t.replaces:
+                kept.append(t)
+                continue
             verdict = verdicts.get((t.x, t.y), "?")
             if verdict == "NONE":
                 continue

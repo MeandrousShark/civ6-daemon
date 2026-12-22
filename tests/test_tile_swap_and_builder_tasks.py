@@ -190,6 +190,22 @@ def test_narrate_only_flooded_tasks():
     assert "(53,7) MINE [Brundisium]" in out
 
 
+def test_parse_replace_field_and_narrate_remove_then_build():
+    tasks, builders = lq.parse_builder_tasks(
+        [
+            "TASK|urgent|53,25|IMPROVEMENT_MINE|NITER|strategic|Dumfries|-1|999|IMPROVEMENT_FARM",
+            "TASK|urgent|1,1|IMPROVEMENT_MINE|IRON|strategic|Dumfries|-1|999",
+            "BUILDER|10|10|1,1|3|2.0",
+        ]
+    )
+    assert [t.replaces for t in tasks] == ["IMPROVEMENT_FARM", ""]
+    out = narrate_builder_tasks(tasks, builders)
+    assert "(53,25): NITER* " in out
+    assert "remove FARM, then build MINE [city: Dumfries]" in out
+    assert out.count("remove ") == 1
+    assert "(1,1): IRON* " in out
+
+
 # Extra rows and overrides for the suggestion rules below. Resource 7 is
 # unrevealed; 9 (iron) is strategic and 8 (wine) a luxury. The scan only
 # visits tiles within 3 of the test city at (0,0).
@@ -203,6 +219,9 @@ GameInfo.Resources[10] = {ResourceType = "RESOURCE_OIL", ResourceClassType = "RE
 GameInfo.Improvements.IMPROVEMENT_OIL_WELL = {ImprovementType = "IMPROVEMENT_OIL_WELL", Index = 5}
 GameInfo.Improvements.IMPROVEMENT_OFFSHORE_OIL_RIG = {ImprovementType = "IMPROVEMENT_OFFSHORE_OIL_RIG", Index = 6}
 GameInfo.Features[0] = {FeatureType = "FEATURE_FOREST"}
+GameInfo.Resources[11] = {ResourceType = "RESOURCE_CATTLE", ResourceClassType = "RESOURCECLASS_BONUS"}
+GameInfo.Improvements[2] = GameInfo.Improvements.IMPROVEMENT_FARM
+GameInfo.Improvements[4] = GameInfo.Improvements.IMPROVEMENT_PLANTATION
 AMT = {[0] = 10, [9] = 3}
 CAP = 10
 Players[0].GetResources = function() return {
@@ -264,6 +283,120 @@ def test_strategic_at_stockpile_cap_gets_no_task():
     assert not any("|1,0|" in t for t in tasks)
     assert "TASK|high|2,0|IMPROVEMENT_PLANTATION|WINE|luxury|Aquileia|-1|999" in tasks
     assert "TASK|urgent|3,0|IMPROVEMENT_MINE|IRON|strategic|Aquileia|-1|999" in tasks
+
+
+def _tile_lines(tasks: list[str], x: int, y: int) -> list[str]:
+    return [t for t in tasks if f"|{x},{y}|" in t]
+
+
+def test_strategic_under_wrong_improvement_is_removed_then_built():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Dumfries", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 2})  -- iron under a farm
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == [
+        "TASK|urgent|1,0|IMPROVEMENT_MINE|IRON|strategic|Dumfries|-1|999|IMPROVEMENT_FARM"
+    ]
+
+
+def test_luxury_under_wrong_improvement_is_high_priority():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(2, 0, {city = a, res = 8, imp = 2})  -- wine under a farm
+        """
+    )
+    assert _tile_lines(tasks, 2, 0) == [
+        "TASK|high|2,0|IMPROVEMENT_PLANTATION|WINE|luxury|Aquileia|-1|999|IMPROVEMENT_FARM"
+    ]
+
+
+def test_bonus_under_wrong_improvement_gets_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 11, imp = 2})  -- cattle under a farm
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+
+
+def test_correct_improvement_gets_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 1})  -- iron under a mine
+        AddPlot(2, 0, {city = a, res = 8, imp = 4})  -- wine under a plantation
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+    assert _tile_lines(tasks, 2, 0) == []
+
+
+def test_strategic_at_cap_under_wrong_improvement_gets_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 0, imp = 2})  -- uranium under a farm, stock 10/10
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+
+
+def test_wrong_improvement_needs_the_tech_for_a_valid_one():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 2})  -- iron under a farm, no mining
+        Players[0].GetTechs = function() return {HasTech = function() return false end} end
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+
+
+def test_unrevealed_resource_under_wrong_improvement_leaks_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 7, imp = 2})  -- hidden aluminum under a farm
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+    assert "ALUMINUM" not in "\n".join(tasks)
+
+
+def test_unreadable_current_improvement_gets_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 7})  -- improvement 7 has no GameInfo row
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+
+
+def test_flooded_wrong_improvement_gets_nothing():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 2, flooded = true})
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == []
+
+
+def test_pillaged_wrong_improvement_gets_only_the_repair_line():
+    tasks = _scan(
+        """
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a, res = 9, imp = 2, pil = true})
+        """
+    )
+    assert _tile_lines(tasks, 1, 0) == [
+        "TASK|urgent|1,0|REPAIR|FARM|pillaged|Aquileia|-1|999"
+    ]
 
 
 def _scan_all(setup: str) -> list[str]:
@@ -430,6 +563,20 @@ def test_placement_is_one_extra_round_trip():
     )
     _placed(conn)
     assert len(conn.reads) == 1
+
+
+def test_replace_tasks_skip_placement_and_are_always_kept():
+    conn = _PlaceConn(
+        [
+            "TASK|urgent|1,0|IMPROVEMENT_MINE|NITER|strategic|Dumfries|-1|999|IMPROVEMENT_FARM",
+            "TASK|urgent|3,0|IMPROVEMENT_MINE|IRON|strategic|Aquileia|-1|999",
+        ],
+        ["PLACE|1|0|NONE", "PLACE|3|0|NONE"],
+    )
+    tasks = _placed(conn)
+    assert [(t.x, t.y, t.replaces) for t in tasks] == [(1, 0, "IMPROVEMENT_FARM")]
+    assert "x=1,y=0" not in conn.reads[0]
+    assert "x=3,y=0" in conn.reads[0]
 
 
 class _TaskConn:
