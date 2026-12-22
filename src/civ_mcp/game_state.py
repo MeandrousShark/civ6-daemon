@@ -2635,6 +2635,16 @@ class GameState:
 
     # ------------------------------------------------------------------
     # Great People (InGame context)
+    async def get_empire_levers(self) -> lq.EmpireLevers:
+        """Policy cards, governments and amenities, with what each is worth."""
+        lines = await self.conn.execute_write(
+            lq.build_levers_query(), timeout=lq.LEVERS_TIMEOUT
+        )
+        levers = lq.parse_levers_response(lines)
+        if levers is None:
+            raise ValueError("empire levers scan did not finish")
+        return levers
+
     # ------------------------------------------------------------------
 
     async def get_great_people(self) -> list[lq.GreatPersonInfo]:

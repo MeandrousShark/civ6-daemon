@@ -16,12 +16,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from civ_mcp.lua.levers import (
+    changes_free,
+    culture_projection,
+    format_gain,
+    format_item,
+    format_slots,
+    format_target,
+    format_tourists,
+    higher_governments,
+    missing_tourism_bonuses,
+    policy_advice,
+)
 from civ_mcp.lua.models import UNWORKABLE_PRIORITIES
 from civ_mcp.scripting import helpers, stats
 
 PRIORITY_ORDER = {"amenity": -1, "urgent": 0, "high": 1, "normal": 2}
 DIGEST_DIPLOMACY_LINES = 40
 DEADLINE_WARN_TURNS = 10
+DIGEST_CARDS = 5
+DIGEST_CITIES = 5
+DIGEST_FITS = 3
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -646,6 +661,202 @@ def _spy_line(civ: Any) -> str:
     return f"Spies: {count} of {capacity} capacity"
 
 
+def _held_text(slot: Any) -> str:
+    if slot["empty"]:
+        return f"empty {format_target(slot)}"
+    worth = format_gain(slot["holds_estimate"], slot["holds_upper"], slot["holds_partial"])
+    return f"{format_target(slot)} {slot['holds']} ({worth})"
+
+
+def _card_line(row: Any) -> str:
+    target = row["target"]
+    if target is None:
+        fits = sorted(row["fits"], key=lambda f: not f["empty"])
+        where = "no clear swap; fits " + ", ".join(_held_text(f) for f in fits[:DIGEST_FITS])
+        if len(fits) > DIGEST_FITS:
+            where += f" (+{len(fits) - DIGEST_FITS} more slots)"
+    elif target["empty"]:
+        where = f"fill {_held_text(target)}"
+    else:
+        where = f"replace {_held_text(target)}"
+    return f"  {row['name']}: {format_item(row)} -> {where}"
+
+
+def _policy_lines(levers: Any) -> list[str]:
+    advice = policy_advice(levers)
+    if advice is None:
+        return ["Policy cards: unavailable"]
+    free = changes_free(levers)
+    cost = {True: "free this turn", False: "cost gold this turn", None: "cost unknown"}[free]
+    out = [f"Policy cards unslotted (changes {cost}):"]
+    ranked = advice["ranked"]
+    out += [_card_line(r) for r in ranked[:DIGEST_CARDS]]
+    if len(ranked) > DIGEST_CARDS:
+        out.append(f"  ... {len(ranked) - DIGEST_CARDS} more with smaller gains")
+    for label, rows in (
+        ("Not comparable", advice["other"]),
+        ("Net loss, skip", advice["losses"]),
+    ):
+        if rows:
+            out.append(
+                f"  {label}: " + "; ".join(f"{r['name']} ({format_item(r)})" for r in rows)
+            )
+    if advice["unpriced"]:
+        out.append(
+            "  Unpriced (read the card): "
+            + ", ".join(c["name"] + format_tourists(c["tourists"]) for c in advice["unpriced"])
+        )
+    if len(out) == 1:
+        out.append("  none that fit a slot")
+    return out
+
+
+def _government_line(g: Any) -> str:
+    bonus = [str(_get(g, k)) for k in ("inherent_bonus", "accumulated_bonus") if _get(g, k)]
+    head = f"{_get(g, 'name')} (tier {_get(g, 'tier')}): {format_slots(_get(g, 'slots'))}"
+    if _get(g, "estimate"):
+        head += f"; inherent {format_item(g)}"
+    else:
+        head += format_tourists(_get(g, "tourists"))
+    return " | ".join([head] + bonus)
+
+
+def _government_lines(levers: Any) -> list[str]:
+    govs = _get(levers, "governments")
+    if govs is None:
+        return ["Governments: unavailable"]
+    current, higher = higher_governments(govs)
+    out = ["Government: " + (_government_line(current) if current else "none")]
+    out += [f"  higher tier unlocked: {_government_line(g)}" for g in higher]
+    rest = sorted(
+        (g for g in govs if g is not current and g not in higher and _get(g, "estimate")),
+        key=lambda g: -_get(g, "tier", 0),
+    )
+    if rest:
+        out.append(
+            "  others: "
+            + "; ".join(f"{_get(g, 'name')} {format_item(g)}" for g in rest[:4])
+        )
+    tier = _get(current, "tier", 0) if current else 0
+    same = [
+        f"{_get(g, 'name')}{format_tourists(_get(g, 'tourists'))}"
+        for g in govs
+        if g is not current and _get(g, "tier", 0) == tier and not _get(g, "estimate")
+    ]
+    if same:
+        out.append("  same tier, unpriced: " + ", ".join(same))
+    return out
+
+
+def _amenity_lines(levers: Any) -> list[str]:
+    cities = _get(levers, "cities")
+    if cities is None:
+        return ["Amenities: unavailable"]
+    below = [c for c in cities if _get(c, "to_top") is not None]
+    if not below:
+        return [f"Amenities: all {len(cities)} cities at the top happiness tier"]
+    below.sort(key=lambda c: -(_get(c, "science", 0) + _get(c, "production", 0)))
+    out = [
+        f"Amenities: {len(below)} of {len(cities)} cities below {_get(below[0], 'top_name')}"
+    ]
+    for c in below[:DIGEST_CITIES]:
+        missing = f"+{_get(c, 'to_next')} to {_get(c, 'next_name')}"
+        if _get(c, "to_top") != _get(c, "to_next"):
+            missing += f", +{_get(c, 'to_top')} to {_get(c, 'top_name')}"
+        gain = _get(c, "top_gain")
+        worth = f": {format_gain(gain)} at {_get(c, 'top_name')}" if gain else ""
+        out.append(
+            f"  {_get(c, 'name')}: {_get(c, 'surplus'):+d} ({_get(c, 'tier_name')}), "
+            f"{missing}{worth}"
+        )
+    if len(below) > DIGEST_CITIES:
+        out.append(f"  +{len(below) - DIGEST_CITIES} more")
+    return out
+
+
+def _culture_lines(levers: Any, plan: Plan) -> list[str]:
+    """One line on the culture race, when a countdown runs or the plan lists culture."""
+    listed = any(
+        "culture" in str(v.get("type", "")).lower()
+        for v in plan.strategy.get("victory_shortlist") or []
+        if isinstance(v, dict)
+    )
+    tourism = _get(levers, "tourism")
+    if tourism is None:
+        return ["Culture: tourism estimates unavailable"] if listed else []
+    countdown = _get(tourism, "turns_until_victory", -1)
+    if not listed and countdown <= 0:
+        return []
+    race = culture_projection(tourism)
+    if race is None:
+        return []
+    growth = race["leader_growth"]
+    if race["leading"]:
+        ours = "leading everyone"
+    elif race["unknown"]:
+        ours = f"our estimate unknown ({race['unknown']} growth unread)"
+    elif race["turns"] is None:
+        ours = f"our estimate not closing on {race['slowest']}"
+    else:
+        ours = f"our estimate about {race['turns']} turns"
+        if race["slowest"] != race["leader"]:
+            ours += f" ({race['slowest']} last)"
+        if race["unread"]:
+            ours += f" if {race['unread']} doesn't outgrow us (growth unread)"
+    parts = [
+        f"Culture: {_get(tourism, 'visiting')} visiting, "
+        f"{race['per_turn']:.1f} tourists/turn",
+        f"{race['leader']} has {race['leader_domestic']} domestic"
+        + ("" if growth is None else f" (+{growth:.1f}/turn)"),
+        f"{ours}, game countdown {countdown if countdown > 0 else 'none'}",
+    ]
+    for kind, rows in missing_tourism_bonuses(tourism).items():
+        if rows:
+            parts.append(
+                f"no {kind}: "
+                + ", ".join(f"{name} +{gain:.1f}/turn" for name, gain in rows)
+            )
+    return ["; ".join(parts)]
+
+
+def _levers_error_lines(levers: Any) -> list[str]:
+    out = []
+    failed = _get(levers, "errors")
+    if failed:
+        out.append("Empire levers: failed to read " + ", ".join(failed))
+    items = _get(levers, "mod_errors")
+    if items:
+        out.append(
+            "Empire levers: calculator errored on "
+            + ", ".join(items)
+            + " (cards use game data, governments stay unpriced)"
+        )
+    return out
+
+
+def _levers_block(civ: Any, plan: Plan) -> list[str]:
+    try:
+        levers = civ.q("get_empire_levers")
+    except Exception as e:
+        return [f"Empire levers: unavailable ({_head(e)})"]
+    if not levers:
+        return ["Empire levers: unavailable (no data)"]
+    out: list[str] = []
+    for label, lines in (
+        ("Empire levers errors", lambda: _levers_error_lines(levers)),
+        ("Policy cards", lambda: _policy_lines(levers)),
+        ("Governments", lambda: _government_lines(levers)),
+        ("Amenities", lambda: _amenity_lines(levers)),
+        ("Culture", lambda: _culture_lines(levers, plan)),
+    ):
+        # A bad value in one part must not abort the review.
+        try:
+            out += lines()
+        except Exception as e:
+            out.append(f"{label}: unavailable ({type(e).__name__}: {_head(e)})")
+    return out
+
+
 def review_digest(civ: Any, plan: Plan | None = None) -> str:
     ident = civ.identity()
     game_id = _get(ident, "game_id")
@@ -667,6 +878,7 @@ def review_digest(civ: Any, plan: Plan | None = None) -> str:
     out.append(_focus_line(civ))
     out.append(_swap_line(civ))
     out.append(_spy_line(civ))
+    out += _levers_block(civ, plan)
     out.append("-- Victory progress --")
     out.append(str(civ.tool("get_victory_progress")).strip())
     out += _diplomacy_block(civ)

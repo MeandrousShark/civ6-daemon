@@ -129,7 +129,7 @@ Active only inside `civ run` (and `civ orders`):
 
 ## Snapshot and tripwires
 
-`civ snapshot` makes about 19 Lua round-trips (one more for fuel stock when a city is unpowered). Distances come from the game's
+`civ snapshot` makes about 20 Lua round-trips (one more for fuel stock when a city is unpowered). Distances come from the game's
 `Map.GetPlotDistance`, not Python math, since the map is an offset hex grid.
 The same call reads the map size and east-west wrap into `report["map"]`, which
 the Python fallback distance checks use.
@@ -174,6 +174,16 @@ the Python fallback distance checks use.
   within 3 tiles of a walled enemy city, and `RELIGIOUS_UNIT_NEAR` for our Guru
   within 4 tiles of another religion's apostle, missionary or inquisitor (no
   war needed for theological combat).
+- **Empire levers** (one extra InGame read): `POLICY_UPGRADE` (changes free and
+  an unslotted card worth 5%+ of an empire yield has an empty or clearly weaker
+  slot) and `GOVERNMENT_AVAILABLE` (an unlocked government of a higher tier than
+  ours, or one unlocked since the stored snapshot; the government we already
+  adopted does not alert, by design). Cards are priced by Better Report Screen's
+  calculator, with a GameInfo fallback only when the mod is absent or its call
+  errors. Governments are priced by the calculator only; without it they show
+  slots and bonus text. Unpriced is never treated as worth nothing.
+  `civ review` prints the same read as unslotted cards, governments, amenity
+  tiers and, when culture matters, tourists per turn.
 - **Huts and pins:** the report lists revealed goody huts within 8 tiles of
   our units (nearest unit and nearest scout) and the user's map pins.
 - **Script helpers:** `idle_builders(report)` (builders with charges and moves

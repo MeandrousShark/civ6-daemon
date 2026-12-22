@@ -40,6 +40,18 @@ from civ_mcp.lua.governance import (
     parse_society_lines,
     policy_change_free,
 )
+from civ_mcp.lua.levers import (
+    LEVERS_TIMEOUT,
+    build_levers_query,
+    format_gain,
+    format_item,
+    format_slots,
+    format_target,
+    format_tourists,
+    higher_governments,
+    levers_summary,
+    parse_levers_response,
+)
 from civ_mcp.lua.map import (
     build_huts_query,
     build_pins_query,
@@ -717,6 +729,19 @@ async def capture(gs: Any) -> dict:
     except Exception as e:
         errors.append(f"watch: {e}")
 
+    levers: dict | None = None
+    try:
+        found = parse_levers_response(
+            await gs.conn.execute_write(build_levers_query(), timeout=LEVERS_TIMEOUT)
+        )
+        if found is None:
+            errors.append("levers: scan did not finish")
+        else:
+            errors.extend(f"levers: {sec} section failed" for sec in found.errors)
+            levers = levers_summary(found)
+    except Exception as e:
+        errors.append(f"levers: {e}")
+
     siege: list[dict] = []
     for city in (watch or {}).get("cities") or []:
         n = sum(1 for _, d in city["units"] if d <= SIEGE_UNIT_DIST)
@@ -784,6 +809,7 @@ async def capture(gs: Any) -> dict:
         "pins": pins,
         "religion": religion,
         "watch": watch,
+        "levers": levers,
         "siege": siege,
         "turn_start": _turn_start(gs, ov.turn, builders),
         "errors": errors,
@@ -1570,6 +1596,7 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
         )
 
     wires.extend(_empty_policy_wire(cur))
+    wires.extend(_policy_upgrade_wire(cur))
     wires.extend(_governor_point_wire(cur))
     wires.extend(_siege_wire(cur))
     wires.extend(_guru_wires(cur))
@@ -1684,6 +1711,72 @@ def _empty_policy_wire(cur: dict) -> list[dict]:
             "x": None,
             "y": None,
             "count": n,
+        }
+    ]
+
+
+def _policy_upgrade_wire(cur: dict) -> list[dict]:
+    """POLICY_UPGRADE: cards are free to change and an unslotted one is clearly better."""
+    levers = cur.get("levers") or {}
+    rows = levers.get("upgrades")
+    if levers.get("free") is not True or not rows:
+        return []
+    parts = []
+    for r in rows[:3]:
+        slot = r["target"]
+        if slot["empty"]:
+            where = f"empty {format_target(slot)}"
+        else:
+            held = format_gain(slot["holds_estimate"], slot["holds_upper"])
+            where = f"{format_target(slot)} over {slot['holds']} ({held})"
+        parts.append(f"{r['name']} {format_item(r)} into {where}")
+    more = f" (+{len(rows) - 3} more)" if len(rows) > 3 else ""
+    return [
+        {
+            "kind": "POLICY_UPGRADE",
+            "msg": "; ".join(parts) + more + "; changes are free this turn (set_policies)",
+            "x": None,
+            "y": None,
+            "count": len(rows),
+        }
+    ]
+
+
+def _government_wires(cur: dict, prev: dict | None) -> list[dict]:
+    """GOVERNMENT_AVAILABLE: a higher tier is unlocked, or one unlocked since last look."""
+    govs = (cur.get("levers") or {}).get("governments")
+    if govs is None:
+        return []
+    current, shown = higher_governments(govs)
+    before = ((prev or {}).get("levers") or {}).get("governments")
+    if before is not None:
+        known = {g["government_type"] for g in before}
+        listed = {g["government_type"] for g in shown}
+        shown += [
+            g
+            for g in govs
+            if not g["current"]
+            and g["government_type"] not in known
+            and g["government_type"] not in listed
+        ]
+    if not shown:
+        return []
+    parts = []
+    for g in shown:
+        if g.get("estimate"):
+            worth = f"; inherent {format_item(g)}"
+        else:
+            worth = format_tourists(g.get("tourists"))
+        parts.append(f"{g['name']} (tier {g['tier']}: {format_slots(g['slots'])}{worth})")
+    now = f"{current['name']} (tier {current['tier']})" if current else "none"
+    return [
+        {
+            "kind": "GOVERNMENT_AVAILABLE",
+            "msg": f"{', '.join(parts)} unlocked, current {now}: "
+            "change_government (switches when a civic completes)",
+            "x": None,
+            "y": None,
+            "count": len(shown),
         }
     ]
 
@@ -2109,6 +2202,7 @@ def build_report(
 
     wires = _tripwires(cur, diff, civs)
     wires.extend(_idle_trader_wires(cur))
+    wires.extend(_government_wires(cur, prev if have_prev else None))
     if have_prev and prev is not None:
         wires.extend(_prev_wires(cur, prev))
     converted = {w.get("city_id") for w in wires if w["kind"] == "OWN_CITY_CONVERTED"}

@@ -42,6 +42,10 @@ Each one names what it found; the response:
 - `ERA_CHANGED`: dedication, empty slots and civic before anything else.
   `ERA_DARK_RISK` / `ERA_ENDING_SOON`: schedule the cheapest moments in 3-5 turns.
 - `EMPTY_POLICY_SLOT`, `NO_CIVIC`, `NO_RESEARCH`: fill them now.
+- `POLICY_UPGRADE`: cards are free this turn and an unslotted one has an empty or clearly
+  weaker slot: read it (and the card it replaces, if any) and `set_policies` now.
+- `GOVERNMENT_AVAILABLE`: compare slots and bonus now; switch when a civic completes, or
+  write in the plan why not.
 - `GOVERNOR_POINT_IDLE`: appoint or promote a governor now.
 - `GREAT_PERSON_IDLE`: activate it or move it to a free slot.
 - `NEW_UNIT`: marching orders before any skip. `IDLE_BUILDER`: a job this turn.
