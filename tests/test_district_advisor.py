@@ -21,10 +21,11 @@ from civ_mcp.game_state import GameState
 FAKE = r"""
 Game = {GetLocalPlayer = function() return 0 end}
 Locale = {Lookup = function(s) return s end}
-Players = {[0] = {GetTechs = function() return {HasTech = function() return true end} end}}
+Players = {[0] = {GetTechs = function() return {HasTech = function() return TECH_KNOWN end} end}}
 CityOperationTypes = {BUILD = 1, PARAM_DISTRICT_TYPE = 2}
 CALLS = {}
-ENGINE_SCIENCE = {["20,28"] = 4, ["26,30"] = 3}
+ENGINE_SCIENCE = {["20,28"] = 4, ["26,30"] = 3, ["24,29"] = 2, ["22,27"] = 1, ["18,27"] = 3}
+TECH_KNOWN = true
 
 CityManager = {}
 function CityManager.GetCity()
@@ -85,10 +86,11 @@ GameInfo.Terrains = {[0] = {Name = "Plains"}}
 GameInfo.Features = {
     [10] = {FeatureType = "FEATURE_GEOTHERMAL_FISSURE", Name = "Geothermal Fissure", NaturalWonder = false},
     [11] = {FeatureType = "FEATURE_GIANTS_CAUSEWAY", Name = "Giant's Causeway", NaturalWonder = true},
+    [12] = {FeatureType = "FEATURE_JUNGLE", Name = "Rainforest", NaturalWonder = false, RemoveTech = "TECH_BRONZE_WORKING"},
 }
 GameInfo.Improvements = {}
-GameInfo.Resources = {}
-GameInfo.Technologies = {}
+GameInfo.Resources = {[7] = {ResourceType = "RESOURCE_IRON", Name = "Iron"}}
+GameInfo.Technologies = {TECH_BRONZE_WORKING = {Index = 3, Name = "Bronze Working"}}
 
 local function plot(o)
     o = o or {}
@@ -104,7 +106,8 @@ local function plot(o)
     function p:GetTerrainType() return 0 end
     function p:GetDistrictType() return -1 end
     function p:GetImprovementType() return -1 end
-    function p:GetResourceType() return -1 end
+    function p:GetResourceType() return o.resource or -1 end
+    function p:IsCoastalLand() return false end
     function p:GetWonderType() return -1 end
     if HAS_ENGINE then
         function p:GetAdjacencyYield(pid, cid, dIdx, yIdx)
@@ -120,9 +123,15 @@ PLOTS = {}
 PLOTS[28 * 100 + 20] = plot({x = 20, y = 28})
 PLOTS[30 * 100 + 26] = plot({x = 26, y = 30})
 PLOTS[31 * 100 + 22] = plot({x = 22, y = 31, water = true})
+PLOTS[29 * 100 + 24] = plot({x = 24, y = 29, feature = 12})
+PLOTS[27 * 100 + 22] = plot({x = 22, y = 27, resource = 7})
+PLOTS[27 * 100 + 18] = plot({x = 18, y = 27})
 local NEIGH = {}
 NEIGH["20,28"] = {plot(), plot(), plot(), plot(), plot(), plot()}
 NEIGH["22,31"] = {plot(), plot(), plot(), plot(), plot(), plot()}
+NEIGH["24,29"] = {plot(), plot(), plot(), plot(), plot(), plot()}
+NEIGH["22,27"] = {plot(), plot(), plot(), plot(), plot(), plot()}
+NEIGH["18,27"] = {plot(), plot(), plot(), plot(), plot(), plot()}
 NEIGH["26,30"] = {
     plot({x = 26, y = 31, feature = 10}),
     plot({x = 27, y = 30, mountain = true}),
@@ -149,6 +158,8 @@ def _run(
     targets: str = BOTH_TILES,
     engine: bool = True,
     district_type: str = "DISTRICT_CAMPUS",
+    tech_known: bool = True,
+    prelude: str = "",
 ) -> tuple[list[str], str]:
     """Run the generated advisor Lua. Returns (printed lines, engine calls)."""
     lupa = pytest.importorskip("lupa.lua51")
@@ -157,6 +168,8 @@ def _run(
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(f"HAS_ENGINE = {'true' if engine else 'false'}")
     lua.execute(FAKE)
+    lua.execute(f"TECH_KNOWN = {'true' if tech_known else 'false'}")
+    lua.execute(prelude)
     lua.execute(f"POP = {pop}")
     lua.execute("DISTS = {" + ", ".join(str(d) for d in districts) + "}")
     lua.execute(f"CAN_PRODUCE = {'true' if can_produce else 'false'}")
@@ -294,6 +307,89 @@ def test_query_wires_engine_call_with_pcall_and_fallback():
 def test_invalid_district_type_rejected():
     with pytest.raises(ValueError):
         lq.build_district_advisor_query(65536, "DISTRICT_CAMPUS]; os.exit()")
+
+
+# Blocked tiles ----------------------------------------------------------------
+
+# Placeable (20,28); blocked (24,29) rainforest, (22,27) iron, (18,27) plain.
+SPLIT = 'CityOperationResults = {PLOTS = "PLOTS", BLOCKED_PLOTS = "BLOCKED_PLOTS"}'
+SPLIT_TARGETS = "{PLOTS = {2820}, BLOCKED_PLOTS = {2924, 2722, 2718}}"
+
+
+def test_blocked_tiles_are_not_placeable():
+    lines, _ = _run(prelude=SPLIT, targets=SPLIT_TARGETS, tech_known=False)
+    places = _places(lines)
+    placeable = [(p.x, p.y) for p in places if p.blocked_reason is None]
+    assert placeable == [(20, 28)]
+    # Placeable first, then blocked by engine value
+    assert [(p.x, p.y) for p in places] == [(20, 28), (18, 27), (24, 29), (22, 27)]
+
+
+def test_blocked_reason_names_the_tech_or_resource_in_the_way():
+    lines, _ = _run(prelude=SPLIT, targets=SPLIT_TARGETS, tech_known=False)
+    reasons = {(p.x, p.y): p.blocked_reason for p in _places(lines) if p.blocked_reason}
+    assert reasons[(24, 29)] == "needs Bronze Working to clear Rainforest"
+    assert reasons[(22, 27)] == "resource Iron in the way"
+    assert reasons[(18, 27)] == "blocked"
+
+
+def test_feature_reason_needs_the_tech_to_be_missing():
+    # With the tech known, the rainforest reason is no longer the tech
+    lines, _ = _run(prelude=SPLIT, targets=SPLIT_TARGETS, tech_known=True)
+    reasons = {(p.x, p.y): p.blocked_reason for p in _places(lines) if p.blocked_reason}
+    assert reasons[(24, 29)] == "blocked"
+
+
+def test_blocked_tiles_keep_adjacency_and_are_marked_in_narration():
+    lines, _ = _run(prelude=SPLIT, targets=SPLIT_TARGETS, tech_known=False)
+    places = _places(lines)
+    blocked = next(p for p in places if (p.x, p.y) == (24, 29))
+    assert blocked.adjacency == {"science": 2}
+    out = nr.narrate_district_advisor(places, "DISTRICT_CAMPUS")
+    assert out.index("#1 (20,28)") < out.index("BLOCKED (24,29)")
+    assert (
+        "BLOCKED (24,29) Adj: +2 (2 science) - Plains Rainforest"
+        " - needs Bronze Working to clear Rainforest"
+    ) in out
+    assert "#2" not in out
+    assert not any(d in out for d in UNICODE_DASHES)
+
+
+def test_only_blocked_tiles_reports_them_instead_of_no_tiles():
+    lines, _ = _run(
+        prelude=SPLIT, targets="{PLOTS = {}, BLOCKED_PLOTS = {2924}}", tech_known=False
+    )
+    assert not any(line.startswith("ERR:") for line in lines)
+    places = _places(lines)
+    assert [(p.x, p.y, p.blocked_reason) for p in places] == [
+        (24, 29, "needs Bronze Working to clear Rainforest")
+    ]
+    out = nr.narrate_district_advisor(places, "DISTRICT_CAMPUS")
+    assert out.startswith("No placeable tiles for DISTRICT_CAMPUS right now.")
+    assert lines[-1] == lq.SENTINEL
+
+
+def test_cap_wins_over_a_blocked_only_result():
+    lines, _ = _run(
+        prelude=SPLIT,
+        districts=(0, 2, 4),
+        targets="{PLOTS = {}, BLOCKED_PLOTS = {2924}}",
+    )
+    assert lines[0].startswith("ERR:DISTRICT_CAP|")
+
+
+def test_blocked_list_is_skipped_when_plots_constant_is_missing():
+    # Old-shape result without PLOTS in the constants: the plain list still counts
+    lines, _ = _run(
+        prelude='CityOperationResults = {BLOCKED_PLOTS = "BLOCKED_PLOTS"}',
+        targets="{[0] = {2820}, BLOCKED_PLOTS = {2924}}",
+        tech_known=False,
+    )
+    places = _places(lines)
+    assert [(p.x, p.y, p.blocked_reason is None) for p in places] == [
+        (20, 28, True),
+        (24, 29, False),
+    ]
 
 
 # Parser -----------------------------------------------------------------------

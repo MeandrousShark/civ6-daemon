@@ -1691,24 +1691,39 @@ def narrate_dedications(status: lq.DedicationStatus) -> str:
     return "\n".join(lines)
 
 
+def _district_tile_text(p: lq.DistrictPlacement) -> str:
+    adj_parts = [f"{v} {k}" for k, v in p.adjacency.items()]
+    adj_str = ", ".join(adj_parts) if adj_parts else "no adjacency"
+    cover = ""
+    if p.regional_range > 0:
+        cover = (
+            f" - covers {p.covers} of our {p.our_cities} cities"
+            f" within {p.regional_range}"
+        )
+    return f"Adj: +{p.total_adjacency} ({adj_str}) - {p.terrain_desc}{cover}"
+
+
 def narrate_district_advisor(
     placements: list[lq.DistrictPlacement], district_type: str
 ) -> str:
     if not placements:
         return f"No valid placement tiles for {district_type}."
-    lines = [f"{district_type} placement options ({len(placements)} tiles):"]
-    for i, p in enumerate(placements, 1):
-        adj_parts = [f"{v} {k}" for k, v in p.adjacency.items()]
-        adj_str = ", ".join(adj_parts) if adj_parts else "no adjacency"
-        cover = ""
-        if p.regional_range > 0:
-            cover = (
-                f" - covers {p.covers} of our {p.our_cities} cities"
-                f" within {p.regional_range}"
-            )
+    placeable = [p for p in placements if p.blocked_reason is None]
+    blocked = [p for p in placements if p.blocked_reason is not None]
+    if placeable:
+        lines = [f"{district_type} placement options ({len(placeable)} tiles):"]
+    else:
+        lines = [f"No placeable tiles for {district_type} right now."]
+    for i, p in enumerate(placeable, 1):
+        lines.append(f"  #{i} ({p.x},{p.y}) {_district_tile_text(p)}")
+    if blocked:
         lines.append(
-            f"  #{i} ({p.x},{p.y}) Adj: +{p.total_adjacency} ({adj_str}) - {p.terrain_desc}{cover}"
+            f"Blocked ({len(blocked)} tiles, refused until the reason clears):"
         )
+        for p in blocked:
+            lines.append(
+                f"  BLOCKED ({p.x},{p.y}) {_district_tile_text(p)} - {p.blocked_reason}"
+            )
     return "\n".join(lines)
 
 

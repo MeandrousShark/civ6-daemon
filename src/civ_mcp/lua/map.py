@@ -588,6 +588,30 @@ print("{SENTINEL}")
     )
 
 
+# Splits CityManager.GetOperationTargets into placeable and blocked plot indices.
+# PLOTS are placeable now; BLOCKED_PLOTS need a tech or a feature/resource removed
+# first. If the PLOTS constant is missing, every list except BLOCKED_PLOTS counts
+# as placeable.
+_LUA_SPLIT_TARGETS = """
+local placeKey = CityOperationResults and CityOperationResults.PLOTS
+local blockKey = CityOperationResults and CityOperationResults.BLOCKED_PLOTS
+local plotIndices, blockedIndices = {}, {}
+local function addIndices(dest, list)
+    if type(list) == "table" then
+        for _, idx in ipairs(list) do table.insert(dest, idx) end
+    end
+end
+if placeKey ~= nil then
+    addIndices(plotIndices, targets[placeKey])
+else
+    for k, v in pairs(targets) do
+        if k ~= blockKey then addIndices(plotIndices, v) end
+    end
+end
+if blockKey ~= nil then addIndices(blockedIndices, targets[blockKey]) end
+"""
+
+
 def build_district_advisor_query(city_id: int, district_type: str) -> str:
     """Find valid tiles for a district and rank them by engine adjacency (InGame context).
 
@@ -596,6 +620,7 @@ def build_district_advisor_query(city_id: int, district_type: str) -> str:
     formulas are only a fallback for when that call is missing or errors.
     When no tile is valid and the city is at its specialty district cap, the
     result is ERR:DISTRICT_CAP rather than a generic no-tiles error.
+    Tiles the engine refuses for now come back as DBLOCK lines with a reason.
     """
     lua_ident(district_type, "district_type")
     return f"""
@@ -624,14 +649,9 @@ if targets == nil then
     if atCap then {_bail_lua("capMsg")} end
     {_bail("ERR:NO_TARGETS|No valid placement targets found")}
 end
-local plotIndices = {{}}
-for k, v in pairs(targets) do
-    if type(v) == "table" then
-        for _, idx in ipairs(v) do table.insert(plotIndices, idx) end
-    end
-end
-if #plotIndices == 0 then
-    if atCap then {_bail_lua("capMsg")} end
+{_LUA_SPLIT_TARGETS}
+if #plotIndices == 0 and atCap then {_bail_lua("capMsg")} end
+if #plotIndices == 0 and #blockedIndices == 0 then
     {_bail("ERR:NO_TILES|No valid placement tiles found")}
 end
 -- Yields this district's adjacency rows can give, deduplicated (e.g. YIELD_SCIENCE)
@@ -670,12 +690,30 @@ if regRange > 0 then
         end
     end)
 end
-local results = {{}}
+local results, blockedResults = {{}}, {{}}
 local dType = "{district_type}"
 -- Coast districts (Harbor, Water Park) are placed on water; land districts skip it
 local dCoast = dist.Coast == true or dist.Coast == 1
-for _, pIdx in ipairs(plotIndices) do
-    local plot = Map.GetPlotByIndex(pIdx)
+-- Why the engine refuses a blocked tile right now
+local function blockReason(plot)
+    local fIdx = plot:GetFeatureType()
+    local fInfo = fIdx >= 0 and GameInfo.Features[fIdx] or nil
+    if fInfo and fInfo.RemoveTech then
+        local rt = GameInfo.Technologies[fInfo.RemoveTech]
+        if rt and not pTech:HasTech(rt.Index) then
+            return "needs " .. Locale.Lookup(rt.Name) .. " to clear " .. Locale.Lookup(fInfo.Name)
+        end
+    end
+    local rIdx = plot:GetResourceType()
+    local rInfo = rIdx >= 0 and GameInfo.Resources[rIdx] or nil
+    if rInfo then return "resource " .. Locale.Lookup(rInfo.Name) .. " in the way" end
+    return "blocked"
+end
+local candidates = {{}}
+for _, pIdx in ipairs(plotIndices) do table.insert(candidates, {{idx = pIdx, blocked = false}}) end
+for _, pIdx in ipairs(blockedIndices) do table.insert(candidates, {{idx = pIdx, blocked = true}}) end
+for _, cand in ipairs(candidates) do
+    local plot = Map.GetPlotByIndex(cand.idx)
     if plot and (dCoast or not plot:IsWater()) and not plot:IsImpassable() and not plot:IsMountain() then
         local px, py = plot:GetX(), plot:GetY()
         local adj_s, adj_p, adj_g, adj_f, adj_c = 0, 0, 0, 0, 0
@@ -777,13 +815,24 @@ for _, pIdx in ipairs(plotIndices) do
             end
             cover = cnt .. "/" .. #ourCityXY .. "/" .. regRange
         end
-        table.insert(results, {{x=px, y=py, total=total, yields=table.concat(parts, ";"), terrain=terrain, cover=cover}})
+        local row = {{x=px, y=py, total=total, yields=table.concat(parts, ";"), terrain=terrain, cover=cover}}
+        if cand.blocked then
+            row.reason = blockReason(plot)
+            table.insert(blockedResults, row)
+        else
+            table.insert(results, row)
+        end
     end
 end
 table.sort(results, function(a, b) return a.total > b.total end)
 for i = 1, math.min(#results, 10) do
     local r = results[i]
     print("DPLOT|" .. r.x .. "," .. r.y .. "|" .. string.format("%d", r.total) .. "|" .. r.yields .. "|" .. r.terrain .. "|" .. r.cover)
+end
+table.sort(blockedResults, function(a, b) return a.total > b.total end)
+for i = 1, math.min(#blockedResults, 10) do
+    local r = blockedResults[i]
+    print("DBLOCK|" .. r.x .. "," .. r.y .. "|" .. string.format("%d", r.total) .. "|" .. r.yields .. "|" .. r.terrain .. "|" .. r.cover .. "|" .. r.reason)
 end
 print("{SENTINEL}")
 """
@@ -795,6 +844,7 @@ def build_wonder_advisor_query(city_id: int, wonder_name: str) -> str:
     Uses CityManager.GetOperationTargets with PARAM_BUILDING_TYPE — the same API
     used by the game UI — so all terrain/river/coast/feature constraints are enforced
     automatically. Ranks tiles by how much productive value is lost (lower = better choice).
+    Only placeable tiles (PLOTS) are listed; BLOCKED_PLOTS are left out.
     """
     lua_ident(wonder_name, "wonder_name")
     return f"""
@@ -809,12 +859,7 @@ end
 local targets = CityManager.GetOperationTargets(pCity, CityOperationTypes.BUILD,
   {{[CityOperationTypes.PARAM_BUILDING_TYPE] = brow.Hash}})
 if targets == nil then {_bail("ERR:NO_TARGETS|No valid placement targets found")} end
-local plotIndices = {{}}
-for k, v in pairs(targets) do
-  if type(v) == "table" then
-    for _, idx in ipairs(v) do table.insert(plotIndices, idx) end
-  end
-end
+{_LUA_SPLIT_TARGETS}
 if #plotIndices == 0 then {_bail("ERR:NO_TILES|No valid placement tiles found")} end
 local results = {{}}
 for _, pIdx in ipairs(plotIndices) do
@@ -1695,35 +1740,49 @@ def parse_empire_resources_response(
     return stockpiles, owned, nearby, luxuries, control
 
 
+def _district_placement(
+    parts: list[str], blocked_reason: str | None
+) -> DistrictPlacement:
+    x_str, y_str = parts[1].split(",")
+    adjacency: dict[str, int] = {}
+    for item in parts[3].split(";"):
+        key, sep, val = item.partition("=")
+        if sep and int(val) > 0:
+            adjacency[key] = int(val)
+    regional_range = covers = our_cities = 0
+    cover = parts[5].split("/") if len(parts) >= 6 else []
+    if len(cover) == 3:
+        covers, our_cities, regional_range = (int(v) for v in cover)
+    return DistrictPlacement(
+        x=int(x_str),
+        y=int(y_str),
+        adjacency=adjacency,
+        total_adjacency=int(parts[2]),
+        terrain_desc=parts[4],
+        regional_range=regional_range,
+        covers=covers,
+        our_cities=our_cities,
+        blocked_reason=blocked_reason,
+    )
+
+
 def parse_district_advisor_response(lines: list[str]) -> list[DistrictPlacement]:
-    """Parse DPLOT|x,y|total|yield=N;yield=N|terrain lines from build_district_advisor_query."""
+    """Parse DPLOT and DBLOCK lines from build_district_advisor_query.
+
+    DPLOT lines are placeable tiles. DBLOCK lines (x,y|total|yields|terrain|cover|reason)
+    are tiles the engine refuses for now; they carry blocked_reason and follow the
+    placeable ones.
+    """
     results: list[DistrictPlacement] = []
     for line in lines:
         if line.startswith("DPLOT|"):
             parts = line.split("|", 5)
             if len(parts) >= 5:
-                x_str, y_str = parts[1].split(",")
-                adjacency: dict[str, int] = {}
-                for item in parts[3].split(";"):
-                    key, sep, val = item.partition("=")
-                    if sep and int(val) > 0:
-                        adjacency[key] = int(val)
-                regional_range = covers = our_cities = 0
-                cover = parts[5].split("/") if len(parts) == 6 else []
-                if len(cover) == 3:
-                    covers, our_cities, regional_range = (int(v) for v in cover)
-                results.append(
-                    DistrictPlacement(
-                        x=int(x_str),
-                        y=int(y_str),
-                        adjacency=adjacency,
-                        total_adjacency=int(parts[2]),
-                        terrain_desc=parts[4],
-                        regional_range=regional_range,
-                        covers=covers,
-                        our_cities=our_cities,
-                    )
-                )
+                results.append(_district_placement(parts, None))
+        elif line.startswith("DBLOCK|"):
+            parts = line.split("|", 6)
+            if len(parts) == 7:
+                results.append(_district_placement(parts, parts[6]))
     return results
 
 

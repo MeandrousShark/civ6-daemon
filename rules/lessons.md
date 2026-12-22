@@ -40,6 +40,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   Democracy's civic was open from T208 and started only at T214. Check: when the prompt fires,
   compare slots, bonus and penalty with the current government; queue a government's civic the
   turn it opens.
+- **A district on rainforest, woods or marsh needs the tech that clears the feature.** Scotland
+  T28 (user): bought a rainforest Campus tile for 80g, unusable until Bronze Working. Check:
+  `CityManager.GetOperationTargets` puts the tile in `PLOTS`, not `BLOCKED_PLOTS`, before
+  spending gold on it; an owned improved resource tile is blocked too.
 - **Read a Great General/Admiral's aura before retiring it**; at war the aura usually
   beats activation. India T210 (Samori Toure). Check: passives in `get_great_people`.
 - **Read a Great Person's effect in one call, pick the tile, then activate in the next.**
@@ -89,6 +93,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   demolished on the wrong tile), T219 (El Greco painted in the wrong museum after a blocked
   move). Check: the unit's x,y equals the target before `improve`, `remove_improvement` or
   `activate`.
+- **Never end a unit's turn on a floodplain when another tile will do.** Scotland T30: a flood took
+  60 HP off a healthy warrior parked at (63,20). Check: the parking tile's feature is not
+  FLOODPLAINS; civilians too.
 - **Re-issue multi-turn moves each turn** for units not under plan marches. Rome T27.
 - **Drive scouts by hand.** Auto-explore walks into camps and stalls near foreign units.
 - **`unit_action attack` always attacks; never call it just to read the estimate.** Use

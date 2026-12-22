@@ -1172,6 +1172,9 @@ class DistrictPlacement:
     )
     covers: int = 0  # our cities within regional_range of this tile
     our_cities: int = 0
+    # Set when the engine refuses the tile for now (e.g. "needs Bronze Working
+    # to clear Rainforest"); None means placeable.
+    blocked_reason: str | None = None
 
 
 @dataclass

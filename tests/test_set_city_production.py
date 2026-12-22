@@ -84,3 +84,37 @@ class TestSetCityProductionVerification:
         gs.conn = _ThrowingConn()
         result = asyncio.run(gs.set_city_production(65536, "UNIT", "UNIT_WARRIOR"))
         assert result == "PRODUCING|UNIT_WARRIOR|2 turns"
+
+
+class TestDistrictHintBlockedTiles:
+    """The failed-district hint gives a blocked tile's reason and lists placeable tiles only."""
+
+    _PRODUCE = ["MAYBE:PRODUCING|DISTRICT_CAMPUS|canStart=false"]
+    _VERIFY = [["NOT_SET|current=nil|expected=DISTRICT_CAMPUS"]]
+    _PLACEABLE = "DPLOT|20,28|4|science=4|Plains"
+    _BLOCKED = (
+        "DBLOCK|24,29|2|science=2|Plains Rainforest||"
+        "needs Bronze Working to clear Rainforest"
+    )
+
+    def _run_hint(self, advisor: list[str]) -> str:
+        gs = _gs(write_lines=[self._PRODUCE, advisor], read_lines=self._VERIFY)
+        gs._advisor_calls_this_turn = 0
+        gs._advisor_budget_warning = None
+        return asyncio.run(
+            gs.set_city_production(65536, "DISTRICT", "DISTRICT_CAMPUS", 24, 29)
+        )
+
+    def test_blocked_tried_tile_says_why_and_alternatives_are_placeable(self):
+        result = self._run_hint([self._PLACEABLE, self._BLOCKED])
+        assert (
+            "Tile (24,29) is blocked: needs Bronze Working to clear Rainforest."
+            in result
+        )
+        assert "Valid tiles: (20,28) Adj +4." in result
+        assert "(24,29) Adj" not in result
+
+    def test_only_blocked_tiles_gives_no_valid_tiles_list(self):
+        result = self._run_hint([self._BLOCKED])
+        assert "is blocked: needs Bronze Working" in result
+        assert "Valid tiles" not in result

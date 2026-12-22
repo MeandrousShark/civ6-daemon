@@ -1579,12 +1579,23 @@ class GameState:
                             placements = await self.get_district_advisor(
                                 city_id, item_name
                             )
-                            if isinstance(placements, list) and placements:
-                                alts = ", ".join(
-                                    f"({p.x},{p.y}) Adj +{p.total_adjacency}"
-                                    for p in placements[:5]
-                                )
-                                hint += f" Valid tiles: {alts}."
+                            if isinstance(placements, list):
+                                tried = (target_x, target_y)
+                                for p in placements:
+                                    if p.blocked_reason and (p.x, p.y) == tried:
+                                        hint += (
+                                            f" Tile ({p.x},{p.y}) is blocked:"
+                                            f" {p.blocked_reason}."
+                                        )
+                                placeable = [
+                                    p for p in placements if p.blocked_reason is None
+                                ]
+                                if placeable:
+                                    alts = ", ".join(
+                                        f"({p.x},{p.y}) Adj +{p.total_adjacency}"
+                                        for p in placeable[:5]
+                                    )
+                                    hint += f" Valid tiles: {alts}."
                         except Exception:
                             pass
                         hint += " Use get_district_advisor for details."
@@ -2613,7 +2624,11 @@ class GameState:
     async def get_district_advisor(
         self, city_id: int, district_type: str
     ) -> list[lq.DistrictPlacement] | str:
-        """Returns placements list, or an error string if placement is impossible."""
+        """Returns placements list, or an error string if placement is impossible.
+
+        Placeable tiles come first. Tiles the engine refuses for now follow with
+        blocked_reason set; callers must not treat those as placeable.
+        """
         hard_err, soft_warn = self._advisor_budget_check()
         if hard_err:
             return hard_err
