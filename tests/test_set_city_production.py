@@ -43,6 +43,18 @@ class TestSetCityProductionVerification:
         )
         assert result == "PRODUCING|BUILDING_MONUMENT|6 turns"
 
+    def test_ok_path_keeps_placed_wonder_note(self):
+        """A resumed wonder's tile note is appended to the OK text and kept on verify."""
+        note = "|already placed at (63,14), resumed"
+        gs = _gs(
+            write_lines=[[f"OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{note}"]],
+            read_lines=[["CONFIRMED|3 turns"]],
+        )
+        result = asyncio.run(
+            gs.set_city_production(65536, "BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20)
+        )
+        assert result == f"PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{note}"
+
     def test_ok_path_silent_failure(self):
         """Lua returns OK but verify reads NOT_SET → SILENT_FAILURE error."""
         gs = _gs(

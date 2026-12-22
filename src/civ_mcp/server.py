@@ -2153,7 +2153,7 @@ async def set_city_production(
         city_id: City ID (from get_cities output) or city name
         item_type: UNIT, BUILDING, DISTRICT, or PROJECT
         item_name: e.g. UNIT_WARRIOR, BUILDING_MONUMENT, DISTRICT_CAMPUS, PROJECT_LAUNCH_EARTH_SATELLITE
-        target_x: X coordinate for district/wonder placement (required for districts — use get_district_advisor to find best tile)
+        target_x: X coordinate for district/wonder placement (required for districts - use get_district_advisor to find best tile; a wonder already placed unfinished in this city resumes without it)
         target_y: Y coordinate for district/wonder placement
 
     Tip: call get_cities first to see your cities and their IDs.

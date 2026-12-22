@@ -262,3 +262,132 @@ def test_listing_parses_faith_and_narrates_it() -> None:
     text = nr.narrate_city_production(options)
     assert "UNIT_APOSTLE (cost 200, 3 turns, buy: 580 faith)" in text
     assert "buy: 300g" in text
+
+
+def _wonder_overrides(placed: bool = True, done: bool = False) -> str:
+    """Map stub: city plot 1 holds wonder 7 at (63,14) (unfinished unless done); plot 2 is empty."""
+    wonder = 7 if placed else -1
+    return f"""
+GameInfo.Buildings.BUILDING_STATUE_LIBERTY = {{BuildingType = "BUILDING_STATUE_LIBERTY", Hash = 301, Index = 7, Cost = 1000, PurchaseYield = "YIELD_GOLD", IsWonder = true}}
+GameInfo.Districts.DISTRICT_CAMPUS = {{DistrictType = "DISTRICT_CAMPUS", Hash = 401, Index = 3}}
+local function plot(x, y, wonder, done)
+    return {{GetX = function() return x end, GetY = function() return y end,
+        GetWonderType = function() return wonder end, IsWonderComplete = function() return done end}}
+end
+local PLOTS = {{[1] = plot(63, 14, {wonder}, {str(done).lower()}), [2] = plot(64, 14, -1, true)}}
+Map = {{
+    GetCityPlots = function() return {{GetPurchasedPlots = function() return {{1, 2}} end}} end,
+    GetPlotByIndex = function(i) return PLOTS[i] end,
+}}
+CityManager.RequestOperation = function(_, _, tp)
+    print("REQ|" .. tostring(tp.OP_X) .. "|" .. tostring(tp.OP_Y))
+end
+"""
+
+
+_LIBERTY_NOTE = "|already placed at (63,14), resumed"
+
+
+def _produce_item(item_type: str, item_name: str, x=None, y=None, overrides="") -> list[str]:
+    return _run(lq.build_produce_item(65536, item_type, item_name, x, y), overrides)
+
+
+@needs_lua
+def test_placed_wonder_resumes_without_coordinates() -> None:
+    lines = _produce_item("BUILDING", "BUILDING_STATUE_LIBERTY", overrides=_wonder_overrides())
+    assert "REQ|nil|nil" in lines
+    assert f"OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{_LIBERTY_NOTE}" in lines
+    assert not any(line.startswith("ERR:") for line in lines)
+
+
+@needs_lua
+def test_placed_wonder_ignores_other_coordinates_and_names_its_tile() -> None:
+    lines = _produce_item(
+        "BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20, _wonder_overrides()
+    )
+    assert "REQ|nil|nil" in lines
+    assert f"OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{_LIBERTY_NOTE}" in lines
+
+
+@needs_lua
+def test_placed_wonder_with_matching_coordinates_resumes_too() -> None:
+    lines = _produce_item(
+        "BUILDING", "BUILDING_STATUE_LIBERTY", 63, 14, _wonder_overrides()
+    )
+    assert "REQ|nil|nil" in lines
+    assert f"OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{_LIBERTY_NOTE}" in lines
+
+
+@needs_lua
+def test_unplaced_wonder_without_coordinates_is_refused() -> None:
+    lines = _produce_item(
+        "BUILDING", "BUILDING_STATUE_LIBERTY", overrides=_wonder_overrides(placed=False)
+    )
+    assert any(
+        line.startswith("ERR:MISSING_COORDS|BUILDING_STATUE_LIBERTY is a wonder")
+        for line in lines
+    )
+    assert not any(line.startswith("REQ|") for line in lines)
+
+
+@needs_lua
+def test_finished_wonder_is_not_resumed() -> None:
+    lines = _produce_item(
+        "BUILDING", "BUILDING_STATUE_LIBERTY", overrides=_wonder_overrides(done=True)
+    )
+    assert any(line.startswith("ERR:MISSING_COORDS|") for line in lines)
+    assert not any(line.startswith("REQ|") for line in lines)
+
+
+@needs_lua
+def test_unplaced_wonder_with_coordinates_is_placed_there() -> None:
+    lines = _produce_item(
+        "BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20, _wonder_overrides(placed=False)
+    )
+    assert "REQ|70|20" in lines
+    assert "OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns" in lines
+
+
+@needs_lua
+def test_ordinary_building_is_unchanged() -> None:
+    lines = _produce_item("BUILDING", "BUILDING_SHRINE", overrides=_wonder_overrides())
+    assert "REQ|nil|nil" in lines
+    assert "OK:PRODUCING|BUILDING_SHRINE|3 turns" in lines
+    lines = _produce_item("BUILDING", "BUILDING_SHRINE", 70, 20, _wonder_overrides())
+    assert "REQ|70|20" in lines
+    assert "OK:PRODUCING|BUILDING_SHRINE|3 turns" in lines
+
+
+@needs_lua
+def test_district_keeps_its_coordinates_and_no_note() -> None:
+    lines = _produce_item("DISTRICT", "DISTRICT_CAMPUS", 70, 20, _wonder_overrides())
+    assert "REQ|70|20" in lines
+    assert "OK:PRODUCING|DISTRICT_CAMPUS|3 turns" in lines
+    assert not any(line.startswith("ERR:") for line in lines)
+
+
+@needs_lua
+def test_placed_wonder_result_reaches_the_caller_with_its_tile() -> None:
+    lines = _produce_item("BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20, _wonder_overrides())
+    gs = GameState.__new__(GameState)
+    gs.conn = _StubConn(
+        write_lines=[lines],
+        read_lines=[["CONFIRMED|3 turns"]],
+    )
+    result = asyncio.run(
+        gs.set_city_production(65536, "BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20)
+    )
+    assert result == f"PRODUCING|BUILDING_STATUE_LIBERTY|3 turns{_LIBERTY_NOTE}"
+
+
+@needs_lua
+def test_failed_plot_scan_falls_back_to_the_old_rules() -> None:
+    broken = (
+        _wonder_overrides(placed=True)
+        + "Map = {GetCityPlots = function() error('no plots') end}\n"
+    )
+    lines = _produce_item("BUILDING", "BUILDING_STATUE_LIBERTY", 70, 20, broken)
+    assert "REQ|70|20" in lines
+    assert "OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns" in lines
+    lines = _produce_item("BUILDING", "BUILDING_STATUE_LIBERTY", overrides=broken)
+    assert any(line.startswith("ERR:MISSING_COORDS|") for line in lines)

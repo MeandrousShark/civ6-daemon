@@ -549,7 +549,9 @@ def build_produce_item(
 
     item_type is UNIT/BUILDING/DISTRICT, item_name is e.g. UNIT_WARRIOR.
     Uses .Hash for item refs and VALUE_REPLACE_AT position 0 to replace current production.
-    For districts, pass target_x/target_y to specify placement tile.
+    For districts, pass target_x/target_y to specify placement tile. A wonder needs them
+    too, unless this city already has it placed and unfinished: then it resumes without
+    coordinates and the output names its tile.
     """
     lua_ident(item_name, "item_name")
     itype = item_type.upper()
@@ -564,11 +566,37 @@ def build_produce_item(
             f'print("{SENTINEL}")'
         )
     # Extra params for district placement
+    has_xy = target_x is not None and target_y is not None
     xy_params = ""
     xy_check_params = ""
-    if target_x is not None and target_y is not None:
+    if has_xy:
         xy_params = f"tParams[CityOperationTypes.PARAM_X] = {target_x}\ntParams[CityOperationTypes.PARAM_Y] = {target_y}"
         xy_check_params = f"tCheck[CityOperationTypes.PARAM_X] = {target_x}\ntCheck[CityOperationTypes.PARAM_Y] = {target_y}"
+    placed_check = ""
+    missing_coords = ""
+    if itype == "BUILDING":
+        # The engine ignores PARAM_X/Y for a wonder whose plot is already placed,
+        # so coordinates are sent only when no unfinished copy is in this city.
+        placed_check = """
+if item.IsWonder then
+    pcall(function()
+        for _, idx in pairs(Map.GetCityPlots():GetPurchasedPlots(pCity)) do
+            local plot = Map.GetPlotByIndex(idx)
+            if plot and plot:GetWonderType() == item.Index and not plot:IsWonderComplete() then
+                placed = plot
+                return
+            end
+        end
+    end)
+end
+if placed then placedNote = "|already placed at (" .. placed:GetX() .. "," .. placed:GetY() .. "), resumed" end
+"""
+        if has_xy:
+            xy_params = f"if not placed then\n{xy_params}\nend"
+            xy_check_params = f"if not placed then\n{xy_check_params}\nend"
+        else:
+            msg = f"ERR:MISSING_COORDS|{item_name} is a wonder and requires target_x/target_y for placement. Use get_wonder_advisor(city_id, '{item_name}') to find valid tiles."
+            missing_coords = f"if item.IsWonder and placed == nil then {_bail(msg)} end"
     return f"""
 {_lua_get_city(city_id)}
 local item = GameInfo.{table_name}["{item_name}"]
@@ -603,13 +631,9 @@ if not bq:CanProduce(item.Hash, true) then
         )
     }
 end
-{
-        ""
-        if itype != "BUILDING" or (target_x is not None and target_y is not None)
-        else f'''if item.IsWonder then
-    {_bail(f"ERR:MISSING_COORDS|{item_name} is a wonder and requires target_x/target_y for placement. Use get_wonder_advisor(city_id, '{item_name}') to find valid tiles.")}
-end'''
-    }
+local placed, placedNote = nil, ""
+{placed_check}
+{missing_coords}
 -- Trader cap check: game silently rejects when count >= route capacity
 if "{item_name}" == "UNIT_TRADER" then
     local pTrade = Players[me]:GetTrade()
@@ -639,7 +663,7 @@ tParams[CityOperationTypes.PARAM_INSERT_MODE] = CityOperationTypes.VALUE_EXCLUSI
 CityManager.RequestOperation(pCity, CityOperationTypes.BUILD, tParams)
 if canStart then
     local turnsLeft = bq:GetTurnsLeft(item.Hash)
-    print("OK:PRODUCING|{item_name}|" .. turnsLeft .. " turns")
+    print("OK:PRODUCING|{item_name}|" .. turnsLeft .. " turns" .. placedNote)
 else
     -- The game's own failure reasons (e.g. missing strategic resource)
     pcall(function()
