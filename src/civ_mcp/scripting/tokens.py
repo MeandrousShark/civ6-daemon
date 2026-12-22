@@ -45,7 +45,7 @@ def default_transcripts_dir() -> Path:
     env = os.environ.get("CIV_TRANSCRIPTS_DIR")
     if env:
         return Path(env)
-    root = Path.home() / "Projects" / "civ6-mcp"
+    root = Path(__file__).resolve().parents[3]
     # Claude Code names the folder after the project path with / replaced by -.
     return Path.home() / ".claude" / "projects" / str(root).replace("/", "-")
 

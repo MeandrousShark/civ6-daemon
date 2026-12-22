@@ -106,6 +106,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **A coastal improvement that refuses repair was likely lost to sea level rise**; it
   needs a Flood Barrier. Rome T176-180.
 - **Never park a builder on an unescorted outer-ring tile waiting for a tech.** Rome T1.
+- **Early builder charges go to resource tiles only**, never plain farms; hold the charge until
+  the tile is owned or the tech is in. Scotland T3 (user: wheat, then the salt mine). Check: in
+  the opening, the tile of every `improve` has a resource.
 
 ## Diplomacy and threats
 
