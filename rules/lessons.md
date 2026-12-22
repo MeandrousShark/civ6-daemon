@@ -50,6 +50,11 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   England T142: Galileo (250 science per adjacent mountain) was activated in the same command
   that read his text, on a 1-mountain tile with a 3-mountain tile next door. Check: no
   `action=activate` in a command that also reads the effect.
+- **Pass on a Great Person the empire can't use.** Passing costs only part of the points and the
+  rest carries over to the next one. Scotland T128 (user): recruited Hildegard, who needs a Holy
+  Site we don't have, for 120 points when passing cost 24. Check: a city has the district the
+  ability needs before `recruit_great_person`; otherwise read the pass cost and
+  `reject_great_person`.
 - **A Great Merchant must be unspent to found a Corporation**; one that has used any charge
   can't. A suzerain city-state's copy counts toward the 3 resources. England T170 (user).
   Check: full charges, plus our copies and city-state copies, before moving the merchant.
