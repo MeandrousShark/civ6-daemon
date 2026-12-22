@@ -29,6 +29,11 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   `Locale.Lookup(GameInfo.<Table>[x].Description)` or the tool's description; `HasTech`
   before estimating turns to a tech; a buy plan needs a `buy:` price in
   `get_city_production`.
+- **Compare every unlocked policy card, not just the slotted ones, each time changes are free.**
+  England T222 (user): with 13 suzerainties, International Space Agency (Globalization) was worth
+  +1073 science and Collective Activism (Social Media) +455 culture a turn, both unused while
+  Raj and Wisselbanken held slots. Check: read the full `get_policies` output, never only the
+  slot lines, and estimate each card's yield; per-suzerain cards are +5% each.
 - **Read a Great General/Admiral's aura before retiring it**; at war the aura usually
   beats activation. India T210 (Samori Toure). Check: passives in `get_great_people`.
 - **Read a Great Person's effect in one call, pick the tile, then activate in the next.**
