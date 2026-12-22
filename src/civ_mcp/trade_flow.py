@@ -464,21 +464,24 @@ async def test_trade(
     gs: GameState, player: int, offer: list[dict], request: list[dict]
 ) -> str:
     result = ""
-    ok = False
+    close_view = False
     flow = _Flow()
     try:
         result = await _test(gs, player, offer, request, flow)
-        ok = True
+        close_view = True
     except ForeignSessionError as e:
         flow.skip_cleanup = True
         return f"Error: {e}"
     except TradeFlowError as e:
         result = f"Error: {e}"
+        close_view = True
     finally:
         warning = (
             ""
             if flow.skip_cleanup
-            else await _wrap_up(gs, player, close_view=ok, session_id=flow.session_id)
+            else await _wrap_up(
+                gs, player, close_view=close_view, session_id=flow.session_id
+            )
         )
     return result + warning
 
@@ -540,21 +543,24 @@ async def propose_trade(
     gs: GameState, player: int, offer: list[dict], request: list[dict]
 ) -> str:
     result = ""
-    ok = False
+    close_view = False
     flow = _Flow()
     try:
         result = await _propose(gs, player, offer, request, flow)
-        ok = True
+        close_view = True
     except ForeignSessionError as e:
         flow.skip_cleanup = True
         return f"Error: {e}"
     except TradeFlowError as e:
         result = f"Error: {e}"
+        close_view = True
     finally:
         warning = (
             ""
             if flow.skip_cleanup
-            else await _wrap_up(gs, player, close_view=ok, session_id=flow.session_id)
+            else await _wrap_up(
+                gs, player, close_view=close_view, session_id=flow.session_id
+            )
         )
     return result + warning
 

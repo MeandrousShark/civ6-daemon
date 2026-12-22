@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from test_trade_pending_reply import PENDING_ROW, _csv, _gs
 from trade_fakes import PROPOSED, TradeConn, response_event
 
 import civ_mcp.lua as lq
@@ -196,13 +197,89 @@ def test_cleanup_runs_when_the_trade_call_raises(no_sleep):
     assert conn.clears == 1
 
 
-def test_error_result_cleans_up_without_closing_the_view(no_sleep):
+def test_error_result_cleans_up_and_closes_the_view(no_sleep):
     conn = _equalize_conn(
         error_on={"test": "ERR:NO_DEAL_OBJECT|Failed to get working deal"}
     )
     gs = GameState(conn)  # type: ignore[arg-type]
     out = asyncio.run(gs.test_trade(3, _DEAL, _DEAL))
     assert out.startswith("Error: NO_DEAL_OBJECT")
+    assert conn.clears == 1
+    assert conn.state_calls == 1
+
+
+class _PendingReplyConn(TradeConn):
+    """The AI's reply to our send is logged as pending and never processed."""
+
+    def __init__(self, csv) -> None:
+        super().__init__()
+        self.csv = csv
+
+    async def execute_write(self, lua, timeout=5.0):
+        out = await super().execute_write(lua, timeout)
+        if 'print("SENT|"' in lua:
+            with open(self.csv, "a") as fh:
+                fh.write(PENDING_ROW)
+        return out
+
+
+def _trade(gs, mode):
+    call = gs.test_trade if mode == "test" else gs.propose_trade
+    return asyncio.run(call(3, _DEAL, _DEAL))
+
+
+@pytest.mark.parametrize("mode", ["test", "send"])
+def test_no_answer_closes_the_view_and_clears_the_deal(mode, no_sleep):
+    conn = TradeConn()
+    out = _trade(GameState(conn), mode)  # type: ignore[arg-type]
+    assert out.startswith("Error:") and "did not answer" in out
+    assert conn.clears == 1
+    assert conn.state_calls == 1
+
+
+@pytest.mark.parametrize("mode", ["test", "send"])
+def test_no_answer_with_a_pending_reply_leaves_the_view_up(mode, tmp_path, no_sleep):
+    csv = _csv(tmp_path)
+    conn = _PendingReplyConn(csv)
+    out = _trade(_gs(conn, csv), mode)
+    assert out.startswith("Error:") and "left open on purpose" in out
+    assert "close" not in conn.steps and conn.clears == 0
+    assert conn.state_calls == 0
+
+
+_UNVERIFIED_CLEANUP = {
+    "session still open": {"open_polls_after_send": 99},
+    "foreign session": {
+        "open_polls_after_send": 99,
+        "open_reply": "SESSION_OPEN|77|AI",
+    },
+    "deal not cleared": {"clear_reply": ["TRADE_CLEANED|CLEAR_FAILED"]},
+}
+
+
+@pytest.mark.parametrize("mode", ["test", "send"])
+@pytest.mark.parametrize(
+    "knobs", list(_UNVERIFIED_CLEANUP.values()), ids=list(_UNVERIFIED_CLEANUP)
+)
+def test_no_answer_leaves_the_view_alone_when_cleanup_is_not_verified(
+    mode, knobs, no_sleep
+):
+    conn = TradeConn()
+    for name, value in knobs.items():
+        setattr(conn, name, value)
+    out = _trade(GameState(conn), mode)  # type: ignore[arg-type]
+    assert out.startswith("Error:") and "WARNING" in out
+    assert conn.state_calls == 0
+
+
+@pytest.mark.parametrize("mode, step", [("test", "test"), ("send", "propose")])
+def test_unexpected_exception_cleans_up_but_leaves_the_view_alone(
+    mode, step, no_sleep
+):
+    conn = TradeConn()
+    conn.raise_on = step
+    with pytest.raises(ConnectionError):
+        _trade(GameState(conn), mode)  # type: ignore[arg-type]
     assert conn.clears == 1
     assert conn.state_calls == 0
 

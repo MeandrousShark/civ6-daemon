@@ -187,7 +187,7 @@ def test_error_line_from_the_guard_is_returned_as_error(no_sleep):
     conn.error_on = {"prepare": "ERR:NOT_MET|Have not met player 3"}
     out = asyncio.run(_gs(conn).test_trade(3, GOLD_10_RES, []))
     assert out.startswith("Error: NOT_MET: Have not met player 3")
-    assert conn.state_calls == 0
+    assert conn.state_calls == 1
 
 
 # ---------------------------------------------------------------------------
