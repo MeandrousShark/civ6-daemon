@@ -87,6 +87,9 @@ class FakeTuner:
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
             pass
+        finally:
+            # From Python 3.12.1, wait_closed() waits for open connections
+            writer.close()
 
     @staticmethod
     def _run(code: str) -> list[bytes]:
