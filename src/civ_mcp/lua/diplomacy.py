@@ -1053,18 +1053,18 @@ def parse_test_trade_response(lines: list[str]) -> TestTradeResult:
 
 
 def build_form_alliance(other_player_id: int, alliance_type: str) -> str:
-    """Form an alliance with another civilization (InGame context).
+    """Check that an alliance may be proposed; sends nothing (InGame context).
 
     alliance_type: MILITARY, RESEARCH, CULTURAL, ECONOMIC, RELIGIOUS
+
+    The first step of ``trade_flow.form_alliance``: prints ``OK:CHECKED`` when
+    every check passes, otherwise the ERR: or unsupported line.
     """
     lua_ident(alliance_type, "alliance_type")
-    alliance_key = f"ALLIANCE_{alliance_type.upper()}"
     return f"""
 {_require_feature("alliance_types")}
 local me = Game.GetLocalPlayer()
 local target = {other_player_id}
-local allianceRow = GameInfo.Alliances["{alliance_key}"]
-local type_idx = allianceRow and allianceRow.Index or 0
 local pDiplo = Players[me]:GetDiplomacy()
 if not Players[target] or not Players[target]:IsAlive() then {_bail("ERR:INVALID_PLAYER|Player not found")} end
 if not pDiplo:HasMet(target) then {_bail("ERR:NOT_MET|Have not met this civilization")} end
@@ -1079,49 +1079,38 @@ pcall(function()
     if civic then hasCivilService = Players[me]:GetCulture():HasCivic(civic.Index) end
 end)
 if not hasCivilService then {_bail("ERR:NO_CIVIC|Civil Service civic required for alliances")} end
+print("OK:CHECKED")
+print("{SENTINEL}")
+"""
+
+
+def build_alliance_outcome(
+    other_player_id: int, alliance_type: str, refused: bool
+) -> str:
+    """Print the alliance outcome from the state once the session is closed (InGame).
+
+    ``refused`` is the AI's answer to the proposal. Prints OK:ACCEPTED when the
+    alliance is formed, else OK:REJECTED for a refusal or OK:FAILED when the
+    status is unclear. The alliance type is named only in the refusal line.
+    """
+    lua_ident(alliance_type, "alliance_type")
+    return f"""
+local me = Game.GetLocalPlayer()
+local target = {other_player_id}
+local pDiplo = Players[me]:GetDiplomacy()
 local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription())
-if not DealManager.HasPendingDeal(me, target) then
-    DealManager.ClearWorkingDeal(DealDirection.OUTGOING, me, target)
-end
-local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, me, target)
-if not deal then {_bail("ERR:NO_DEAL_OBJECT|Failed to get working deal")} end
-do local ai_item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, me)
-if ai_item then ai_item:SetSubType(DealAgreementTypes.ALLIANCE) pcall(function() ai_item:SetValueType(type_idx) end) end end
-DiplomacyManager.RequestSession(me, target, "MAKE_DEAL")
-DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, me, target)
-local sid = DiplomacyManager.FindOpenSessionID(me, target)
-local result = "PROPOSED"
-if sid and sid >= 0 then
-    local ok, respDeal = pcall(function()
-        return DealManager.GetWorkingDeal(DealDirection.INCOMING, me, target)
-    end)
-    if ok and respDeal then
-        local itemCount = 0
-        pcall(function() itemCount = respDeal:GetItemCount() or 0 end)
-        if itemCount > 0 then
-            DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, me, target)
-            result = "ACCEPTED"
-        else
-            result = "REJECTED"
-        end
-    else
-        result = "REJECTED"
-    end
-    {_lua_close_diplo_session()}
-end
 local postState = Players[target]:GetDiplomaticAI():GetDiplomaticStateIndex(me)
+local refused = {"true" if refused else "false"}
 if postState == 0 then
     local aNames = {{"RESEARCH","CULTURAL","ECONOMIC","MILITARY","RELIGIOUS"}}
     local kind = ""
     local ok3, aType = pcall(function() return pDiplo:GetAllianceType(target) end)
     if ok3 and aType and aType >= 0 and aNames[aType+1] then kind = aNames[aType+1] .. " " end
     print("OK:ACCEPTED|" .. kind .. "alliance formed with " .. name)
+elseif refused then
+    print("OK:REJECTED|" .. name .. " rejected the " .. "{alliance_type}" .. " alliance proposal")
 else
-    if result == "REJECTED" then
-        print("OK:REJECTED|" .. name .. " rejected the " .. "{alliance_type}" .. " alliance proposal")
-    else
-        print("OK:FAILED|Alliance proposal sent but status unclear (state=" .. tostring(postState) .. ")")
-    end
+    print("OK:FAILED|Alliance proposal sent but status unclear (state=" .. tostring(postState) .. ")")
 end
 print("{SENTINEL}")
 """

@@ -1567,6 +1567,7 @@ async def propose_trade(
     request_open_borders: bool = False,
     joint_war_target: int = 0,
     mode: str = "send",
+    allow_last_copy: bool = False,
 ) -> str:
     """Propose a trade deal to another civilization.
 
@@ -1585,6 +1586,10 @@ async def propose_trade(
         request_open_borders: True to request their open borders
         joint_war_target: Player ID of a third civ to declare joint war against
         mode: "send" to commit the deal, "test" to preview AI's counter-offer without committing
+            (test also warns when the deal would give away our last copy of a luxury)
+        allow_last_copy: True to send a deal that gives away our last copy of a luxury
+            resource (mode="send" only). Without it a send is refused before anything is
+            sent. Strategic resources are never checked.
 
     Examples: Gift 100 gold: offer_gold=100. Trade silk for 3 gpt: offer_resources="RESOURCE_SILK", request_gold_per_turn=3.
     Mutual open borders: offer_open_borders=True, request_open_borders=True.
@@ -1655,7 +1660,9 @@ async def propose_trade(
             "offer_items": offer_items,
             "request_items": request_items,
         },
-        lambda: gs.propose_trade(other_player_id, offer_items, request_items),
+        lambda: gs.propose_trade(
+            other_player_id, offer_items, request_items, allow_last_copy
+        ),
     )
 
 

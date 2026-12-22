@@ -829,9 +829,16 @@ CASES = [
         "GetAllianceType",
         "GetAllianceLevel",
     ),
+    # Stub reach only: the game runs these as separate calls, the stub runs them
+    # in one string so the PROPOSED send is reached under the ruleset.
     _case(
         "form_alliance",
-        lambda: lq.build_form_alliance(3, "RESEARCH"),
+        lambda: lq.build_form_alliance(3, "RESEARCH")
+        + "\n"
+        + lq.build_trade_request_session(3)
+        + "\n"
+        + _OPEN_SESSION
+        + lq.build_alliance_propose(3, "RESEARCH"),
     ),
     # The deal-sending step needs the session the earlier steps opened.
     _case(

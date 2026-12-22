@@ -235,3 +235,67 @@ class TradeConn:
             self._step("snapshot")
             return self.after_snapshot
         return []
+
+
+class AllianceConn(TradeConn):
+    """TradeConn plus the alliance chunks: the check, the PROPOSED send, the outcome
+    read and the diplomacy re-read.
+
+    ``other`` is the civ proposed to; its events and answers must carry its id.
+    ``post_state`` is the diplomatic state the outcome read finds (0 is allied).
+    """
+
+    def __init__(self, other: int = 3, post_state: int = 1, states=None) -> None:
+        super().__init__()
+        self.other = other
+        self.post_state = post_state
+        self.states = [] if states is None else states
+        self.check_reply = ["OK:CHECKED"]
+        self.outcome_lua = ""
+
+    async def execute_write(self, lua, timeout=5.0):
+        if "OK:CHECKED" in lua:
+            self.steps.append("check")
+            self.writes.append(lua)
+            return self.check_reply
+        if "GameInfo.Alliances" in lua:
+            self.steps.append("propose")
+            self.writes.append(lua)
+            self.sent = True
+            self.sends.append("alliance")
+            self.last_action = PROPOSED
+            return ["TERMS|US|AGREEMENT|0|?|0", f"SENT|{PROPOSED}|2"]
+        if "local refused" in lua:
+            self.steps.append("outcome")
+            self.writes.append(lua)
+            self.outcome_lua = lua
+            return self._outcome()
+        if "checkActions" in lua:
+            self.steps.append("states")
+            if isinstance(self.states, Exception):
+                raise self.states
+            return self.states
+        if 'print("EVT|"' in lua:
+            self.steps.append("events")
+            self.writes.append(lua)
+            return self._events()
+        return await super().execute_write(lua, timeout)
+
+    def _events(self) -> list[str]:
+        lines = ["REC|1", "SES|3", "SEQ|9"]
+        if not self.sent:
+            if self.ack:
+                lines.append(ack_event(player=self.other))
+        else:
+            lines += self.response or []
+            if self.accepted and self.echo:
+                lines.append(echo_event(player=self.other))
+        return lines
+
+    def _outcome(self) -> list[str]:
+        if self.post_state == 0:
+            return ["OK:ACCEPTED|MILITARY alliance formed with Greece"]
+        if "local refused = true" in self.outcome_lua:
+            return ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"]
+        status = f"state={self.post_state}"
+        return [f"OK:FAILED|Alliance proposal sent but status unclear ({status})"]

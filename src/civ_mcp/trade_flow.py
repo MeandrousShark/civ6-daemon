@@ -15,6 +15,9 @@ processed the previous one, the way the deal screens work:
 A session is never closed while the game's log shows an AI statement of it
 queued and not yet processed: that orphans the statement and hangs the AI turn.
 
+The alliance proposal (``form_alliance``) runs the same steps: the alliance is
+the deal item, and it is accepted only when the AI's answer matches the deal as built.
+
 Waiting is done on the DiplomacyStatement events recorded by the recorder in
 ``civ_mcp.lua.trade_deal``, never on fixed sleeps or on reading the working
 deal in the same chunk that sent it.
@@ -48,12 +51,21 @@ PENDING_POLLS = 50  # extra polls while the log shows an AI reply still queued
 WRAP_PENDING_POLLS = 15
 QUEUE_SETTLE_POLLS = 6
 QUEUE_SETTLE_S = 0.4
+ALLIANCE_SETTLE_S = 1.0  # the state read can land before the game settles
+UNANSWERED_NOTE = (
+    "The AI did not answer in time, but the state re-read shows the alliance formed."
+)
+FORMED_ANYWAY = "The state re-read shows the alliance formed."
 
 _T = TypeVar("_T")
 
 
 class TradeFlowError(Exception):
     """A step failed in a way the caller should see as ``Error: <message>``."""
+
+
+class _Unanswered(TradeFlowError):
+    """The AI did not answer the alliance proposal in time."""
 
 
 def is_acknowledge(e: TradeEvent, player: int) -> bool:
@@ -332,14 +344,16 @@ class _Flow:
     skip_cleanup: bool = False
 
 
-async def _open_session(gs: GameState, player: int, flow: _Flow) -> str:
+async def _open_session(
+    gs: GameState, player: int, flow: _Flow, what: str = "trade"
+) -> str:
     """Steps 1 to 3. Returns the civ name; flow.session_id is our acknowledged session."""
     # Checked before arming (which forgets earlier log rows) and before the
     # prepare step (which closes a stale session of ours).
     stuck = await gs.pending_ai_statements()
     if stuck:
         raise ForeignSessionError(
-            "an AI reply from an earlier trade call is still queued unprocessed "
+            f"an AI reply from an earlier {what} call is still queued unprocessed "
             f"({describe_pending(stuck)}); nothing was touched, because closing "
             "its session would orphan the reply and hang the AI turn. Give the "
             "game a moment, answer it in the diplomacy screen, or reload the "
@@ -386,7 +400,7 @@ async def _open_session(gs: GameState, player: int, flow: _Flow) -> str:
     )
     if ack is None:
         raise TradeFlowError(
-            "the game did not acknowledge the trade session in time; nothing was sent"
+            f"the game did not acknowledge the {what} session in time; nothing was sent"
         )
     flow.session_id = ack.session_id
     return name
@@ -460,9 +474,72 @@ async def _wrap_up(
     return warning
 
 
+LUXURY_CLASS = "RESOURCECLASS_LUXURY"
+
+
+def _offered_resources(offer: list[dict]) -> dict[str, int]:
+    offered: dict[str, int] = {}
+    for item in offer:
+        if item.get("type") == "RESOURCE":
+            offered[item["name"]] = offered.get(item["name"], 0) + item["amount"]
+    return offered
+
+
+async def _last_copy_findings(
+    gs: GameState, offer: list[dict]
+) -> tuple[list[tuple[str, int, int]], list[str]]:
+    """Check the offered luxuries against our live stock, read before any session.
+
+    Returns (last copies, unreadable). A last copy is a luxury the offer would
+    leave us with none of, as (name, owned, offered). Strategic resources are
+    not checked. A name is unreadable when the game does not report its class,
+    or when it is a luxury whose stock it does not report.
+    """
+    offered = _offered_resources(offer)
+    if not offered:
+        return [], []
+    try:
+        lines = await gs.conn.execute_write(lq.build_luxury_copies(list(offered)))
+    except ValueError:
+        return [], list(offered)
+    counts = lq.parse_luxury_copies(lines)
+    last: list[tuple[str, int, int]] = []
+    unreadable: list[str] = []
+    for name, amount in offered.items():
+        cls, owned = counts.get(name, ("?", None))
+        if cls == "?" or (cls == LUXURY_CLASS and owned is None):
+            unreadable.append(name)
+        elif cls == LUXURY_CLASS and owned - amount < 1:
+            last.append((name, owned, amount))
+    return last, unreadable
+
+
+def _last_copy_text(last: list[tuple[str, int, int]]) -> str:
+    return "; ".join(f"{n} (we own {o}, offering {a})" for n, o, a in last)
+
+
+def _last_copy_warnings(
+    last: list[tuple[str, int, int]], unreadable: list[str]
+) -> str:
+    warning = ""
+    if last:
+        warning += (
+            "\nWARNING: this deal would give away our last copy of "
+            f"{_last_copy_text(last)}. A send would be refused unless "
+            "allow_last_copy=True."
+        )
+    if unreadable:
+        warning += (
+            "\nWARNING: could not read our live copy count of "
+            f"{', '.join(unreadable)}; a send would be refused."
+        )
+    return warning
+
+
 async def test_trade(
     gs: GameState, player: int, offer: list[dict], request: list[dict]
 ) -> str:
+    last, unreadable = await _last_copy_findings(gs, offer)
     result = ""
     close_view = False
     flow = _Flow()
@@ -483,7 +560,7 @@ async def test_trade(
                 gs, player, close_view=close_view, session_id=flow.session_id
             )
         )
-    return result + warning
+    return result + warning + _last_copy_warnings(last, unreadable)
 
 
 _GIFT_NOTE = (
@@ -540,8 +617,23 @@ async def _test(
 
 
 async def propose_trade(
-    gs: GameState, player: int, offer: list[dict], request: list[dict]
+    gs: GameState,
+    player: int,
+    offer: list[dict],
+    request: list[dict],
+    allow_last_copy: bool = False,
 ) -> str:
+    last, unreadable = await _last_copy_findings(gs, offer)
+    if unreadable:
+        return (
+            "Error: nothing was sent. Could not read our live copy count of "
+            f"{', '.join(unreadable)}, so the last-copy check cannot pass."
+        )
+    if last and not allow_last_copy:
+        return (
+            "Error: nothing was sent. This deal would give away our last copy of "
+            f"{_last_copy_text(last)}. Pass allow_last_copy=True to send it anyway."
+        )
     result = ""
     close_view = False
     flow = _Flow()
@@ -837,3 +929,137 @@ async def _propose(
             "not be confirmed as enacted; check gold, resources and diplomacy"
         )
     return result
+
+
+async def form_alliance(gs: GameState, player: int, alliance_type: str) -> str:
+    """Propose an alliance in paced steps, after the checks (build_form_alliance).
+
+    Returns FORMED|... when the state re-read shows the alliance, otherwise the
+    outcome (ACCEPTED|, REJECTED| or FAILED|) or Error: ..., with any cleanup
+    warning appended.
+    """
+    flow = _Flow()
+    verdict, note = "FAILED", ""
+    error = ""
+    try:
+        verdict, note = await _alliance(gs, player, alliance_type, flow)
+    except ForeignSessionError as e:
+        flow.skip_cleanup = True
+        return f"Error: {e}"
+    except _Unanswered as e:
+        error = f"Error: {e}"
+        verdict = "UNANSWERED"
+    except TradeFlowError as e:
+        error = f"Error: {e}"
+    finally:
+        warning = (
+            ""
+            if flow.skip_cleanup
+            else await _wrap_up(gs, player, close_view=True, session_id=flow.session_id)
+        )
+    if verdict == "UNANSWERED":
+        civ = await _allied_civ(gs, player)
+        if civ is None:
+            return error + warning
+        return _formed_text(civ, UNANSWERED_NOTE) + warning
+    if error:
+        return error + warning
+    text = await _alliance_outcome(gs, player, alliance_type, verdict, note)
+    if text.startswith("Error"):
+        return text + warning
+    civ = await _allied_civ(gs, player)
+    if civ is None:
+        return text + warning
+    formed_note = f"{note} {FORMED_ANYWAY}" if note else ""
+    return _formed_text(civ, formed_note) + warning
+
+
+async def _allied_civ(gs: GameState, player: int):
+    """One diplomatic state re-read after the settle wait; the civ when allied."""
+    await asyncio.sleep(ALLIANCE_SETTLE_S)
+    try:
+        civs = await gs.get_diplomacy()
+    except Exception:
+        log.debug("Alliance state re-read failed", exc_info=True)
+        return None
+    civ = next((c for c in civs if c.player_id == player), None)
+    if civ is not None and civ.diplomatic_state == "ALLIED":
+        return civ
+    return None
+
+
+def _formed_text(civ, note: str) -> str:
+    kind = f"{civ.alliance_type} " if civ.alliance_type else ""
+    text = f"FORMED|{kind}alliance formed with {civ.civ_name}"
+    return text + (f"\n{note}" if note else "")
+
+
+async def _alliance(
+    gs: GameState, player: int, alliance_type: str, flow: _Flow
+) -> tuple[str, str]:
+    """Steps 1 to 5 of the alliance proposal. Returns (verdict, note).
+
+    The verdict is ACCEPTED, REJECTED or FAILED. Our acceptance is sent only
+    when the AI accepted, and only for the alliance as built.
+    """
+    name = await _open_session(gs, player, flow, what="alliance")
+    session_id = flow.session_id
+    assert session_id is not None
+    lines = await _send_step(
+        gs,
+        lambda: lq.build_alliance_propose(player, alliance_type, session_id),
+        "the alliance proposal",
+    )
+    sent = lq.parse_sent(lines)
+    if sent is None:
+        raise TradeFlowError("the alliance proposal was not sent")
+    built = lq.parse_terms(lines)
+    if not built:
+        raise TradeFlowError(
+            "the game did not report the alliance it built; nothing was accepted"
+        )
+    sent_raw, sent_seq = sent
+    poll, verdict = await _poll_events(
+        gs,
+        player,
+        sent_seq,
+        lambda evs: classify_response(evs, player, sent_raw, session_id),
+        ANSWER_POLLS,
+    )
+    if verdict is None:
+        acts = incoming_deal_acts(poll.events, player, session_id)
+        extra = f" (the game's incoming-deal event said {acts[-1]})" if acts else ""
+        raise _Unanswered(
+            f"{name} did not answer the alliance proposal in time{extra}; "
+            "the alliance was not confirmed"
+        )
+    if verdict == "ACCEPTED":
+        answer = await _accept_answer(gs, player, session_id, name, None, built)
+        if answer is not None and answer.startswith("COUNTER|"):
+            return (
+                "FAILED",
+                "The AI changed the alliance terms, so nothing was accepted.",
+            )
+        return "ACCEPTED", ""
+    if verdict == "ADJUSTED":
+        return (
+            "FAILED",
+            "The AI answered with a counter proposal, so nothing was accepted.",
+        )
+    return ("REJECTED" if verdict == "REJECTED" else "FAILED"), ""
+
+
+async def _alliance_outcome(
+    gs: GameState, player: int, alliance_type: str, verdict: str, note: str
+) -> str:
+    """The outcome line, read once the session is closed (build_alliance_outcome)."""
+    lines = await gs.conn.execute_write(
+        lq.build_alliance_outcome(player, alliance_type, refused=verdict == "REJECTED")
+    )
+    outcome = next((ln[3:] for ln in lines if ln.startswith("OK:")), None)
+    if outcome is None:
+        return (
+            "Error: the game did not report the alliance outcome; check the "
+            "diplomacy screen before proposing again"
+        )
+    return outcome + (f"\n{note}" if note else "")

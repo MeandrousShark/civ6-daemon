@@ -760,6 +760,47 @@ print("{SENTINEL}")
 """
 
 
+def build_alliance_propose(
+    other_player_id: int, alliance_type: str, session_id: int | None = None
+) -> str:
+    """Step 3 (alliance): add the alliance to the deal and send it as PROPOSED (InGame).
+
+    Our own session and the pending-deal guard apply as for the deal chunks
+    (ERR:SESSION_CHANGED or PENDING_DEAL, nothing sent). Prints ``TERMS|keys``
+    (the deal as built, which the accept step checks against) and
+    ``SENT|action|seq``.
+    """
+    alliance_key = "ALLIANCE_" + lua_ident(alliance_type, "alliance_type").upper()
+    expect = "nil" if session_id is None else str(lua_int(session_id, "session id"))
+    return f"""
+local me = Game.GetLocalPlayer()
+local target = {lua_int(other_player_id, "player id")}
+{_LUA_TERM_KEY}
+local sid = DiplomacyManager.FindOpenSessionID(me, target)
+if not sid or sid < 0 then {_bail("ERR:NO_SESSION|No open alliance session with that player")} end
+{_LUA_OWN_SESSION}if not ownSession or ({expect} and sid ~= {expect}) then {_bail("ERR:SESSION_CHANGED|The open session is not the one we opened (replaced, or not started by us); nothing was sent and it was left alone")} end
+local pendingDeal = false
+pcall(function() pendingDeal = DealManager.HasPendingDeal(me, target) end)
+if pendingDeal then print("PENDING_DEAL") print("{SENTINEL}") return end
+if not DealManager.HasPendingDeal(me, target) then
+    DealManager.ClearWorkingDeal(DealDirection.OUTGOING, me, target)
+end
+local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, me, target)
+if not deal then {_bail("ERR:NO_DEAL_OBJECT|Failed to get working deal")} end
+local allianceRow = GameInfo.Alliances["{alliance_key}"]
+local type_idx = allianceRow and allianceRow.Index or 0
+local ai_item = deal:AddItemOfType(DealItemTypes.AGREEMENTS, me)
+if ai_item then ai_item:SetSubType(DealAgreementTypes.ALLIANCE) pcall(function() ai_item:SetValueType(type_idx) end) end
+local ks = {{}}
+for item in deal:Items() do ks[#ks + 1] = termKey(item) end
+print("TERMS|" .. table.concat(ks, ";"))
+local sentSeq = __civmcp_dipl_seq or 0
+DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, me, target)
+print("SENT|" .. tostring(DealProposalAction.PROPOSED) .. "|" .. sentSeq)
+print("{SENTINEL}")
+"""
+
+
 def build_trade_diag(other_player_id: int) -> str:
     """Read-only state of a trade whose AI reply is stuck: ``DIAG|...`` one line."""
     return f"""
@@ -784,6 +825,35 @@ def build_trade_snapshot(other_player_id: int, resource_names: list[str]) -> str
 local me = Game.GetLocalPlayer()
 local target = {lua_int(other_player_id, "player id")}
 {_lua_snapshot(resource_names)}
+print("{SENTINEL}")
+"""
+
+
+def _luxury_copy_lookup(name: str) -> str:
+    ident = lua_ident(name, "resource name")
+    return f"""
+do
+    local r = GameInfo.Resources["{ident}"]
+    local cls, owned = "?", "?"
+    if r then
+        cls = r.ResourceClassType or "?"
+        local ok, amt = pcall(function() return Players[me]:GetResources():GetResourceAmount(r.Index) end)
+        if ok and type(amt) == "number" then owned = tostring(amt) end
+    end
+    print("LUXCOPY|{ident}|" .. cls .. "|" .. owned)
+end"""
+
+
+def build_luxury_copies(resource_names: list[str]) -> str:
+    """Prints ``LUXCOPY|NAME|CLASS|OWNED`` per resource: our live stock, read-only.
+
+    CLASS is the ResourceClassType, ? when the ruleset has no such resource.
+    OWNED is our amount, ? when the game does not report one.
+    """
+    lookups = "".join(_luxury_copy_lookup(n) for n in resource_names)
+    return f"""
+local me = Game.GetLocalPlayer()
+{lookups}
 print("{SENTINEL}")
 """
 
@@ -936,6 +1006,17 @@ def parse_trade_snapshot(lines: list[str]) -> TradeSnapshot | None:
     if snap is not None:
         snap.resources = resources
     return snap
+
+
+def parse_luxury_copies(lines: list[str]) -> dict[str, tuple[str, int | None]]:
+    """``LUXCOPY|NAME|CLASS|OWNED`` as name -> (class, owned); owned None if unknown."""
+    counts: dict[str, tuple[str, int | None]] = {}
+    for line in lines:
+        parts = line.split("|")
+        if parts[0] == "LUXCOPY" and len(parts) == 4:
+            owned = int(parts[3]) if parts[3].isdigit() else None
+            counts[parts[1]] = (parts[2], owned)
+    return counts
 
 
 def parse_sent(lines: list[str]) -> tuple[int, int] | None:

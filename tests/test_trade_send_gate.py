@@ -12,7 +12,7 @@ class _Game:
         self.sent: list[tuple] = []
         self.tested: list[tuple] = []
 
-    async def propose_trade(self, player, offer, request) -> str:
+    async def propose_trade(self, player, offer, request, allow_last_copy=False) -> str:
         self.sent.append((player, offer, request))
         return "OK:SENT"
 

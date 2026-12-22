@@ -2061,11 +2061,12 @@ class GameState:
         other_player_id: int,
         offer_items: list[dict],
         request_items: list[dict],
+        allow_last_copy: bool = False,
     ) -> str:
         from civ_mcp import trade_flow
 
         return await trade_flow.propose_trade(
-            self, other_player_id, offer_items, request_items
+            self, other_player_id, offer_items, request_items, allow_last_copy
         )
 
     async def test_trade(
@@ -2255,23 +2256,17 @@ class GameState:
             return f"REJECTED|{name} rejected your peace offer"
 
     async def form_alliance(self, other_player_id: int, alliance_type: str) -> str:
-        lua = lq.build_form_alliance(other_player_id, alliance_type.upper())
-        lines = await self.conn.execute_write(lua)
-        result = _action_result(lines)
-        if not result.startswith("Error"):
-            await self._close_diplomacy_view_after(other_player_id)
-            # The Lua state read can land before the game settles; re-read after a short wait.
-            await asyncio.sleep(1.0)
-            try:
-                civs = await self.get_diplomacy()
-            except Exception:
-                log.debug("Alliance state re-read failed", exc_info=True)
-                civs = []
-            civ = next((c for c in civs if c.player_id == other_player_id), None)
-            if civ is not None and civ.diplomatic_state == "ALLIED":
-                kind = f"{civ.alliance_type} " if civ.alliance_type else ""
-                return f"FORMED|{kind}alliance formed with {civ.civ_name}"
-        return result
+        from civ_mcp import trade_flow
+
+        # The checks send nothing; only a passing check starts the paced flow.
+        lines = await self.conn.execute_write(
+            lq.build_form_alliance(other_player_id, alliance_type.upper())
+        )
+        if "OK:CHECKED" not in lines:
+            return _action_result(lines)
+        return await trade_flow.form_alliance(
+            self, other_player_id, alliance_type.upper()
+        )
 
     # ------------------------------------------------------------------
     # Policy methods (InGame context)

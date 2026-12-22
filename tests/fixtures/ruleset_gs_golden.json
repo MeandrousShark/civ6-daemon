@@ -92,7 +92,12 @@
   "AGENDA|3|HIDDEN|???|Requires Secret diplomatic visibility (spy or alliance)"
  ],
  "form_alliance": [
-  "OK:FAILED|Alliance proposal sent but status unclear (state=1)"
+  "OK:CHECKED",
+  "---END---",
+  "REQUESTED",
+  "---END---",
+  "TERMS|US|AGREEMENT|0|?|0",
+  "SENT|973875|0"
  ],
  "propose_trade_gold": [
   "CIV|1|Egypt",
