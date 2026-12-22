@@ -132,10 +132,14 @@ def test_air_unit_with_no_moves_gets_the_aircraft_message() -> None:
     assert not any("melee" in l.lower() for l in lines)
 
 
-def test_air_unit_six_tiles_out_in_zone_of_control_is_not_run_through_the_melee_guard() -> None:
+def test_air_unit_six_tiles_out_in_zone_of_control_is_not_run_through_the_melee_guard() -> (
+    None
+):
     lines, requests = _run()
     assert requests == ["aa"]
-    assert any(l.startswith("OK:AIR_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines)
+    assert any(
+        l.startswith("OK:AIR_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines
+    )
     assert not any(l.startswith(("ERR:NOT_REACHABLE", "ERR:ZOC")) for l in lines)
 
 
@@ -152,7 +156,10 @@ def test_air_unit_the_engine_refuses_gets_an_air_message() -> None:
 def test_air_unit_out_of_live_range_gets_the_air_range_message() -> None:
     lines, requests = _run(live_range=4)
     assert requests == []
-    assert "ERR:OUT_OF_RANGE|Target at distance 6 but air range is 4. Rebase closer first." in lines
+    assert (
+        "ERR:OUT_OF_RANGE|Target at distance 6 but air range is 4. Rebase closer first."
+        in lines
+    )
 
 
 def test_air_unit_adjacent_combat_estimate_is_ranged() -> None:
@@ -171,4 +178,6 @@ def test_air_unit_adjacent_combat_estimate_is_ranged() -> None:
     lua.execute(FAKE)
     lua.execute(lq.build_combat_estimate_query(1, 40, 10))
     est = next(l for l in lines if l.startswith("ESTIMATE|"))
-    assert est.split("|")[5] == "1"  # is_ranged: an air strike takes no melee retaliation
+    assert (
+        est.split("|")[5] == "1"
+    )  # is_ranged: an air strike takes no melee retaliation

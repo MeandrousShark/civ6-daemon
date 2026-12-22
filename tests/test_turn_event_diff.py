@@ -28,7 +28,9 @@ def _city(cid: int, name: str, x: int, y: int) -> lq.CitySnapshot:
     )
 
 
-def _snap(*units: lq.UnitInfo, cities: tuple[lq.CitySnapshot, ...] = ()) -> lq.TurnSnapshot:
+def _snap(
+    *units: lq.UnitInfo, cities: tuple[lq.CitySnapshot, ...] = ()
+) -> lq.TurnSnapshot:
     return lq.TurnSnapshot(
         turn=110,
         units={u.unit_id: u for u in units},
@@ -152,7 +154,9 @@ def test_merge_into_an_army_needs_a_formation_change_and_adjacency() -> None:
     after = _snap(_at(_unit(1, "Sowar", "UNIT_MUGHAL_SOWAR"), 59, 15, "Army"))
     msgs = sorted(e.message for e in GameState._diff_snapshots(before, after))
     assert any("(59,15) merged into a corps/army" in m for m in msgs)
-    assert any("killed" in m and "(70,15)" in m for m in msgs)  # too far to be the merge
+    assert any(
+        "killed" in m and "(70,15)" in m for m in msgs
+    )  # too far to be the merge
 
 
 def test_one_survivor_explains_one_vanished_unit() -> None:

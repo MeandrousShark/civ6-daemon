@@ -69,7 +69,9 @@ def _run(target: int, prelude: str = _PRELUDE) -> list[str]:
 
 @needs_lua
 def test_lua_prints_target_each_war_type_and_denounce():
-    lines = [line for line in _run(2) if line.split("|")[0] in {"TARGET", "WAR", "DENOUNCE"}]
+    lines = [
+        line for line in _run(2) if line.split("|")[0] in {"TARGET", "WAR", "DENOUNCE"}
+    ]
     assert lines[0] == "TARGET|2|America|0|1|1"
     assert lines[1:-1] == [
         "WAR|SURPRISE_WAR|1|35|1",

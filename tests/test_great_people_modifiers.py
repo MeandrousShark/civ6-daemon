@@ -18,9 +18,7 @@ AURA_TEXT = (
     "+5 [ICON_Strength] Combat Strength and +1 [ICON_Movement] Movement "
     "to Modern and Atomic era land units within 2 tiles."
 )
-CLEAN_AURA = (
-    "+5 Combat Strength and +1 Movement to Modern and Atomic era land units within 2 tiles."
-)
+CLEAN_AURA = "+5 Combat Strength and +1 Movement to Modern and Atomic era land units within 2 tiles."
 
 BASE = r"""
 Locale = {Lookup = function(s)
@@ -127,7 +125,9 @@ def test_candidate_passive_comes_from_the_game_summary_text() -> None:
     )
 
 
-def test_candidate_passive_falls_back_to_modifier_strings_without_game_effects() -> None:
+def test_candidate_passive_falls_back_to_modifier_strings_without_game_effects() -> (
+    None
+):
     lines = _run(lq.build_great_people_query(), "")
     gp = {g.individual_name: g for g in lq.parse_great_people_response(lines)}
     assert f"Passive: {CLEAN_AURA}" in gp["Samori Ture"].ability

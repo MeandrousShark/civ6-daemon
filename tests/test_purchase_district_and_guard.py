@@ -18,7 +18,9 @@ from civ_mcp.game_state import GameState  # noqa: E402
 from tests.test_purchase_offer_rules import PURCHASE_FAKE, _runtime  # noqa: E402
 
 # Districts at a tile: the plot-keyed completion state the readback looks up
-DISTRICT_FAKE = PURCHASE_FAKE + r"""
+DISTRICT_FAKE = (
+    PURCHASE_FAKE
+    + r"""
 CityCommandTypes.PARAM_X = "x"
 CityCommandTypes.PARAM_Y = "y"
 GameInfo.Districts.DISTRICT_AERODROME = {Hash = 310, Index = 31, PurchaseYield = "YIELD_FAITH", DistrictType = "DISTRICT_AERODROME"}
@@ -37,9 +39,12 @@ CityManager.GetDistrictAt = function(plot)
     }
 end
 """
+)
 
 # The guard's turns estimate reads the city's build queue
-GUARD_FAKE = DISTRICT_FAKE + r"""
+GUARD_FAKE = (
+    DISTRICT_FAKE
+    + r"""
 TURNS = 9
 local baseGetCity = CityManager.GetCity
 CityManager.GetCity = function(...)
@@ -48,6 +53,7 @@ CityManager.GetCity = function(...)
     return c
 end
 """
+)
 
 
 @pytest.fixture(autouse=True)
@@ -94,8 +100,13 @@ class _SeqConn:
     async def execute_write(self, lua: str, timeout: float = 5.0) -> list[str]:
         if "GetDistrictAt" in lua:
             self.reads += 1
-            return [f"DISTRICT|{self.readbacks.pop(0) if self.readbacks else 'not_found'}"]
-        return ["OK:PURCHASED|DISTRICT_AERODROME|cost=120f (had 90f, now 0f)", "---END---"]
+            return [
+                f"DISTRICT|{self.readbacks.pop(0) if self.readbacks else 'not_found'}"
+            ]
+        return [
+            "OK:PURCHASED|DISTRICT_AERODROME|cost=120f (had 90f, now 0f)",
+            "---END---",
+        ]
 
 
 def _gs(conn) -> GameState:
@@ -112,8 +123,11 @@ def _buy(conn, **kw) -> str:
 
 def _district_buy(conn, **kw) -> str:
     args = dict(
-        item_type="DISTRICT", item_name="DISTRICT_AERODROME", yield_type="YIELD_FAITH",
-        target_x=12, target_y=34,
+        item_type="DISTRICT",
+        item_name="DISTRICT_AERODROME",
+        yield_type="YIELD_FAITH",
+        target_x=12,
+        target_y=34,
     )
     args.update(kw)
     return _buy(conn, **args)
@@ -124,7 +138,11 @@ def _district_buy(conn, **kw) -> str:
 
 def test_district_purchase_sends_the_tile_and_yield():
     lua, lines = _runtime(DISTRICT_FAKE + "STATE.faith = 1000")
-    lua.execute(lq.build_purchase_item(7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH", 12, 34))
+    lua.execute(
+        lq.build_purchase_item(
+            7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH", 12, 34
+        )
+    )
     assert lua.eval("#REQ") == 1
     req = lua.eval("REQ[1]")
     assert req["district"] == 310
@@ -133,7 +151,9 @@ def test_district_purchase_sends_the_tile_and_yield():
 
 
 def test_purchase_chunk_does_not_read_the_district_back():
-    text = lq.build_purchase_item(7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH", 12, 34)
+    text = lq.build_purchase_item(
+        7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH", 12, 34
+    )
     assert "GetDistrictAt" not in text
     assert "district:" not in text
 
@@ -194,7 +214,9 @@ def test_readback_parser_returns_none_without_a_line() -> None:
 
 def test_district_without_coordinates_keeps_the_old_shape():
     lua, lines = _runtime(DISTRICT_FAKE + "STATE.faith = 1000")
-    lua.execute(lq.build_purchase_item(7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH"))
+    lua.execute(
+        lq.build_purchase_item(7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_FAITH")
+    )
     assert lua.eval("REQ[1].x") is None
     assert "district:" not in lines[0]
 
@@ -216,7 +238,9 @@ def test_a_missing_placement_key_is_a_clear_refusal_not_a_lua_crash():
 
 def test_coordinates_must_be_integers():
     with pytest.raises(ValueError):
-        lq.build_purchase_item(7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_GOLD", "1; os.exit()", 2)
+        lq.build_purchase_item(
+            7, "DISTRICT", "DISTRICT_AERODROME", "YIELD_GOLD", "1; os.exit()", 2
+        )
 
 
 # the 25% guard, run in the purchase chunk ------------------------------------------
@@ -225,7 +249,9 @@ def test_coordinates_must_be_integers():
 def test_guard_refuses_over_a_quarter_of_the_balance():
     conn = _LuaConn(cost=1200, balance=4000, turns=11)
     out = _buy(conn)
-    assert out.startswith("Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30 percent of your 4000 gold)")
+    assert out.startswith(
+        "Error: NEEDS_CONFIRM|BUILDING_LIBRARY costs 1200 gold (30 percent of your 4000 gold)"
+    )
     assert "balance 4000 gold" in out and "builds in 11 turns" in out
     assert "confirm=True" in out
     assert conn.requests() == 0
@@ -267,9 +293,13 @@ def test_nil_balance_is_refused():
 def test_missing_price_is_refused_unless_confirmed():
     conn = _LuaConn(cost=None, balance=4000)
     out = _buy(conn)
-    assert out.startswith("Error: NEEDS_CONFIRM|BUILDING_LIBRARY price or balance could not be read")
+    assert out.startswith(
+        "Error: NEEDS_CONFIRM|BUILDING_LIBRARY price or balance could not be read"
+    )
     assert conn.requests() == 0
-    assert _buy(_LuaConn(cost=None, balance=4000), confirm=True).startswith("PURCHASED|")
+    assert _buy(_LuaConn(cost=None, balance=4000), confirm=True).startswith(
+        "PURCHASED|"
+    )
 
 
 def test_zero_balance_refuses_any_price():
@@ -286,7 +316,11 @@ def test_district_without_coordinates_is_refused_before_any_lua():
 
 
 def test_quote_parses_cost_balance_and_turns():
-    assert lq.parse_purchase_quote(["QUOTE|1200|4000|11", "---END---"]) == (1200, 4000, 11)
+    assert lq.parse_purchase_quote(["QUOTE|1200|4000|11", "---END---"]) == (
+        1200,
+        4000,
+        11,
+    )
     assert lq.parse_purchase_quote(["ERR:ITEM_NOT_FOUND|X"]) is None
     assert lq.parse_purchase_quote(["QUOTE|x|1|2"]) is None
 
@@ -309,7 +343,8 @@ def test_readback_names_a_different_district_on_the_tile():
 
 def test_purchase_onto_a_different_district_is_not_reported_as_bought():
     conn = _LuaConn(
-        cost=120, balance=1000,
+        cost=120,
+        balance=1000,
         setup="DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = 300",
     )
     out = _district_buy(conn)
@@ -362,7 +397,9 @@ end
 
 def test_nil_turns_still_buys_with_confirm():
     conn = _LuaConn(cost=1200, balance=4000, setup="TURNS = nil")
-    assert _buy(conn, confirm=True).startswith("PURCHASED|BUILDING_LIBRARY|cost=1200g (had 4000g")
+    assert _buy(conn, confirm=True).startswith(
+        "PURCHASED|BUILDING_LIBRARY|cost=1200g (had 4000g"
+    )
     assert conn.requests() == 1
 
 
@@ -371,7 +408,9 @@ def test_unreadable_gold_balance_refuses_even_when_confirmed():
     for confirm in (False, True):
         conn = _LuaConn(cost=1200, balance=4000, setup=setup)
         out = _buy(conn, confirm=confirm)
-        assert out.startswith("Error: BALANCE_UNREADABLE|Could not read your gold balance")
+        assert out.startswith(
+            "Error: BALANCE_UNREADABLE|Could not read your gold balance"
+        )
         assert conn.requests() == 0
 
 
@@ -404,7 +443,9 @@ do
 end
 """
     conn = _LuaConn(cost=1000, balance=4000, setup=setup)
-    assert _buy(conn) == "PURCHASED|BUILDING_LIBRARY|cost=1000g (had 4000g, now unknown)"
+    assert (
+        _buy(conn) == "PURCHASED|BUILDING_LIBRARY|cost=1000g (had 4000g, now unknown)"
+    )
     assert conn.requests() == 1
 
 
@@ -432,7 +473,9 @@ end
 )
 def test_readback_accepts_a_replacement_either_way(tile_type, requested):
     lua, lines = _runtime(DISTRICT_FAKE + REPLACEMENT_ROWS + REPLACEMENT_TABLE)
-    lua.execute(f"DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = {tile_type}")
+    lua.execute(
+        f"DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = {tile_type}"
+    )
     lua.execute(lq.build_district_purchase_readback(12, 34, requested))
     assert lq.parse_district_purchase_readback(lines) == "complete"
 
@@ -446,7 +489,9 @@ def test_readback_accepts_a_replacement_either_way(tile_type, requested):
 )
 def test_readback_still_rejects_an_unrelated_district(tile_type, requested, state):
     lua, lines = _runtime(DISTRICT_FAKE + REPLACEMENT_ROWS + REPLACEMENT_TABLE)
-    lua.execute(f"DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = {tile_type}")
+    lua.execute(
+        f"DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = {tile_type}"
+    )
     lua.execute(lq.build_district_purchase_readback(12, 34, requested))
     assert lq.parse_district_purchase_readback(lines) == state
 
@@ -460,8 +505,10 @@ def test_replacements_that_cannot_be_read_mean_exact_match_only():
 
 def test_purchase_of_a_base_district_counts_its_unique_replacement():
     conn = _LuaConn(
-        cost=120, balance=1000,
-        setup=REPLACEMENT_ROWS + REPLACEMENT_TABLE
+        cost=120,
+        balance=1000,
+        setup=REPLACEMENT_ROWS
+        + REPLACEMENT_TABLE
         + "DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = 321",
     )
     out = _district_buy(conn, item_name="DISTRICT_HARBOR", yield_type="YIELD_GOLD")
@@ -471,8 +518,10 @@ def test_purchase_of_a_base_district_counts_its_unique_replacement():
 
 def test_purchase_of_a_unique_district_counts_the_base_on_the_tile():
     conn = _LuaConn(
-        cost=120, balance=1000,
-        setup=REPLACEMENT_ROWS + REPLACEMENT_TABLE
+        cost=120,
+        balance=1000,
+        setup=REPLACEMENT_ROWS
+        + REPLACEMENT_TABLE
         + "DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = 320",
     )
     out = _district_buy(conn, item_name="DISTRICT_COTHON", yield_type="YIELD_GOLD")
@@ -482,8 +531,10 @@ def test_purchase_of_a_unique_district_counts_the_base_on_the_tile():
 
 def test_purchase_onto_an_unrelated_district_is_not_bought_with_replacements_known():
     conn = _LuaConn(
-        cost=120, balance=1000,
-        setup=REPLACEMENT_ROWS + REPLACEMENT_TABLE
+        cost=120,
+        balance=1000,
+        setup=REPLACEMENT_ROWS
+        + REPLACEMENT_TABLE
         + "DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = 300",
     )
     out = _district_buy(conn, item_name="DISTRICT_HARBOR", yield_type="YIELD_GOLD")
@@ -493,7 +544,8 @@ def test_purchase_onto_an_unrelated_district_is_not_bought_with_replacements_kno
 
 def test_purchase_onto_a_replacement_is_not_confirmed_when_replacements_cannot_be_read():
     conn = _LuaConn(
-        cost=120, balance=1000,
+        cost=120,
+        balance=1000,
         setup=REPLACEMENT_ROWS
         + "DISTRICTS['12,34'] = 'complete'; DISTRICT_TYPES['12,34'] = 321",
     )

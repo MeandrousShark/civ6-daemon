@@ -134,7 +134,9 @@ def _run(
     lua.execute(WORLD)
     for (x, y), fields in (plots or {}).items():
         for key, value in fields.items():
-            lua.execute(f'RAW["{x},{y}"].{key} = {_lb(value) if isinstance(value, bool) else value}')
+            lua.execute(
+                f'RAW["{x},{y}"].{key} = {_lb(value) if isinstance(value, bool) else value}'
+            )
     for (x, y), name in (cities or {}).items():
         lua.execute(f'CITY_OF["{x},{y}"] = city_named("{name}")')
     for key, text in (locale or {}).items():
@@ -182,7 +184,9 @@ def test_a_failed_loose_check_skips_the_strict_check() -> None:
     lines, requests, checks = _run(loose_ok=False, loose_reasons=["LOC_NOPE"])
     assert requests == []
     assert checks == [f"{PARK_HASH}|nil|true|nil"]
-    assert lines[0].startswith("ERR:CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): LOC_NOPE. ")
+    assert lines[0].startswith(
+        "ERR:CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): LOC_NOPE. "
+    )
 
 
 # --- reasons ------------------------------------------------------------------------------
@@ -235,7 +239,9 @@ def test_a_missing_unit_is_refused() -> None:
 
 
 def _refused(**kwargs) -> str:
-    lines, requests, _ = _run(strict_ok=False, strict_reasons=["LOC_NOT_PARK"], **kwargs)
+    lines, requests, _ = _run(
+        strict_ok=False, strict_reasons=["LOC_NOT_PARK"], **kwargs
+    )
     assert requests == []
     return lines[0]
 
@@ -244,7 +250,13 @@ def test_a_split_diamond_names_both_cities_and_the_swap_tool() -> None:
     # (7,5) is in Oslo; (6,3), (7,3), (5,4), (5,5) are too. The best diamond is the one
     # with (6,4) as its bottom and a single outsider.
     out = _refused(
-        cities={(7, 5): "Oslo", (6, 3): "Oslo", (7, 3): "Oslo", (5, 4): "Oslo", (5, 5): "Oslo"}
+        cities={
+            (7, 5): "Oslo",
+            (6, 3): "Oslo",
+            (7, 3): "Oslo",
+            (5, 4): "Oslo",
+            (5, 5): "Oslo",
+        }
     )
     assert (
         " Closest park diamond (bottom at (6,4)): (7,5) is in Oslo but the other tiles are in "
@@ -346,10 +358,17 @@ def test_unit_action_designate_park_sends_the_park_builder(monkeypatch) -> None:
 
 
 def test_unit_action_designate_park_passes_a_refusal_through(monkeypatch) -> None:
-    refusal = "ERR:CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): the game gave no reason. " + RULE
+    refusal = (
+        "ERR:CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): the game gave no reason. "
+        + RULE
+    )
     _patch(monkeypatch, _Conn([refusal]))
     out = asyncio.run(server.unit_action(None, 65562, "designate_park"))
-    assert out == "Error: CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): the game gave no reason. " + RULE
+    assert (
+        out
+        == "Error: CANNOT_DESIGNATE_PARK|No National Park can be designated at (6,4): the game gave no reason. "
+        + RULE
+    )
 
 
 def test_unit_action_docstring_documents_designate_park() -> None:

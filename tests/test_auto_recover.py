@@ -172,7 +172,10 @@ class TestConnectionFailures:
 
     def test_default_with_no_saves_still_gives_advice(self, harness):
         harness.ctx.request_context.lifespan_context.logger._turn = None
-        assert "ask the user to reload the most recent autosave" in failing_read(harness, 5)[-1]
+        assert (
+            "ask the user to reload the most recent autosave"
+            in failing_read(harness, 5)[-1]
+        )
 
     def test_success_resets_the_count(self, harness):
         async def ok():
@@ -244,17 +247,33 @@ class TestEndTurnHang:
     def test_hang_game_over_still_takes_snapshot_and_sirens(self, harness):
         def watch(fallout, nukes):
             return {
-                "ok": True, "me": 0, "map": {"w": 10, "h": 8, "wrap_x": False},
-                "wmd": {}, "revealed": "f" * 20, "wars": [], "plants": [],
-                "civs": [{"player_id": 1, "met": True, "nuclear": nukes, "thermo": 0,
-                          "name": "Japan"}],
-                "fallout": fallout, "cities": [[1, 5, 5, "Kyoto", "Japan"]],
+                "ok": True,
+                "me": 0,
+                "map": {"w": 10, "h": 8, "wrap_x": False},
+                "wmd": {},
+                "revealed": "f" * 20,
+                "wars": [],
+                "plants": [],
+                "civs": [
+                    {
+                        "player_id": 1,
+                        "met": True,
+                        "nuclear": nukes,
+                        "thermo": 0,
+                        "name": "Japan",
+                    }
+                ],
+                "fallout": fallout,
+                "cities": [[1, 5, 5, "Kyoto", "Japan"]],
             }
 
         harness.game.end_turn.return_value = self.HANG
         harness.game.check_game_over.return_value = SimpleNamespace(
-            victory_type="VICTORY_SCIENCE", is_defeat=True, winner_leader="Leader",
-            winner_name="Civ", player_alive=True,
+            victory_type="VICTORY_SCIENCE",
+            is_defeat=True,
+            winner_leader="Leader",
+            winner_name="Civ",
+            player_alive=True,
         )
         harness.game._nuke_baseline = watch([], 1)
         harness.game._take_snapshot = AsyncMock(

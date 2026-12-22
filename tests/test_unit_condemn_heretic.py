@@ -85,7 +85,13 @@ Map = {
 """
 
 
-def _run(*, unit_xy: tuple[int, int] = (46, 25), moves: int = 2, can: bool = True, remove: bool = True) -> tuple[list[str], list[str]]:
+def _run(
+    *,
+    unit_xy: tuple[int, int] = (46, 25),
+    moves: int = 2,
+    can: bool = True,
+    remove: bool = True,
+) -> tuple[list[str], list[str]]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -123,16 +129,27 @@ def test_no_rival_religious_unit_on_the_tile_is_refused() -> None:
     g.CAN_CONDEMN = True
     g.REMOVE_ON_ORDER = False
     lua.execute("REQ = {}")
-    lua.execute(FAKE.replace("local function heretics() if alive then return {HERETIC} end return {} end",
-                             "local function heretics() return {} end"))
+    lua.execute(
+        FAKE.replace(
+            "local function heretics() if alive then return {HERETIC} end return {} end",
+            "local function heretics() return {} end",
+        )
+    )
     lua.execute(lq.build_condemn_heretic(7, 46, 25))
-    assert any(l.startswith("ERR:NO_TARGET|No rival religious unit on (46,25)") for l in lines)
+    assert any(
+        l.startswith("ERR:NO_TARGET|No rival religious unit on (46,25)") for l in lines
+    )
 
 
 def test_game_refusal_is_passed_on_and_nothing_is_ordered() -> None:
     lines, requests = _run(can=False)
     assert requests == []
-    assert any(l.startswith("ERR:CANNOT_CONDEMN|UNIT_WARRIOR cannot condemn UNIT_APOSTLE at (46,25)") for l in lines)
+    assert any(
+        l.startswith(
+            "ERR:CANNOT_CONDEMN|UNIT_WARRIOR cannot condemn UNIT_APOSTLE at (46,25)"
+        )
+        for l in lines
+    )
 
 
 def test_no_moves_is_refused() -> None:
@@ -144,7 +161,12 @@ def test_no_moves_is_refused() -> None:
     g.CAN_CONDEMN = True
     g.REMOVE_ON_ORDER = False
     lua.execute("REQ = {}")
-    lua.execute(FAKE.replace("GetMovesRemaining = function() return 2 end", "GetMovesRemaining = function() return 0 end"))
+    lua.execute(
+        FAKE.replace(
+            "GetMovesRemaining = function() return 2 end",
+            "GetMovesRemaining = function() return 0 end",
+        )
+    )
     lua.execute(lq.build_condemn_heretic(7, 46, 25))
     assert any(l.startswith("ERR:NO_MOVES|") for l in lines)
     assert len(lua.globals().REQ) == 0
@@ -177,12 +199,16 @@ def test_condemned_unit_gone_after_readback_is_reported_as_condemned() -> None:
 def test_unit_still_there_after_the_readback_window_is_not_called_dead() -> None:
     conn = _CondemnConn(SENT, [])
     result = asyncio.run(GameState(conn).condemn_heretic(7, 46, 25))  # type: ignore[arg-type]
-    assert result.startswith("CONDEMN ACCEPTED BUT UNIT_APOSTLE still on (46,25) after ~1s")
+    assert result.startswith(
+        "CONDEMN ACCEPTED BUT UNIT_APOSTLE still on (46,25) after ~1s"
+    )
     assert "CONDEMNED" not in result
 
 
 def test_refused_condemn_passes_the_reason_through() -> None:
-    conn = _CondemnConn(["ERR:NO_TARGET|No rival religious unit on (46,25) to condemn."], [])
+    conn = _CondemnConn(
+        ["ERR:NO_TARGET|No rival religious unit on (46,25) to condemn."], []
+    )
     result = asyncio.run(GameState(conn).condemn_heretic(7, 46, 25))  # type: ignore[arg-type]
     assert result == "Error: NO_TARGET|No rival religious unit on (46,25) to condemn."
     assert not any("FindID" in w for w in conn.writes)

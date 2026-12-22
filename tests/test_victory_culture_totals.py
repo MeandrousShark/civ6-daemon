@@ -14,7 +14,9 @@ from civ_mcp.game_state import GameState
 from lua_stub import CAPTURE_PRINT, needs_lua, run_generated
 
 
-def _t(pid: int, name: str, visiting: int, domestic: int, turns: int = -1, us: bool = False):
+def _t(
+    pid: int, name: str, visiting: int, domestic: int, turns: int = -1, us: bool = False
+):
     return lq.CultureTotal(
         player_id=pid,
         name=name,
@@ -77,7 +79,10 @@ def test_parse_culture_totals_reads_every_major_and_skips_junk() -> None:
             "CULTURETOT|4|Persia|x|1|-1|0",
         ]
     )
-    assert [(r.name, r.visiting, r.staycationers, r.turns_until_victory, r.is_us) for r in rows] == [
+    assert [
+        (r.name, r.visiting, r.staycationers, r.turns_until_victory, r.is_us)
+        for r in rows
+    ] == [
         ("Rome", 145, 40, 21, True),
         ("Greece", 60, 235, -1, False),
     ]
@@ -95,9 +100,14 @@ def test_parse_keeps_per_rival_tourists_and_the_game_dominance_flag() -> None:
 # Narration -------------------------------------------------------------------
 
 
-def test_culture_section_compares_total_visiting_with_the_highest_domestic_count() -> None:
+def test_culture_section_compares_total_visiting_with_the_highest_domestic_count() -> (
+    None
+):
     section = _culture_section(nr.narrate_victory_progress(_vp(LIVE)))
-    assert "CULTURE (your total visiting tourists > every other civ's domestic tourists)" in section
+    assert (
+        "CULTURE (your total visiting tourists > every other civ's domestic tourists)"
+        in section
+    )
     assert "  Our visiting tourists: 145 | our domestic: 40" in section
     assert "  Highest rival domestic: 291 (Persia) | need 147 more" in section
     assert "  Game culture countdown (ours): 21 turns" in section
@@ -109,19 +119,28 @@ def test_culture_section_compares_total_visiting_with_the_highest_domestic_count
 def test_rival_is_not_dominant_when_only_its_own_tourists_are_high() -> None:
     # Tourists from Greece (200) beat its domestic count (145 visiting vs 235 domestic)
     totals = _with_ours(145, [_t(2, "Greece", 145, 235)])
-    section = _culture_section(nr.narrate_victory_progress(_vp(totals, from_them={"Greece": 200})))
-    assert "vs Greece: 145/235 visiting vs domestic (need 91 more); tourists from them: 200" in section
+    section = _culture_section(
+        nr.narrate_victory_progress(_vp(totals, from_them={"Greece": 200}))
+    )
+    assert (
+        "vs Greece: 145/235 visiting vs domestic (need 91 more); tourists from them: 200"
+        in section
+    )
     assert "DOMINANT" not in section
 
 
 def test_rival_shows_dominant_only_when_the_game_flag_says_so() -> None:
     totals = _with_ours(145, [_t(2, "Greece", 145, 235)])
-    section = _culture_section(nr.narrate_victory_progress(_vp(totals, dominant={"Greece": True})))
+    section = _culture_section(
+        nr.narrate_victory_progress(_vp(totals, dominant={"Greece": True}))
+    )
     assert "vs Greece: 145/235 visiting vs domestic (DOMINANT (game flag))" in section
 
 
 def test_rival_countdown_is_a_clear_warning() -> None:
-    totals = _with_ours(145, [_t(2, "Greece", 145, 235), _t(3, "Egypt", 145, 84, turns=4)])
+    totals = _with_ours(
+        145, [_t(2, "Greece", 145, 235), _t(3, "Egypt", 145, 84, turns=4)]
+    )
     section = _culture_section(nr.narrate_victory_progress(_vp(totals)))
     assert (
         "  !! RIVAL CULTURE COUNTDOWN: Egypt has 4 turns left on the game's culture victory"
@@ -150,7 +169,9 @@ def test_assessment_uses_the_gap_to_the_highest_domestic_count() -> None:
     assert " 70%" in _assessment(out, "Culture")
 
     out = nr.narrate_victory_progress(_vp(LIVE))
-    assert "Large tourism gap (gap: 147) (game countdown 21 turns)" in _assessment(out, "Culture")
+    assert "Large tourism gap (gap: 147) (game countdown 21 turns)" in _assessment(
+        out, "Culture"
+    )
     assert " 15%" in _assessment(out, "Culture")
 
 
@@ -200,7 +221,9 @@ Players = {
 @needs_lua
 def test_lua_totals_cover_every_living_major_with_a_guarded_countdown() -> None:
     body = lq.build_culture_totals_query().replace(lq.SENTINEL, "---END---")
-    lines = [l for l in run_generated(_TOTALS_PRELUDE, body) if l.startswith("CULTURETOT|")]
+    lines = [
+        l for l in run_generated(_TOTALS_PRELUDE, body) if l.startswith("CULTURETOT|")
+    ]
     assert lines == [
         "CULTURETOT|0|Rome|145|40|21|1",
         "CULTURETOT|2|Greece|60|235|-1|0",
@@ -243,7 +266,11 @@ Players = {[0] = player(21), [2] = player(4)}
 @needs_lua
 def test_lua_proximity_warns_only_about_rival_culture_countdowns() -> None:
     body = lq.build_victory_proximity_query().replace(lq.SENTINEL, "---END---")
-    lines = [l for l in run_generated(_PROXIMITY_PRELUDE, body) if l.startswith("CULT_THREAT|")]
+    lines = [
+        l
+        for l in run_generated(_PROXIMITY_PRELUDE, body)
+        if l.startswith("CULT_THREAT|")
+    ]
     assert lines == ["CULT_THREAT|Greece|4"]
 
 

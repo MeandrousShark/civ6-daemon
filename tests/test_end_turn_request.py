@@ -95,7 +95,12 @@ def no_sleep(monkeypatch):
 
 
 def test_preflight_block_is_rechecked(no_sleep):
-    gs = FakeGS(writes=[["ENDTURN_BLOCKED|the game is busy processing messages"], ["ENDTURN_OK"]])
+    gs = FakeGS(
+        writes=[
+            ["ENDTURN_BLOCKED|the game is busy processing messages"],
+            ["ENDTURN_OK"],
+        ]
+    )
     assert asyncio.run(_end_turn_preflight(gs)) is None
     assert gs.write_calls == 2
 
@@ -155,7 +160,9 @@ def _blocked_line(bt):
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
-    lua.execute(f"CFG_BUSY = false CFG_CAN = false CFG_SESSIONS = {{}} CFG_DAV = false CFG_DEAL = false CFG_BT = {bt}")
+    lua.execute(
+        f"CFG_BUSY = false CFG_CAN = false CFG_SESSIONS = {{}} CFG_DAV = false CFG_DEAL = false CFG_BT = {bt}"
+    )
     lua.execute(FAKE_UI)
     lua.execute(BLOCKER_FAKE)
     lua.execute(lq.build_end_turn_preflight())

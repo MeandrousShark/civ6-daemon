@@ -83,7 +83,9 @@ def test_foreign_owned_tile_without_a_city_names_only_the_civ() -> None:
     lines, requests = _run(owner=2, city=False)
     assert requests == []
     assert any(
-        l.startswith("ERR:NOT_OWNED|Tile at 5,4 is owned by LOC_CIV_ROME_NAME, not by us.")
+        l.startswith(
+            "ERR:NOT_OWNED|Tile at 5,4 is owned by LOC_CIV_ROME_NAME, not by us."
+        )
         for l in lines
     )
 
@@ -91,7 +93,10 @@ def test_foreign_owned_tile_without_a_city_names_only_the_civ() -> None:
 def test_unclaimed_tile_is_refused_as_nobody() -> None:
     lines, requests = _run(owner=-1, city=False)
     assert requests == []
-    assert any(l.startswith("ERR:NOT_OWNED|Tile at 5,4 is owned by nobody (unclaimed)") for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_OWNED|Tile at 5,4 is owned by nobody (unclaimed)")
+        for l in lines
+    )
 
 
 def test_our_own_tile_passes_the_ownership_check() -> None:
@@ -99,7 +104,9 @@ def test_our_own_tile_passes_the_ownership_check() -> None:
     assert not any(l.startswith("ERR:NOT_OWNED") for l in lines)
 
 
-def test_outside_territory_improvement_is_left_to_the_engine_when_it_allows_it() -> None:
+def test_outside_territory_improvement_is_left_to_the_engine_when_it_allows_it() -> (
+    None
+):
     # A Fort on unclaimed land: the data allows it, so the engine's check decides and the order goes out
     lines, requests = _run(owner=-1, city=False, improvement="IMPROVEMENT_FORT")
     assert not any(l.startswith("ERR:NOT_OWNED") for l in lines)
@@ -107,14 +114,23 @@ def test_outside_territory_improvement_is_left_to_the_engine_when_it_allows_it()
     assert "OK:IMPROVING|IMPROVEMENT_FORT|5,4" in lines
 
 
-def test_outside_territory_improvement_the_engine_refuses_is_reported_as_cannot_improve() -> None:
-    lines, requests = _run(owner=-1, city=False, improvement="IMPROVEMENT_FORT", engine_ok=False)
+def test_outside_territory_improvement_the_engine_refuses_is_reported_as_cannot_improve() -> (
+    None
+):
+    lines, requests = _run(
+        owner=-1, city=False, improvement="IMPROVEMENT_FORT", engine_ok=False
+    )
     assert requests == []
     assert not any(l.startswith("ERR:NOT_OWNED") for l in lines)
     assert any(l.startswith("ERR:CANNOT_IMPROVE|") for l in lines)
 
 
 def test_foreign_tile_still_refused_for_an_improvement_without_the_flag() -> None:
-    lines, requests = _run(owner=2, city=True, improvement="IMPROVEMENT_FARM", engine_ok=True)
+    lines, requests = _run(
+        owner=2, city=True, improvement="IMPROVEMENT_FARM", engine_ok=True
+    )
     assert requests == []
-    assert any(l.startswith("ERR:NOT_OWNED|Tile at 5,4 is owned by LOC_CIV_ROME_NAME") for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_OWNED|Tile at 5,4 is owned by LOC_CIV_ROME_NAME")
+        for l in lines
+    )

@@ -54,7 +54,9 @@ def _run(*, city: bool) -> tuple[list[str], list[str]]:
     lines: list[str] = []
     g = lua.globals()
     g.print = lambda *v: lines.append("\t".join(str(x) for x in v))
-    g.ATTACKER_TYPE = 1  # cuirassier: ignores zone of control, so the approach check passes
+    g.ATTACKER_TYPE = (
+        1  # cuirassier: ignores zone of control, so the approach check passes
+    )
     g.START_X, g.START_Y = 38, 10
     lua.execute("REQ = {}; PATHS = {[1039] = {1039}}; ZOC_TILES = {}")
     lua.execute(FAKE)
@@ -188,7 +190,9 @@ def test_target_killed_with_the_attacker_moving_in_is_a_normal_kill(no_sleep) ->
     assert "Target eliminated" in out
 
 
-def test_fight_that_leaves_the_attacker_beside_the_target_is_a_normal_attack(no_sleep) -> None:
+def test_fight_that_leaves_the_attacker_beside_the_target_is_a_normal_attack(
+    no_sleep,
+) -> None:
     conn = SettleConn(
         UNIT_STOPPED,
         stops=[STOP_ADJACENT],
@@ -214,7 +218,9 @@ def test_our_unit_killed_during_the_settle_is_reported_as_dead(no_sleep) -> None
     assert "your HP:100 -> DEAD" in out
 
 
-def test_unit_that_really_stopped_short_is_reported_after_the_settle_window(no_sleep) -> None:
+def test_unit_that_really_stopped_short_is_reported_after_the_settle_window(
+    no_sleep,
+) -> None:
     conn = SettleConn(
         UNIT_STOPPED,
         stops=[STOP_ADJACENT],
@@ -228,8 +234,12 @@ def test_unit_that_really_stopped_short_is_reported_after_the_settle_window(no_s
     )
 
 
-def test_unreadable_stop_reports_the_original_text_without_the_payload(no_sleep) -> None:
-    conn = SettleConn(CITY_STOPPED, stops=["garbage"], followups=[[CITY_OWNED, GARRISON_70]])
+def test_unreadable_stop_reports_the_original_text_without_the_payload(
+    no_sleep,
+) -> None:
+    conn = SettleConn(
+        CITY_STOPPED, stops=["garbage"], followups=[[CITY_OWNED, GARRISON_70]]
+    )
     out = _attack(conn)
     assert out.startswith("Error: STOPPED_SHORT|Unit was sent from (41,9)")
     assert "pending:" not in out
@@ -257,7 +267,10 @@ ENEMY_ON_TILE = "UNIT|UNIT_WARRIOR|20/20|owner:2"
     ],
 )
 def test_landed_check_needs_the_attack_to_show_not_just_movement(
-    followup: list[str], owner_before: int | None, pre_enemy_hp: int | None, expected: bool
+    followup: list[str],
+    owner_before: int | None,
+    pre_enemy_hp: int | None,
+    expected: bool,
 ) -> None:
     landed = _stopped_short_landed(
         followup,

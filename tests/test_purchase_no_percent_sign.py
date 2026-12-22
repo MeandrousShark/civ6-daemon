@@ -9,7 +9,11 @@ from civ_mcp.lua.cities import build_purchase_item
 @pytest.mark.parametrize("yield_type", ["YIELD_GOLD", "YIELD_FAITH"])
 @pytest.mark.parametrize(
     ("item_type", "item_name"),
-    [("UNIT", "UNIT_TRADER"), ("BUILDING", "BUILDING_MONUMENT"), ("DISTRICT", "DISTRICT_CAMPUS")],
+    [
+        ("UNIT", "UNIT_TRADER"),
+        ("BUILDING", "BUILDING_MONUMENT"),
+        ("DISTRICT", "DISTRICT_CAMPUS"),
+    ],
 )
 def test_purchase_messages_never_contain_a_percent_sign(
     item_type: str, item_name: str, yield_type: str, confirm: bool

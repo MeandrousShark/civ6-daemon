@@ -572,8 +572,12 @@ def parse_overview_response(lines: list[str]) -> GameOverview:
                 era_dark_threshold = int(ep[3])
                 era_golden_threshold = int(ep[4])
                 era_turns_left = _int(ep[5]) if len(ep) > 5 else 0
-                era_min_turns_left = _int(ep[6]) if len(ep) > 6 and ep[6].strip() else None
-                era_max_turns_left = _int(ep[7]) if len(ep) > 7 and ep[7].strip() else None
+                era_min_turns_left = (
+                    _int(ep[6]) if len(ep) > 6 and ep[6].strip() else None
+                )
+                era_max_turns_left = (
+                    _int(ep[7]) if len(ep) > 7 and ep[7].strip() else None
+                )
         elif line.startswith("MAXTURNS|"):
             ep = line.split("|")
             if len(ep) >= 2:

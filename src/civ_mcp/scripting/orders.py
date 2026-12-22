@@ -132,11 +132,15 @@ class Plan:
             cw["raw"] = raw_cw
         strat["commit_window"] = cw
         plan.strategy = strat
-        plan.city_queues = {str(k): list(v) for k, v in (data.get("city_queues") or {}).items()}
+        plan.city_queues = {
+            str(k): list(v) for k, v in (data.get("city_queues") or {}).items()
+        }
         plan.research_queue = list(data.get("research_queue") or [])
         plan.civic_queue = list(data.get("civic_queue") or [])
         plan.builders = data.get("builders") or "auto"
-        plan.unit_orders = {str(k): dict(v) for k, v in (data.get("unit_orders") or {}).items()}
+        plan.unit_orders = {
+            str(k): dict(v) for k, v in (data.get("unit_orders") or {}).items()
+        }
         plan.user_units = _int_list(data.get("user_units"))
         plan.builders_to_projects = bool(data.get("builders_to_projects"))
         plan.notes = data.get("notes") or ""
@@ -240,7 +244,9 @@ def render_plan(plan: Plan, strategy_only: bool = False) -> str:
         if plan.builders_to_projects:
             L.append("Builders to projects: on (civ orders marches and dumps them)")
         if plan.user_units:
-            L.append("User units (left alone): " + ", ".join(str(u) for u in plan.user_units))
+            L.append(
+                "User units (left alone): " + ", ".join(str(u) for u in plan.user_units)
+            )
         for uid, o in sorted(plan.unit_orders.items()):
             tgt = f" -> ({o.get('x')},{o.get('y')})" if o.get("type") == "march" else ""
             then = f" then {o['then']}" if o.get("then") else ""
@@ -292,7 +298,9 @@ def _unreachable_reason(civ: Any, uid: Any, tx: int, ty: int) -> str | None:
     """Why a march target can't be reached, or None when it can or the check can't run."""
     try:
         # Same unit_index the server derives from a composite unit id
-        rows = civ.q("get_pathing_estimates", pairs=f"{int(uid) % 65536}:{tx}:{ty}") or []
+        rows = (
+            civ.q("get_pathing_estimates", pairs=f"{int(uid) % 65536}:{tx}:{ty}") or []
+        )
     except Exception:
         return None
     if rows and _get(rows[0], "turns") == -1:
@@ -420,7 +428,9 @@ def apply_standing_orders(
 
         with civ.chain("builders-to-projects"):
             keep_off = user | {int(k) for k in plan.unit_orders}
-            plines, on_projects = projects.dump_projects(civ, dry_run=dry_run, exclude=keep_off)
+            plines, on_projects = projects.dump_projects(
+                civ, dry_run=dry_run, exclude=keep_off
+            )
             lines += plines
 
     # 3. Builders
@@ -444,7 +454,9 @@ def apply_standing_orders(
     for t in tasks:
         tx, ty, imp = _get(t, "x"), _get(t, "y"), _get(t, "improvement")
         if imp == "UNKNOWN" or not imp:
-            lines.append(f"SKIP builder task at ({tx},{ty}): no known improvement (UNKNOWN)")
+            lines.append(
+                f"SKIP builder task at ({tx},{ty}): no known improvement (UNKNOWN)"
+            )
             continue
         if (tx, ty) in hot:
             lines.append(f"SKIP builder task {imp} ({tx},{ty}): hot zone")
@@ -452,9 +464,14 @@ def apply_standing_orders(
         free = [b for uid, b in avail.items() if uid not in used]
         if not free:
             break
-        pick = next((b for b in free if _get(b, "unit_id") == _get(t, "nearest_builder_id")), None)
+        pick = next(
+            (b for b in free if _get(b, "unit_id") == _get(t, "nearest_builder_id")),
+            None,
+        )
         if pick is None:
-            pick = min(free, key=lambda b: _cheb(_get(b, "x"), _get(b, "y"), tx, ty, map_info))
+            pick = min(
+                free, key=lambda b: _cheb(_get(b, "x"), _get(b, "y"), tx, ty, map_info)
+            )
         uid = _get(pick, "unit_id")
         used.add(uid)
         with civ.chain(f"builder:{uid}"):
@@ -464,15 +481,23 @@ def apply_standing_orders(
                     verb = "repair"
                 else:
                     res = civ.tool(
-                        "unit_action", unit_id=uid, action="improve", improvement=imp,
-                        target_x=tx, target_y=ty,
+                        "unit_action",
+                        unit_id=uid,
+                        action="improve",
+                        improvement=imp,
+                        target_x=tx,
+                        target_y=ty,
                     )
                     verb = f"improve {imp}"
             else:
-                res = civ.tool("unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty)
+                res = civ.tool(
+                    "unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty
+                )
                 verb = f"move to ({tx},{ty}) for {imp}"
             tag = "FAIL" if _is_error(res) else "OK"
-            lines.append(f"{tag} builder {uid}: {verb} {_head(res) if tag == 'FAIL' else ''}".rstrip())
+            lines.append(
+                f"{tag} builder {uid}: {verb} {_head(res) if tag == 'FAIL' else ''}".rstrip()
+            )
 
     # 4. Unit orders
     for uid_s, o in list(plan.unit_orders.items()):
@@ -508,9 +533,13 @@ def apply_standing_orders(
                     continue
                 why = _unreachable_reason(civ, uid, tx, ty)
                 if why:
-                    lines.append(f"FAIL march unit {uid} -> ({tx},{ty}): {why}; order kept")
+                    lines.append(
+                        f"FAIL march unit {uid} -> ({tx},{ty}): {why}; order kept"
+                    )
                     continue
-                res = civ.tool("unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty)
+                res = civ.tool(
+                    "unit_action", unit_id=uid, action="move", target_x=tx, target_y=ty
+                )
                 failed = _is_error(res) or "|BLOCKED" in str(res)
                 lines.append(
                     f"{'FAIL' if failed else 'OK'} march unit {uid} -> ({tx},{ty})"
@@ -530,7 +559,9 @@ def apply_standing_orders(
                     continue
             del plan.unit_orders[uid_s]
             dirty = True
-            lines.append(f"ARRIVED unit {uid} at ({tx},{ty})" + (f", {then}" if then else ""))
+            lines.append(
+                f"ARRIVED unit {uid} at ({tx},{ty})" + (f", {then}" if then else "")
+            )
 
     if dirty and not dry_run:
         plan.save()
@@ -552,7 +583,9 @@ def _flags(plan: Plan, turn: int) -> list[str]:
         decision = d.get("decision", "undecided")
         if decision == "undecided" and left <= DEADLINE_WARN_TURNS:
             when = f"in {left} turns" if left >= 0 else f"{-left} turns ago"
-            flags.append(f"DOOR {d.get('item')}: deadline T{dl} {when}, still undecided")
+            flags.append(
+                f"DOOR {d.get('item')}: deadline T{dl} {when}, still undecided"
+            )
     cw = plan.strategy.get("commit_window") or {}
     if cw.get("from_turn") is not None:
         a, b = cw["from_turn"], cw.get("to_turn")
@@ -561,10 +594,13 @@ def _flags(plan: Plan, turn: int) -> list[str]:
         elif b is None or turn <= b:
             state = cw.get("committed")
             flags.append(
-                "Commit window OPEN: " + (f"committed to {state}" if state else "DECIDE NOW")
+                "Commit window OPEN: "
+                + (f"committed to {state}" if state else "DECIDE NOW")
             )
         else:
-            flags.append(f"Commit window closed at T{b} (committed={cw.get('committed')})")
+            flags.append(
+                f"Commit window closed at T{b} (committed={cw.get('committed')})"
+            )
     if review_due(plan, turn):
         flags.append(
             f"REVIEW DUE (last T{plan.strategy.get('last_review_turn')}, "
@@ -584,11 +620,15 @@ def _diplomacy_lines(civs: list[Any]) -> list[str]:
         if not _get(c, "has_embassy") and not _get(c, "is_at_war"):
             has_del = _get(c, "has_delegation")
             if not has_del and "DIPLOMATIC_DELEGATION" in offered:
-                out.append(f"- send DIPLOMATIC_DELEGATION (25g) to {name} (player {pid})")
+                out.append(
+                    f"- send DIPLOMATIC_DELEGATION (25g) to {name} (player {pid})"
+                )
             elif "RESIDENT_EMBASSY" in offered:
                 out.append(f"- send RESIDENT_EMBASSY (50g) to {name} (player {pid})")
             elif not has_del:
-                out.append(f"- {name} (player {pid}): no delegation or embassy, none offered now")
+                out.append(
+                    f"- {name} (player {pid}): no delegation or embassy, none offered now"
+                )
         if _get(c, "diplomatic_state") == "FRIENDLY":
             out.append(
                 f"- send DECLARE_FRIENDSHIP to {name} (player {pid}), unless a war target"
@@ -657,14 +697,18 @@ def _spy_line(civ: Any) -> str:
     if capacity is None:
         return f"Spies: {count} (capacity unreadable)"
     if count < capacity:
-        return f"Spies: {count} of {capacity} capacity, {capacity - count} slot(s) empty"
+        return (
+            f"Spies: {count} of {capacity} capacity, {capacity - count} slot(s) empty"
+        )
     return f"Spies: {count} of {capacity} capacity"
 
 
 def _held_text(slot: Any) -> str:
     if slot["empty"]:
         return f"empty {format_target(slot)}"
-    worth = format_gain(slot["holds_estimate"], slot["holds_upper"], slot["holds_partial"])
+    worth = format_gain(
+        slot["holds_estimate"], slot["holds_upper"], slot["holds_partial"]
+    )
     return f"{format_target(slot)} {slot['holds']} ({worth})"
 
 
@@ -672,7 +716,9 @@ def _card_line(row: Any) -> str:
     target = row["target"]
     if target is None:
         fits = sorted(row["fits"], key=lambda f: not f["empty"])
-        where = "no clear swap; fits " + ", ".join(_held_text(f) for f in fits[:DIGEST_FITS])
+        where = "no clear swap; fits " + ", ".join(
+            _held_text(f) for f in fits[:DIGEST_FITS]
+        )
         if len(fits) > DIGEST_FITS:
             where += f" (+{len(fits) - DIGEST_FITS} more slots)"
     elif target["empty"]:
@@ -687,7 +733,9 @@ def _policy_lines(levers: Any) -> list[str]:
     if advice is None:
         return ["Policy cards: unavailable"]
     free = changes_free(levers)
-    cost = {True: "free this turn", False: "cost gold this turn", None: "cost unknown"}[free]
+    cost = {True: "free this turn", False: "cost gold this turn", None: "cost unknown"}[
+        free
+    ]
     out = [f"Policy cards unslotted (changes {cost}):"]
     ranked = advice["ranked"]
     out += [_card_line(r) for r in ranked[:DIGEST_CARDS]]
@@ -699,12 +747,15 @@ def _policy_lines(levers: Any) -> list[str]:
     ):
         if rows:
             out.append(
-                f"  {label}: " + "; ".join(f"{r['name']} ({format_item(r)})" for r in rows)
+                f"  {label}: "
+                + "; ".join(f"{r['name']} ({format_item(r)})" for r in rows)
             )
     if advice["unpriced"]:
         out.append(
             "  Unpriced (read the card): "
-            + ", ".join(c["name"] + format_tourists(c["tourists"]) for c in advice["unpriced"])
+            + ", ".join(
+                c["name"] + format_tourists(c["tourists"]) for c in advice["unpriced"]
+            )
         )
     if len(out) == 1:
         out.append("  none that fit a slot")
@@ -712,8 +763,12 @@ def _policy_lines(levers: Any) -> list[str]:
 
 
 def _government_line(g: Any) -> str:
-    bonus = [str(_get(g, k)) for k in ("inherent_bonus", "accumulated_bonus") if _get(g, k)]
-    head = f"{_get(g, 'name')} (tier {_get(g, 'tier')}): {format_slots(_get(g, 'slots'))}"
+    bonus = [
+        str(_get(g, k)) for k in ("inherent_bonus", "accumulated_bonus") if _get(g, k)
+    ]
+    head = (
+        f"{_get(g, 'name')} (tier {_get(g, 'tier')}): {format_slots(_get(g, 'slots'))}"
+    )
     if _get(g, "estimate"):
         head += f"; inherent {format_item(g)}"
     else:
@@ -729,7 +784,11 @@ def _government_lines(levers: Any) -> list[str]:
     out = ["Government: " + (_government_line(current) if current else "none")]
     out += [f"  higher tier unlocked: {_government_line(g)}" for g in higher]
     rest = sorted(
-        (g for g in govs if g is not current and g not in higher and _get(g, "estimate")),
+        (
+            g
+            for g in govs
+            if g is not current and g not in higher and _get(g, "estimate")
+        ),
         key=lambda g: -_get(g, "tier", 0),
     )
     if rest:
@@ -886,5 +945,7 @@ def review_digest(civ: Any, plan: Plan | None = None) -> str:
     out.append("-- Diplomacy --")
     out += dip[:DIGEST_DIPLOMACY_LINES]
     if len(dip) > DIGEST_DIPLOMACY_LINES:
-        out.append(f"... {len(dip) - DIGEST_DIPLOMACY_LINES} more lines (civ call get_diplomacy)")
+        out.append(
+            f"... {len(dip) - DIGEST_DIPLOMACY_LINES} more lines (civ call get_diplomacy)"
+        )
     return "\n".join(out)

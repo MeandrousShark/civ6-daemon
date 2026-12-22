@@ -104,7 +104,9 @@ def test_find_log_path_env_override_and_platform_candidates(tmp_path: Path):
     assert dl.find_log_path({}, "darwin", tmp_path) is None
 
 
-def test_watch_remarks_instead_of_replaying_when_the_log_path_changes(tmp_path: Path, monkeypatch):
+def test_watch_remarks_instead_of_replaying_when_the_log_path_changes(
+    tmp_path: Path, monkeypatch
+):
     first = tmp_path / "a.csv"
     second = tmp_path / "b.csv"
     first.write_text(HEADER)
@@ -147,7 +149,10 @@ def test_a_reply_that_stays_pending_is_flagged():
 
 
 def test_a_reply_that_is_processed_later_is_not_flagged():
-    text = STUCK_REPLY + "125, 4, 0, 0, MAKE_DEAL, POSITIVE, POSITIVE, Processing Statement\n"
+    text = (
+        STUCK_REPLY
+        + "125, 4, 0, 0, MAKE_DEAL, POSITIVE, POSITIVE, Processing Statement\n"
+    )
     assert dl.pending_ai_statements(text, me=0, turn=125) == []
 
 
@@ -223,9 +228,12 @@ def test_a_processing_row_of_another_initiator_or_receiver_does_not_clear_it():
     other_receiver = _row(70, 4, 2, 0, "POSITIVE", "Processing Statement")
     assert len(dl.pending_ai_statements(pending + other_initiator, 0, 70)) == 1
     assert len(dl.pending_ai_statements(pending + other_receiver, 0, 70)) == 1
-    assert dl.pending_ai_statements(
-        pending + _row(70, 4, 0, 0, "POSITIVE", "Processing Statement"), 0, 70
-    ) == []
+    assert (
+        dl.pending_ai_statements(
+            pending + _row(70, 4, 0, 0, "POSITIVE", "Processing Statement"), 0, 70
+        )
+        == []
+    )
 
 
 def test_statements_the_ai_opened_toward_us_are_not_pending_replies():

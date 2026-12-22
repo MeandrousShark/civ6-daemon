@@ -277,7 +277,9 @@ def filter_progressable(
     return status
 
 
-def _completed_guard(name: str, player_method: str, has_method: str, can_method: str) -> str:
+def _completed_guard(
+    name: str, player_method: str, has_method: str, can_method: str
+) -> str:
     """Lua: refuse a completed tech/civic unless its row is Repeatable and the game says yes.
 
     Expects ``id`` and ``idx`` in scope, plus ``repeatable`` from the row lookup.

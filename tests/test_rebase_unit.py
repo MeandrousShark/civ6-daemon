@@ -116,7 +116,9 @@ def test_a_base_that_is_not_listed_is_refused_with_the_nearest_valid_bases() -> 
     )
     assert refusal.count(";") == 4
     # Nearest to (44,22): VASTERAS 3, AVARICUM 4, then 7 (two), then 9 and 10; the airstrip at 17 is cut
-    assert refusal.split("Nearest valid bases: ", 1)[1].startswith("VASTERAS (46,25) 3 tiles; AVARICUM (40,21) 4 tiles; ")
+    assert refusal.split("Nearest valid bases: ", 1)[1].startswith(
+        "VASTERAS (46,25) 3 tiles; AVARICUM (40,21) 4 tiles; "
+    )
     assert "(27,26)" not in refusal
 
 
@@ -139,7 +141,10 @@ def test_with_no_valid_base_the_refusal_says_so() -> None:
 def test_a_ground_unit_is_not_rebased() -> None:
     lines, requests = _run((35, 10), unit_type=1)
     assert requests == []
-    assert lines[0] == "ERR:NOT_AIR|UNIT_WARRIOR is not an air unit; only air units rebase."
+    assert (
+        lines[0]
+        == "ERR:NOT_AIR|UNIT_WARRIOR is not an air unit; only air units rebase."
+    )
 
 
 def test_a_listed_base_the_engine_refuses_now_is_not_requested() -> None:
@@ -157,28 +162,42 @@ def test_the_target_is_matched_on_the_plot_index() -> None:
 
 
 # An unreadable base list is not an empty one: the targeted check decides
-UNREADABLE_THROWS = "UnitManager.GetOperationTargets = function() error('no targets') end"
+UNREADABLE_THROWS = (
+    "UnitManager.GetOperationTargets = function() error('no targets') end"
+)
 UNREADABLE_NIL = "UnitManager.GetOperationTargets = function() return nil end"
 UNREADABLE_NO_PLOTS = "UnitManager.GetOperationTargets = function() return {} end"
 
 
-@pytest.mark.parametrize("unreadable", [UNREADABLE_THROWS, UNREADABLE_NIL, UNREADABLE_NO_PLOTS])
-def test_an_unreadable_base_list_lets_the_targeted_check_accept_the_base(unreadable: str) -> None:
+@pytest.mark.parametrize(
+    "unreadable", [UNREADABLE_THROWS, UNREADABLE_NIL, UNREADABLE_NO_PLOTS]
+)
+def test_an_unreadable_base_list_lets_the_targeted_check_accept_the_base(
+    unreadable: str,
+) -> None:
     lines, requests = _run((44, 22), targets_lua=unreadable, rebase_ok=True)
     assert requests == ["rb"]
     assert lines[0] == "OK:REBASE|UNIT_BIPLANE from (40,15) to (44,22)|from:40,15"
 
 
-@pytest.mark.parametrize("unreadable", [UNREADABLE_THROWS, UNREADABLE_NIL, UNREADABLE_NO_PLOTS])
-def test_an_unreadable_base_list_with_a_refused_target_is_not_reported_as_not_a_base(unreadable: str) -> None:
+@pytest.mark.parametrize(
+    "unreadable", [UNREADABLE_THROWS, UNREADABLE_NIL, UNREADABLE_NO_PLOTS]
+)
+def test_an_unreadable_base_list_with_a_refused_target_is_not_reported_as_not_a_base(
+    unreadable: str,
+) -> None:
     lines, requests = _run((44, 22), targets_lua=unreadable, rebase_ok=False)
     assert requests == []
-    assert lines[0].startswith("ERR:REBASE_BLOCKED|UNIT_BIPLANE cannot rebase to (44,22) now;")
+    assert lines[0].startswith(
+        "ERR:REBASE_BLOCKED|UNIT_BIPLANE cannot rebase to (44,22) now;"
+    )
     assert "did not list its bases" in lines[0]
     assert "NOT_A_BASE" not in lines[0]
 
 
-def test_an_unreadable_list_still_requests_a_listed_base_with_the_targeted_check() -> None:
+def test_an_unreadable_list_still_requests_a_listed_base_with_the_targeted_check() -> (
+    None
+):
     lines, requests = _run((35, 10), targets_lua=UNREADABLE_THROWS, rebase_ok=True)
     assert requests == ["rb"]
 
@@ -260,7 +279,9 @@ def test_unit_action_rebase_forwards_the_base_and_needs_a_target(monkeypatch) ->
     calls: list[tuple[int, int, int]] = []
 
     class _Game:
-        async def rebase_unit(self, unit_index: int, target_x: int, target_y: int) -> str:
+        async def rebase_unit(
+            self, unit_index: int, target_x: int, target_y: int
+        ) -> str:
             calls.append((unit_index, target_x, target_y))
             return "REBASE|ok"
 
@@ -269,7 +290,10 @@ def test_unit_action_rebase_forwards_the_base_and_needs_a_target(monkeypatch) ->
 
     monkeypatch.setattr(server, "_get_game", lambda ctx: _Game())
     monkeypatch.setattr(server, "_logged", _logged)
-    assert asyncio.run(server.unit_action(None, 65562, "rebase", target_x=35, target_y=10)) == "REBASE|ok"
+    assert (
+        asyncio.run(server.unit_action(None, 65562, "rebase", target_x=35, target_y=10))
+        == "REBASE|ok"
+    )
     assert calls == [(26, 35, 10)]
     refusal = asyncio.run(server.unit_action(None, 65562, "rebase"))
     assert refusal.startswith("Error: rebase requires target_x and target_y")

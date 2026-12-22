@@ -48,7 +48,9 @@ Players = {
 
 
 def _status(capital: str = "nil", members: str = "", capital_call: str = "capital"):
-    lines = run_lua(PRELUDE % (capital, members, capital_call) + lq.build_city_states_query())
+    lines = run_lua(
+        PRELUDE % (capital, members, capital_call) + lq.build_city_states_query()
+    )
     return lq.parse_city_states_response(lines)
 
 
@@ -69,7 +71,9 @@ def test_capital_named_like_the_civ_is_not_repeated():
 
 @needs_lua
 def test_first_city_is_used_when_there_is_no_capital():
-    assert _status(members="cityObj('Antioch')").city_states[0].capital_name == "Antioch"
+    assert (
+        _status(members="cityObj('Antioch')").city_states[0].capital_name == "Antioch"
+    )
 
 
 @needs_lua
@@ -85,7 +89,9 @@ def test_failed_capital_lookup_keeps_the_city_state():
 
 
 def test_parse_without_capital_field_is_still_valid():
-    status = lq.parse_city_states_response(["TOKENS|2", "CS|7|Venice|Trade|1|-1|None|1"])
+    status = lq.parse_city_states_response(
+        ["TOKENS|2", "CS|7|Venice|Trade|1|-1|None|1"]
+    )
     assert status.city_states[0].capital_name == ""
     assert "  Venice (Trade) " in narrate_city_states(status)
 

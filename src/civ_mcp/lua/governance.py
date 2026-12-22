@@ -98,10 +98,13 @@ def build_policies_query() -> str:
     AVAIL covers every unlocked card; its last field is 1 when CanSlotPolicy
     allows some slot now, else 0 (e.g. another government's exclusive card).
     """
-    return """
+    return (
+        """
 local me = Game.GetLocalPlayer()
 local pCulture = Players[me]:GetCulture()
-""" + _LUA_POLICY_FLAGS + """
+"""
+        + _LUA_POLICY_FLAGS
+        + """
 local govIdx = pCulture:GetCurrentGovernment()
 local govName = "None"
 local govType = "NONE"
@@ -167,6 +170,7 @@ for policy in GameInfo.Policies() do
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
+    )
 
 
 def parse_policy_assignments(text: str) -> dict[int, str]:
@@ -183,7 +187,9 @@ def parse_policy_assignments(text: str) -> dict[int, str]:
         except json.JSONDecodeError as e:
             raise ValueError(f"assignments is not valid JSON ({e.msg})") from None
         if not isinstance(obj, dict):
-            raise ValueError("assignments JSON must be an object like {\"0\": \"POLICY_AGOGE\"}")
+            raise ValueError(
+                'assignments JSON must be an object like {"0": "POLICY_AGOGE"}'
+            )
         pairs = list(obj.items())
     else:
         for pair in raw.split(","):
@@ -316,6 +322,7 @@ pCulture:RequestPolicyChanges(clearList, addList)
 print("OK:POLICIES_SET|Policies updated. Use get_policies to verify.")
 print("{SENTINEL}")
 """
+
 
 # Secret Societies mode keeps each society as a governor. Needs pGovs. Prints
 # SOCIETY|type|governor|name|aware|member|description and fills civmcpSocGov
@@ -1301,7 +1308,9 @@ def parse_policies_response(lines: list[str]) -> GovernmentStatus:
                         current_policy_name=policy_name,
                         obsolete_by=parts[5] if len(parts) >= 6 else "",
                         exclusive_to=(
-                            [g for g in parts[6].split(",") if g] if len(parts) >= 7 else []
+                            [g for g in parts[6].split(",") if g]
+                            if len(parts) >= 7
+                            else []
                         ),
                     )
                 )
@@ -1318,7 +1327,9 @@ def parse_policies_response(lines: list[str]) -> GovernmentStatus:
                         slot_type=parts[4],
                         obsolete_by=parts[5] if len(parts) >= 6 else "",
                         exclusive_to=(
-                            [g for g in parts[6].split(",") if g] if len(parts) >= 7 else []
+                            [g for g in parts[6].split(",") if g]
+                            if len(parts) >= 7
+                            else []
                         ),
                         slottable=parts[7] != "0" if len(parts) >= 8 else True,
                     )
@@ -1338,7 +1349,9 @@ def _parse_policy_change(p: list[str]) -> dict:
     civic_type (the civic named by the engine, "" when none, None when unreadable)."""
 
     def b(v: str) -> bool | None:
-        return {"1": True, "0": False, "true": True, "false": False}.get(v.strip().lower())
+        return {"1": True, "0": False, "true": True, "false": False}.get(
+            v.strip().lower()
+        )
 
     def n(v: str) -> int | None:
         try:

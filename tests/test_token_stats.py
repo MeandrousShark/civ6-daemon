@@ -33,7 +33,9 @@ def _row(end, turn, tool, dur_ms: Any = 1000, game="g1", result=None):
 def _msg(ts, mid, out, inp=1, cw=0, cr=0, model="claude-opus-5-5"):
     return {
         "type": "assistant",
-        "timestamp": datetime.fromtimestamp(ts, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "timestamp": datetime.fromtimestamp(ts, timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z"),
         "uuid": f"u-{mid}-{out}",
         "message": {
             "id": mid,
@@ -89,7 +91,11 @@ def test_turn_bucketing_and_dedupe(tmp_path):
     )
     d = tokens.compute(logs, transcripts_dir=tr, codex_dir=codex, gemini_dir=gem)
     by = {t["turn"]: t for t in d["turns"]}
-    assert by[1]["output"] == 50 and by[1]["cache_read"] == 1000 and by[1]["cache_write"] == 100
+    assert (
+        by[1]["output"] == 50
+        and by[1]["cache_read"] == 1000
+        and by[1]["cache_write"] == 100
+    )
     assert by[1]["n"] == 1
     assert by[2]["output"] == 7 and by[3]["output"] == 9
     assert by[11]["output"] == 4
@@ -106,7 +112,10 @@ def test_subagent_transcript_and_other_dirs(tmp_path):
         [_msg(T0 + 13, "b", 30, model="claude-sonnet-5-5")],
     )
     # a message id shared across files is counted once
-    _w(tr / "sess" / "subagents" / "agent-y.jsonl", [_msg(T0 + 13, "b", 30, model="claude-sonnet-5-5")])
+    _w(
+        tr / "sess" / "subagents" / "agent-y.jsonl",
+        [_msg(T0 + 13, "b", 30, model="claude-sonnet-5-5")],
+    )
     stamp = datetime.fromtimestamp(T0 + 14).strftime("%Y%m%d-%H%M%S")
     (codex / f"{stamp}-123-coder-luna.log").write_text(
         "OpenAI Codex\nmodel: gpt-6-luna\n--\nwork\ntokens used\n12,345\ndone\n"
@@ -161,7 +170,9 @@ def test_batches_and_last(tmp_path):
     d = tokens.compute(logs, transcripts_dir=tr, codex_dir=codex, gemini_dir=gem)
     labels = {b["label"]: b for b in d["batches"]}
     assert set(labels) == {"T1-10", "T11-20"}
-    assert labels["T1-10"]["turns"] == 4  # 1, 2, 3 (after end_turn), 10 and labels["T1-10"]["output"] == 10 + 20 + 40
+    assert (
+        labels["T1-10"]["turns"] == 4
+    )  # 1, 2, 3 (after end_turn), 10 and labels["T1-10"]["output"] == 10 + 20 + 40
     assert labels["T11-20"]["turns"] == 1 and labels["T11-20"]["output"] == 80
     assert d["top_turns"][0]["turn"] == 11
     assert d["per_turn"]["mean_total"] == d["totals"]["total"] / 5
@@ -178,7 +189,9 @@ def test_batches_and_last(tmp_path):
 
 
 def test_no_logs(tmp_path):
-    d = tokens.compute(tmp_path, transcripts_dir=tmp_path, codex_dir=tmp_path, gemini_dir=tmp_path)
+    d = tokens.compute(
+        tmp_path, transcripts_dir=tmp_path, codex_dir=tmp_path, gemini_dir=tmp_path
+    )
     assert d["turns"] == [] and d["totals"]["total"] == 0
     assert "No tool-call logs" in tokens.render(d)
 
@@ -190,7 +203,11 @@ def _run(tmp_path, rows, msgs, **kw):
     _w(logs / "log_g1_s1.jsonl", rows)
     _w(tr / "sess.jsonl", msgs)
     return tokens.compute(
-        logs, transcripts_dir=tr, codex_dir=tmp_path / "c", gemini_dir=tmp_path / "g", **kw
+        logs,
+        transcripts_dir=tr,
+        codex_dir=tmp_path / "c",
+        gemini_dir=tmp_path / "g",
+        **kw,
     )
 
 
@@ -266,7 +283,13 @@ def test_game_id_is_exact(tmp_path):
         logs / "log_a.jsonl",
         [_row(T0 + 10, 1, "x", game="g1"), _row(T0 + 20, 2, "x", game="g10")],
     )
-    d = tokens.compute(logs, game="g1", transcripts_dir=tmp_path, codex_dir=tmp_path, gemini_dir=tmp_path)
+    d = tokens.compute(
+        logs,
+        game="g1",
+        transcripts_dir=tmp_path,
+        codex_dir=tmp_path,
+        gemini_dir=tmp_path,
+    )
     assert [t["turn"] for t in d["turns"]] == [1]
 
 
@@ -398,5 +421,7 @@ def test_empty_game_means_not_given(tmp_path):
         logs / "log_a.jsonl",
         [_row(T0 + 10, 1, "x", game="old"), _row(T0 + 20, 2, "x", game="new")],
     )
-    d = tokens.compute(logs, game="", transcripts_dir=tmp_path, codex_dir=tmp_path, gemini_dir=tmp_path)
+    d = tokens.compute(
+        logs, game="", transcripts_dir=tmp_path, codex_dir=tmp_path, gemini_dir=tmp_path
+    )
     assert d["game"] == "new" and [t["turn"] for t in d["turns"]] == [2]

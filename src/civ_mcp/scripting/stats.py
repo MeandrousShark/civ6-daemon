@@ -83,7 +83,10 @@ def _match_via(rows: list[dict], calls: list[dict]) -> None:
     start or end; failing that, a lone calls row in the window matches by
     timestamp alone (the log's tool name can differ from the op name).
     """
-    calls = sorted((c for c in calls if isinstance(c.get("ts"), (int, float))), key=lambda c: c["ts"])
+    calls = sorted(
+        (c for c in calls if isinstance(c.get("ts"), (int, float))),
+        key=lambda c: c["ts"],
+    )
     if not calls:
         return
     stamps = [c["ts"] for c in calls]
@@ -100,7 +103,8 @@ def _match_via(rows: list[dict], calls: list[dict]) -> None:
         named = [
             c
             for c in hits
-            if r.get("tool") in {c.get("name"), f"q.{c.get('name')}", f"lua.{c.get('name')}"}
+            if r.get("tool")
+            in {c.get("name"), f"q.{c.get('name')}", f"lua.{c.get('name')}"}
         ]
         pick = named[0] if named else (hits[0] if len(hits) == 1 else None)
         if pick is not None and _is_script(pick.get("via")):
@@ -313,7 +317,9 @@ def compute(
     for turn, need, label in BENCHMARKS:
         eligible = [t for t in cities if t <= turn]
         if latest is None or latest < turn or not eligible:
-            bench.append({"turn": turn, "target": label, "cities": None, "status": "not reached"})
+            bench.append(
+                {"turn": turn, "target": label, "cities": None, "status": "not reached"}
+            )
             continue
         n = cities[max(eligible)][1]
         bench.append(
@@ -369,7 +375,9 @@ def render(d: dict) -> str:
             )
         L.append("Top tools by time:")
         for x in d["top_tools"]:
-            L.append(f"  {x['tool']:<28} {x['calls']:>5} calls {_mmss(x['total_s']):>7}")
+            L.append(
+                f"  {x['tool']:<28} {x['calls']:>5} calls {_mmss(x['total_s']):>7}"
+            )
     L.append("Benchmarks (cities):")
     for b in d["benchmarks"]:
         have = "-" if b["cities"] is None else b["cities"]

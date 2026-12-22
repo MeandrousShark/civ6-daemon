@@ -405,7 +405,16 @@ def test_send_and_accept_refuse_a_matching_id_not_started_by_us():
 
 
 def test_queue_check_needs_a_boolean_from_has_queued_session():
-    for raw, want in (("0", "?"), ("1", "?"), ('"yes"', "?"), ("true", "1"), ("false", "0")):
+    for raw, want in (
+        ("0", "?"),
+        ("1", "?"),
+        ('"yes"', "?"),
+        ("true", "1"),
+        ("false", "0"),
+    ):
         lua, lines = _rt(queue_raw=raw)
         lua.execute(lq.build_diplo_queue_check())
-        assert lq.parse_diplo_queue_check(lines).queued == {"?": None, "1": True, "0": False}[want]
+        assert (
+            lq.parse_diplo_queue_check(lines).queued
+            == {"?": None, "1": True, "0": False}[want]
+        )

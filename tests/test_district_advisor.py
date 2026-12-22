@@ -208,17 +208,23 @@ WATER_TILE = "3122"
 
 
 def test_coast_district_keeps_water_tiles():
-    lines, _ = _run(district_type="DISTRICT_HARBOR", targets="{[0] = {%s}}" % WATER_TILE)
+    lines, _ = _run(
+        district_type="DISTRICT_HARBOR", targets="{[0] = {%s}}" % WATER_TILE
+    )
     assert [(p.x, p.y) for p in _places(lines)] == [(22, 31)]
 
 
 def test_land_district_still_skips_water_tiles():
-    lines, _ = _run(district_type="DISTRICT_CAMPUS", targets="{[0] = {%s, 3026}}" % WATER_TILE)
+    lines, _ = _run(
+        district_type="DISTRICT_CAMPUS", targets="{[0] = {%s, 3026}}" % WATER_TILE
+    )
     assert [(p.x, p.y) for p in _places(lines)] == [(26, 30)]
 
 
 def test_land_district_with_only_water_targets_has_no_tiles():
-    lines, _ = _run(district_type="DISTRICT_CAMPUS", targets="{[0] = {%s}}" % WATER_TILE)
+    lines, _ = _run(
+        district_type="DISTRICT_CAMPUS", targets="{[0] = {%s}}" % WATER_TILE
+    )
     assert _places(lines) == []
     assert lines == [lq.SENTINEL]
 
@@ -266,7 +272,9 @@ def test_city_center_and_aqueduct_do_not_count_toward_cap():
 
 
 def test_non_specialty_request_never_reports_cap():
-    lines, _ = _run(districts=(0, 2, 4), targets="{}", district_type="DISTRICT_AQUEDUCT")
+    lines, _ = _run(
+        districts=(0, 2, 4), targets="{}", district_type="DISTRICT_AQUEDUCT"
+    )
     assert lines[0].startswith("ERR:NO_TILES|")
 
 
@@ -299,7 +307,9 @@ def test_parse_engine_line_keeps_terrain_with_spaces():
 
 
 def test_parse_no_yield_tile_and_multiple_yields():
-    none, multi = _places(["DPLOT|1,2|0||Grassland", "DPLOT|5,6|5|science=2;faith=3;gold=0|Desert"])
+    none, multi = _places(
+        ["DPLOT|1,2|0||Grassland", "DPLOT|5,6|5|science=2;faith=3;gold=0|Desert"]
+    )
     assert none.adjacency == {} and none.total_adjacency == 0
     assert multi.adjacency == {"science": 2, "faith": 3}
     assert multi.total_adjacency == 5

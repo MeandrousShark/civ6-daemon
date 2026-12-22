@@ -174,7 +174,10 @@ def test_game_reason_text_drops_trailing_periods_per_reason() -> None:
         "This building requires a Library building"
     )
     assert _game_reason_text("Requires 20 Niter") == "Requires 20 Niter"
-    assert _game_reason_text("Needs a Campus.; Needs 2 Iron.  ") == "Needs a Campus; Needs 2 Iron"
+    assert (
+        _game_reason_text("Needs a Campus.; Needs 2 Iron.  ")
+        == "Needs a Campus; Needs 2 Iron"
+    )
     assert _game_reason_text(" . ") == ""
 
 
@@ -188,7 +191,9 @@ def test_cannot_start_hint_has_one_period_after_game_reason() -> None:
         write_lines=[lines],
         read_lines=[["NOT_SET|current=nil|expected=BUILDING_UNIVERSITY"]],
     )
-    result = asyncio.run(gs.set_city_production(65536, "BUILDING", "BUILDING_UNIVERSITY"))
+    result = asyncio.run(
+        gs.set_city_production(65536, "BUILDING", "BUILDING_UNIVERSITY")
+    )
     assert result.startswith("Error: CANNOT_START|BUILDING_UNIVERSITY cannot start.")
     assert (
         "Game says: This building requires a Library building. Hint: UNIVERSITY may require"

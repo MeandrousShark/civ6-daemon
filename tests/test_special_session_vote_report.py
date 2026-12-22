@@ -39,7 +39,11 @@ def _vote(vote, state, turns, votes=5):
 
 
 def test_count_is_the_sum_of_votes_not_the_proposal_count() -> None:
-    out = _vote(["OK:SPECIAL_VOTES|1|100|103|1"], ["WC_SS|98|1|ENDTURN_BLOCKING_UNITS|171|0"], [171])
+    out = _vote(
+        ["OK:SPECIAL_VOTES|1|100|103|1"],
+        ["WC_SS|98|1|ENDTURN_BLOCKING_UNITS|171|0"],
+        [171],
+    )
     assert "sent 5 vote(s) on 1 proposal(s)" in out
     assert "expected cost 100" in out and "spent 5" in out
     assert "expected cost was 100" in out  # favor drop does not match the cost
@@ -58,7 +62,11 @@ def test_unsettled_turn_with_nothing_blocking_warns() -> None:
 
 
 def test_a_remaining_blocker_keeps_the_end_turn_hint() -> None:
-    out = _vote(["OK:SPECIAL_VOTES|1|18|62|1"], ["WC_SS|44|0|ENDTURN_BLOCKING_UNITS|171|0"], [171])
+    out = _vote(
+        ["OK:SPECIAL_VOTES|1|18|62|1"],
+        ["WC_SS|44|0|ENDTURN_BLOCKING_UNITS|171|0"],
+        [171],
+    )
     assert out.endswith("Turn 171. Call end_turn() to continue.")
 
 

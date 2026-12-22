@@ -71,7 +71,9 @@ class ParamError(ValueError):
 
 def to_jsonable(obj: Any) -> Any:
     if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
-        return {f.name: to_jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)}
+        return {
+            f.name: to_jsonable(getattr(obj, f.name)) for f in dataclasses.fields(obj)
+        }
     if isinstance(obj, dict):
         return {str(k): to_jsonable(v) for k, v in obj.items()}
     if isinstance(obj, (list, tuple, set, frozenset)):
@@ -153,8 +155,7 @@ def coerce_params(fn: Callable[..., Any], raw: dict[str, Any]) -> dict[str, Any]
     declared = {
         n: p
         for n, p in sig.parameters.items()
-        if n not in ("ctx", "self")
-        and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
+        if n not in ("ctx", "self") and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
     }
     valid = ", ".join(
         n + ("" if p.default is p.empty else "?") for n, p in declared.items()
@@ -162,9 +163,7 @@ def coerce_params(fn: Callable[..., Any], raw: dict[str, Any]) -> dict[str, Any]
     unknown = [k for k in raw if k not in declared]
     if unknown:
         raise ParamError(f"Unknown param(s) {unknown}. Valid: {valid or '(none)'}")
-    missing = [
-        n for n, p in declared.items() if p.default is p.empty and n not in raw
-    ]
+    missing = [n for n, p in declared.items() if p.default is p.empty and n not in raw]
     if missing:
         raise ParamError(f"Missing required param(s) {missing}. Valid: {valid}")
     return {
@@ -621,7 +620,9 @@ class Dispatcher:
         from civ_mcp import game_launcher
 
         try:
-            prune_pre_saves(self._save_dir or game_launcher.SINGLE_SAVE_DIR, current=name)
+            prune_pre_saves(
+                self._save_dir or game_launcher.SINGLE_SAVE_DIR, current=name
+            )
         except OSError:
             log.debug("pre-save prune failed", exc_info=True)
         return result

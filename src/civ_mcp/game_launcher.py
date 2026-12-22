@@ -273,11 +273,7 @@ def _linux_launcher_pids(root: str = "/proc") -> list[int]:
         if pid in protected:
             continue
         argv = _proc_argv(pid, root)
-        if (
-            argv
-            and _arg_basename(argv[0]) == "reaper"
-            and _LINUX_LAUNCH_MARK in argv
-        ):
+        if argv and _arg_basename(argv[0]) == "reaper" and _LINUX_LAUNCH_MARK in argv:
             found.append(pid)
     return sorted(found)
 
@@ -327,7 +323,9 @@ def _kill_game_linux(root: str = "/proc") -> str:
     for _ in range(int(_KILL_CHAIN_WAIT_SECONDS / _KILL_POLL_SECONDS)):
         if not _linux_game_pids(root) and not _linux_launcher_pids(root):
             return ""
-        _linux_signal(_linux_process_tree(_linux_launcher_pids(root), root), signal.SIGKILL)
+        _linux_signal(
+            _linux_process_tree(_linux_launcher_pids(root), root), signal.SIGKILL
+        )
         _linux_signal(_linux_game_pids(root), signal.SIGKILL)
         time.sleep(_KILL_POLL_SECONDS)
     left = _linux_game_pids(root) + _linux_launcher_pids(root)
@@ -406,7 +404,9 @@ def _kill_game_sync() -> str:
         err = _kill_game_linux()
         if err:
             return f"ERROR: {err}"
-        log.info("Killed Civ 6, waiting %ds for Steam to deregister", _KILL_SETTLE_SECONDS)
+        log.info(
+            "Killed Civ 6, waiting %ds for Steam to deregister", _KILL_SETTLE_SECONDS
+        )
         time.sleep(_KILL_SETTLE_SECONDS)
         if is_game_running():
             return "ERROR: Game process reappeared after kill."

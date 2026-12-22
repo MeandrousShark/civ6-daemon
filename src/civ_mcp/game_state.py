@@ -81,12 +81,18 @@ class GameState:
             None  # guard against double-write per turn
         )
         self._end_turn_blocked: bool = False  # last end_turn hit a blocker (diplo/WC)
-        self._known_unit_ids: set[int] | None = None  # our unit ids before the last ACTION_ENDTURN
-        self._pending_unit_ids: set[int] | None = None  # same, staged for an in-flight ACTION_ENDTURN
+        self._known_unit_ids: set[int] | None = (
+            None  # our unit ids before the last ACTION_ENDTURN
+        )
+        self._pending_unit_ids: set[int] | None = (
+            None  # same, staged for an in-flight ACTION_ENDTURN
+        )
         self._pending_end_turn: bool = False  # ACTION_ENDTURN already in flight
         # A special session vote resumed the congress, finishing the paused end_turn
         self._special_resumed: bool = False
-        self._snapshot_turn_start: dict | None = None  # daemon snapshot's builder baseline
+        self._snapshot_turn_start: dict | None = (
+            None  # daemon snapshot's builder baseline
+        )
         self._war_cleanup_task: asyncio.Task | None = None
         self._war_cleanup_player: int | None = None
         self._pending_end_turn_from: int | None = (
@@ -208,7 +214,9 @@ class GameState:
     ) -> tuple[list[lq.BuilderTask], list[lq.BuilderInfo]]:
         lines = await self.conn.execute_write(lq.build_builder_tasks_query())
         tasks, builders = lq.parse_builder_tasks(lines)
-        tasks = await self._apply_placement(tasks, lq.parse_resource_alternatives(lines))
+        tasks = await self._apply_placement(
+            tasks, lq.parse_resource_alternatives(lines)
+        )
         if any(t.resource_class == "luxury" for t in tasks):
             try:
                 status = lq.parse_city_status(
@@ -220,7 +228,10 @@ class GameState:
             short = sum(1 for s in status.values() if lq.amenity_shortfall(s) > 0)
             if short >= AMENITY_FIRST_CITIES:
                 for t in tasks:
-                    if t.resource_class == "luxury" and t.priority not in lq.UNWORKABLE_PRIORITIES:
+                    if (
+                        t.resource_class == "luxury"
+                        and t.priority not in lq.UNWORKABLE_PRIORITIES
+                    ):
                         t.priority = "amenity"
         return tasks, builders
 
@@ -234,7 +245,9 @@ class GameState:
         """
         cands: list[tuple[int, int, list[str]]] = []
         for t in tasks:
-            if t.priority in lq.UNWORKABLE_PRIORITIES or not t.improvement.startswith("IMPROVEMENT_"):
+            if t.priority in lq.UNWORKABLE_PRIORITIES or not t.improvement.startswith(
+                "IMPROVEMENT_"
+            ):
                 continue
             extra = [a for a in alts.get(t.resource, []) if a != t.improvement]
             cands.append((t.x, t.y, [t.improvement, *extra]))
@@ -245,7 +258,9 @@ class GameState:
                 await self.conn.execute_read(lq.build_placement_check_query(cands))
             )
         except Exception:
-            log.warning("Placement check failed; builder tasks unfiltered", exc_info=True)
+            log.warning(
+                "Placement check failed; builder tasks unfiltered", exc_info=True
+            )
             return tasks
         kept: list[lq.BuilderTask] = []
         for t in tasks:
@@ -384,7 +399,9 @@ class GameState:
     async def get_pathing_estimate(
         self, unit_index: int, target_x: int, target_y: int
     ) -> lq.PathingEstimate:
-        est, _ = await self.get_pathing_estimate_with_moves(unit_index, target_x, target_y)
+        est, _ = await self.get_pathing_estimate_with_moves(
+            unit_index, target_x, target_y
+        )
         return est
 
     async def get_pathing_estimate_with_moves(
@@ -408,7 +425,9 @@ class GameState:
             return ""
         failed = next((l for l in lines if l.startswith("NAVAL|ERR|")), None)
         if failed is not None:
-            log.warning("Naval water check failed in Lua: %s", failed[len("NAVAL|ERR|") :])
+            log.warning(
+                "Naval water check failed in Lua: %s", failed[len("NAVAL|ERR|") :]
+            )
             return ""
         warning = lq.naval_water_warning(water)
         return f"\n{warning}" if warning else ""
@@ -441,7 +460,9 @@ class GameState:
 
     async def get_unit_ids(self) -> list[int]:
         """Our unit ids, only when the reply confirms the full list (else ValueError)."""
-        return lq.parse_unit_ids(await self.conn.execute_write(lq.build_unit_ids_query()))
+        return lq.parse_unit_ids(
+            await self.conn.execute_write(lq.build_unit_ids_query())
+        )
 
     async def get_space_race(self) -> list[dict]:
         from civ_mcp.space_race import fetch_space_race
@@ -503,7 +524,9 @@ class GameState:
 
     async def get_nuke_watch(self) -> dict:
         """WMD stock, wars between met civs and fallout tiles (see nukes.py)."""
-        return lq.parse_nuke_watch(await self.conn.execute_write(lq.build_nuke_watch_query()))
+        return lq.parse_nuke_watch(
+            await self.conn.execute_write(lq.build_nuke_watch_query())
+        )
 
     async def get_fuel_stock(self) -> dict[str, int]:
         """Coal, oil and uranium in stock."""
@@ -637,7 +660,9 @@ class GameState:
             except Exception:
                 pass
         # Post-move: warn when the unit ends next to visible enemy military (warning only)
-        if "|BLOCKED" not in result and result.startswith(("MOVING_TO", "CAPTURE_MOVE")):
+        if "|BLOCKED" not in result and result.startswith(
+            ("MOVING_TO", "CAPTURE_MOVE")
+        ):
             try:
                 exposure = lq.parse_move_exposure(
                     await self.conn.execute_write(
@@ -746,7 +771,9 @@ class GameState:
         estimate_str = ""
         est: lq.CombatEstimate | None = None
         try:
-            est_lua = lq.build_combat_estimate_query(unit_index, target_x, target_y, melee)
+            est_lua = lq.build_combat_estimate_query(
+                unit_index, target_x, target_y, melee
+            )
             est_lines = await self.conn.execute_write(est_lua)
             est = lq.parse_combat_estimate(est_lines, 0, 0)
             city_est = lq.parse_city_combat_estimate(est_lines)
@@ -773,11 +800,17 @@ class GameState:
             )
         # A strike on a district with no unit on it (air, or melee and ranged on garrison HP)
         # reads back the district; the melee and ranged path also reads our unit's HP
-        if result.startswith(("AIR_ATTACK", "MELEE_ATTACK", "RANGE_ATTACK")) and "target:DISTRICT_" in result:
+        if (
+            result.startswith(("AIR_ATTACK", "MELEE_ATTACK", "RANGE_ATTACK"))
+            and "target:DISTRICT_" in result
+        ):
             pre_state = lq.parse_district_state(lines, "PRE_STATE")
             ground = not result.startswith("AIR_ATTACK")
             return estimate_str + await self._district_strike_report(
-                target_x, target_y, result, pre_state,
+                target_x,
+                target_y,
+                result,
+                pre_state,
                 attacker_index=unit_index if ground else None,
             )
         # Combat followup: the engine resolves combat asynchronously after
@@ -841,7 +874,9 @@ class GameState:
                         elif owner_after == local_id:
                             owner_info = f"|CITY CAPTURED (owner {owner_before} -> {owner_after})"
                         else:
-                            owner_info = f"|CITY OWNER CHANGED ({owner_before} -> {owner_after})"
+                            owner_info = (
+                                f"|CITY OWNER CHANGED ({owner_before} -> {owner_after})"
+                            )
                 if eliminated and pre_hp is not None:
                     damage_info = f"|damage dealt:{pre_hp} (killed)"
                     followup_str = "Target eliminated"
@@ -936,14 +971,19 @@ class GameState:
             )
         post, changed = await self._poll_district_state(target_x, target_y, pre)
         if post is None:
-            return result + "\n  Post-combat: district state could not be read after the strike."
+            return (
+                result
+                + "\n  Post-combat: district state could not be read after the strike."
+            )
         attacker_text = None
         if attacker_index is not None:
             attacker_text = _attacker_text(
                 await self._read_attacker(attacker_index, target_x, target_y)
             )
-        return result + "\n  Post-combat: " + _describe_district_strike(
-            pre, post, changed, attacker_text
+        return (
+            result
+            + "\n  Post-combat: "
+            + _describe_district_strike(pre, post, changed, attacker_text)
         )
 
     async def _read_attacker(
@@ -987,7 +1027,10 @@ class GameState:
             await asyncio.sleep(_ATTACK_POLL_STEP)
             waited += _ATTACK_POLL_STEP
         if here is None or origin is None:
-            return result + "\n  Post-rebase: unit position could not be read; re-read get_units."
+            return (
+                result
+                + "\n  Post-rebase: unit position could not be read; re-read get_units."
+            )
         if here == origin:
             return (
                 f"Error: REBASE_NOT_APPLIED|{result} The unit is still at "
@@ -1260,7 +1303,9 @@ class GameState:
                 and u.unit_id not in excluded
             ]
             if fresh:
-                listed = ", ".join(f"{u.unit_id} {u.unit_type} ({u.x},{u.y})" for u in fresh)
+                listed = ", ".join(
+                    f"{u.unit_id} {u.unit_type} ({u.x},{u.y})" for u in fresh
+                )
                 return (
                     f"Refused: new military unit(s) not given orders yet (full moves): {listed}. "
                     "Give them orders, pass their ids in exclude_ids, or call with allow_new=true."
@@ -1353,7 +1398,9 @@ class GameState:
         for _ in range(6):
             await asyncio.sleep(0.3)
             try:
-                now = lq.parse_project_production_now(await self.conn.execute_write(readback))
+                now = lq.parse_project_production_now(
+                    await self.conn.execute_write(readback)
+                )
             except Exception as e:  # noqa: BLE001 - the command already went out
                 error = f"{type(e).__name__}: {e}"
                 now = None
@@ -1373,7 +1420,11 @@ class GameState:
             )
         ch = now["charges"]
         spent = ch < 0 or ch < sent["charges"]  # -1: unit gone, all charges spent
-        left = "all charges spent (unit used up)" if ch <= 0 else f"{ch} charge{'s' if ch != 1 else ''} left"
+        left = (
+            "all charges spent (unit used up)"
+            if ch <= 0
+            else f"{ch} charge{'s' if ch != 1 else ''} left"
+        )
         gained = now["progress"] - sent["progress"]
         cost = now["cost"] if now["cost"] > 0 else sent["cost"]
         if gained > 0 and spent:
@@ -1384,7 +1435,8 @@ class GameState:
                 f"{left}"
             )
         what = (
-            "progress rose but no charges were spent" if gained > 0
+            "progress rose but no charges were spent"
+            if gained > 0
             else "no progress on that project"
         )
         return (
@@ -1402,7 +1454,9 @@ class GameState:
     ) -> str:
         """Form a corps or army; the result is read back from GetMilitaryFormation."""
         lines = await self.conn.execute_write(
-            lq.build_form_formation(unit_index, army, target_x, target_y, target_unit_id)
+            lq.build_form_formation(
+                unit_index, army, target_x, target_y, target_unit_id
+            )
         )
         kind = "ARMY" if army else "CORPS"
         result = _action_result(lines)
@@ -1417,7 +1471,9 @@ class GameState:
             await asyncio.sleep(0.3)
             try:
                 now = lq.parse_formation_readback(
-                    await self.conn.execute_write(lq.build_formation_readback(unit_index))
+                    await self.conn.execute_write(
+                        lq.build_formation_readback(unit_index)
+                    )
                 )
             except Exception:  # noqa: BLE001 - the command already went out
                 now = None
@@ -1440,7 +1496,9 @@ class GameState:
 
     async def levy_military(self, player_id: int) -> str:
         """Levy a city-state's military; reports cost and the units granted."""
-        result = _action_result(await self.conn.execute_write(lq.build_levy_military(player_id)))
+        result = _action_result(
+            await self.conn.execute_write(lq.build_levy_military(player_id))
+        )
         if not result.startswith("SENT|"):
             return result
         p = result.split("|")
@@ -1655,7 +1713,9 @@ class GameState:
             try:
                 read = lq.parse_district_purchase_readback(
                     await self.conn.execute_write(
-                        lq.build_district_purchase_readback(target_x, target_y, district)
+                        lq.build_district_purchase_readback(
+                            target_x, target_y, district
+                        )
                     )
                 )
             except Exception as e:  # noqa: BLE001 - the purchase already went out
@@ -2071,9 +2131,8 @@ class GameState:
             diag = next((l for l in lines if l.startswith("DIAG|")), "")
             fields = dict(f.split("=", 1) for f in diag[5:].split() if "=" in f)
             sid = fields.get("session", "-1").lstrip("-")
-            if (
-                fields.get("pending_deal") == "true"
-                or (sid.isdigit() and int(fields["session"]) >= 0)
+            if fields.get("pending_deal") == "true" or (
+                sid.isdigit() and int(fields["session"]) >= 0
             ):
                 return rows
         log.warning(
@@ -2244,9 +2303,7 @@ class GameState:
         lines = await self.conn.execute_write(lua)
         return _action_result(lines)
 
-    async def _governor_city_id(
-        self, city_id: int | str, player_id: int | None
-    ) -> int:
+    async def _governor_city_id(self, city_id: int | str, player_id: int | None) -> int:
         """Our city id (names as resolve_city_id), or a city-state's city id.
 
         A city-state's cities are listed first, so a name or a numeric id must
@@ -2451,12 +2508,12 @@ class GameState:
         strategic = ""
         try:
             res = lq.parse_upgrade_resource(
-                await self.conn.execute_write(lq.build_upgrade_resource_query(unit_index))
+                await self.conn.execute_write(
+                    lq.build_upgrade_resource_query(unit_index)
+                )
             )
             if res is not None and res[2] > 0:
-                strategic = (
-                    f"|strategic:{res[2]} {res[1]} for {res[0]} (game data), stock {res[3]}"
-                )
+                strategic = f"|strategic:{res[2]} {res[1]} for {res[0]} (game data), stock {res[3]}"
         except Exception:
             log.debug("Upgrade resource read failed", exc_info=True)
         lua = lq.build_upgrade_unit(unit_index)
@@ -2769,7 +2826,11 @@ class GameState:
         """Pillage the improvement or district on the unit's tile, then read back what changed."""
         lines = await self.conn.execute_write(lq.build_pillage_unit(unit_index))
         result = _action_result(lines)
-        sent = lq.parse_pillage_sent(result) if result.startswith("PILLAGE_SENT|") else None
+        sent = (
+            lq.parse_pillage_sent(result)
+            if result.startswith("PILLAGE_SENT|")
+            else None
+        )
         if sent is None:
             return result
         after = None
@@ -2822,7 +2883,9 @@ class GameState:
         ]
         return " | ".join(parts)
 
-    async def condemn_heretic(self, unit_index: int, target_x: int, target_y: int) -> str:
+    async def condemn_heretic(
+        self, unit_index: int, target_x: int, target_y: int
+    ) -> str:
         """A military unit on (x, y) condemns the rival religious unit there, then checks it is gone."""
         lines = await self.conn.execute_write(
             lq.build_condemn_heretic(unit_index, target_x, target_y)
@@ -2839,9 +2902,7 @@ class GameState:
             await asyncio.sleep(0.25)
             try:
                 state = await self.conn.execute_write(
-                    lq.build_condemn_readback(
-                        int(owner), int(hid), target_x, target_y
-                    )
+                    lq.build_condemn_readback(int(owner), int(hid), target_x, target_y)
                 )
             except Exception:
                 log.debug("Condemn readback failed", exc_info=True)
@@ -2887,7 +2948,9 @@ class GameState:
                 break
             if after is None:
                 continue
-            changed = (not after["camp"]) if disperse else (after["gold"] != sent["gold"])
+            changed = (
+                (not after["camp"]) if disperse else (after["gold"] != sent["gold"])
+            )
             if changed:
                 break
         head = f"{sent['unit']} at ({sent['x']},{sent['y']})."
@@ -2902,9 +2965,7 @@ class GameState:
         )
         if disperse:
             if after["camp"]:
-                verdict = (
-                    "ACCEPTED BUT THE CAMP IS STILL THERE after ~1s; re-check the tile before counting it."
-                )
+                verdict = "ACCEPTED BUT THE CAMP IS STILL THERE after ~1s; re-check the tile before counting it."
             else:
                 verdict = "CAMP DISPERSED."
         else:
@@ -2995,7 +3056,9 @@ class GameState:
             )
         elif now.startswith("WC_BAD_TARGET"):
             parts = now.split("|")[1:]
-            pairs = ", ".join(f"resolution {h} target {v!r}" for h, v in zip(parts[::2], parts[1::2]))
+            pairs = ", ".join(
+                f"resolution {h} target {v!r}" for h, v in zip(parts[::2], parts[1::2])
+            )
             result = (
                 f"{result}\nNothing was cast: unknown target for {pairs}. Use the "
                 "[target=N] number get_world_congress shows (player id for player "
@@ -3128,7 +3191,11 @@ class GameState:
         allow_recast: vote again when we already voted but the session is still open.
         """
         lines = await self.conn.execute_write(lq.build_cast_wc_votes_now(allow_recast))
-        bad = [line[len("WC_BAD_TARGET|") :] for line in lines if line.startswith("WC_BAD_TARGET|")]
+        bad = [
+            line[len("WC_BAD_TARGET|") :]
+            for line in lines
+            if line.startswith("WC_BAD_TARGET|")
+        ]
         if bad:
             return "WC_BAD_TARGET|" + "|".join(bad)
         for line in lines:
@@ -3219,7 +3286,9 @@ class GameState:
         for _ in range(6):
             await asyncio.sleep(0.3)
             state = lq.parse_tile_citizen_state(
-                await self.conn.execute_write(lq.build_tile_citizen_state(city_id, x, y))
+                await self.conn.execute_write(
+                    lq.build_tile_citizen_state(city_id, x, y)
+                )
             )
             if state is None:
                 continue
@@ -3239,7 +3308,9 @@ class GameState:
             f"(wanted {'locked' if lock else 'unlocked'}; before {n0}/{l0})"
         )
 
-    async def get_citizen_audit(self, city_id: int | None = None) -> list[lq.CitizenAudit]:
+    async def get_citizen_audit(
+        self, city_id: int | None = None
+    ) -> list[lq.CitizenAudit]:
         lines = await self.conn.execute_write(lq.build_citizen_audit_query(city_id))
         return lq.parse_citizen_audit(lines)
 
@@ -3399,9 +3470,7 @@ class GameState:
                     if threats is None:
                         prio = 2
                         msg = f"Your {ub.name} ({ub.unit_type}) vanished at {where} (likely used its last charge; verify it was not captured or killed)."
-                    elif any(
-                        _hex_distance(ub.x, ub.y, t.x, t.y) <= 2 for t in threats
-                    ):
+                    elif any(_hex_distance(ub.x, ub.y, t.x, t.y) <= 2 for t in threats):
                         prio = 1
                         msg = f"Your {ub.name} ({ub.unit_type}) vanished at {where} with a hostile unit within 2 tiles: likely killed or captured."
                     else:
@@ -3659,7 +3728,11 @@ class GameState:
                 return "closed"
             open_line = next((l for l in lines if l.startswith("SESSION_OPEN|")), "")
             parts = open_line.split("|")
-            if session_id is not None and len(parts) > 1 and parts[1].lstrip("-").isdigit():
+            if (
+                session_id is not None
+                and len(parts) > 1
+                and parts[1].lstrip("-").isdigit()
+            ):
                 if int(parts[1]) != session_id:
                     return "foreign"
             if waited >= _SESSION_WAIT_S:
@@ -3670,7 +3743,9 @@ class GameState:
                 # be orphaned by a second CloseSession.
                 if await self.pending_ai_statements():
                     return "pending"
-                log.info("Session with player %d still open; re-issuing CloseSession", player)
+                log.info(
+                    "Session with player %d still open; re-issuing CloseSession", player
+                )
                 # Ownership and id are checked in the same chunk as the close.
                 await self.conn.execute_write(
                     lq.build_close_own_session(player, session_id)
@@ -3926,13 +4001,21 @@ _SESSION_WAIT_S = 3.0
 _QUEUE_SETTLE_POLLS = 6
 _QUEUE_SETTLE_S = 0.4
 
-_DAV_WARN_PREFIXES = ("SESSION_CHECK_FAILED", "UNKNOWN", "NOT_CLOSED", "ERROR", "PENDING_REPLY")
+_DAV_WARN_PREFIXES = (
+    "SESSION_CHECK_FAILED",
+    "UNKNOWN",
+    "NOT_CLOSED",
+    "ERROR",
+    "PENDING_REPLY",
+)
 
 
 def log_diplomacy_view_close(result: str, where: str) -> None:
     """Log a close_diplomacy_view result; outcomes that may leave the lock held warn."""
     if result.startswith(_DAV_WARN_PREFIXES):
-        log.warning("Diplomacy view close (%s) did not release the view: %s", where, result)
+        log.warning(
+            "Diplomacy view close (%s) did not release the view: %s", where, result
+        )
     elif not result.startswith("IDLE"):
         log.info("Diplomacy view close (%s): %s", where, result)
 

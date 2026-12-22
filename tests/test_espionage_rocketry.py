@@ -72,8 +72,13 @@ def _run(code_fn, sp_tile="{14, 26}", can=()):
 def test_hash_matches_game_hashing():
     crc = lambda n: ~zlib.crc32(n.encode()) & 0xFFFFFFFF  # noqa: E731
     signed = lambda v: v - (1 << 32) if v >= 1 << 31 else v  # noqa: E731
-    assert signed(crc("UNITOPERATION_SPY_DISRUPT_ROCKETRY")) == esp._SPY_OP_HASHES["DISRUPT_ROCKETRY"]
-    assert signed(crc("UNITOPERATION_SPY_COUNTERSPY")) == esp._SPY_OP_HASHES["COUNTERSPY"]
+    assert (
+        signed(crc("UNITOPERATION_SPY_DISRUPT_ROCKETRY"))
+        == esp._SPY_OP_HASHES["DISRUPT_ROCKETRY"]
+    )
+    assert (
+        signed(crc("UNITOPERATION_SPY_COUNTERSPY")) == esp._SPY_OP_HASHES["COUNTERSPY"]
+    )
 
 
 def test_listing_shows_rocketry_when_spaceport_tile_allows_it():
@@ -91,7 +96,8 @@ def test_listing_omits_rocketry_when_only_city_center_allows_it_or_no_spaceport(
 
 def test_mission_targets_the_spaceport_tile_from_the_city_center():
     lines, reqs = _run(
-        lambda: lq.build_spy_mission(3, "DISRUPT_ROCKETRY", 12, 25), can=[f"{HASH}@14,26"]
+        lambda: lq.build_spy_mission(3, "DISRUPT_ROCKETRY", 12, 25),
+        can=[f"{HASH}@14,26"],
     )
     assert reqs == [f"{HASH}@14,26"]
     assert lines[0].startswith("OK:SPY_MISSION")
@@ -99,21 +105,26 @@ def test_mission_targets_the_spaceport_tile_from_the_city_center():
 
 def test_mission_accepts_the_district_tile_directly():
     lines, reqs = _run(
-        lambda: lq.build_spy_mission(3, "disrupt_rocketry", 14, 26), can=[f"{HASH}@14,26"]
+        lambda: lq.build_spy_mission(3, "disrupt_rocketry", 14, 26),
+        can=[f"{HASH}@14,26"],
     )
     assert reqs == [f"{HASH}@14,26"] and lines[0].startswith("OK:")
 
 
 def test_mission_refused_without_a_spaceport():
     lines, reqs = _run(
-        lambda: lq.build_spy_mission(3, "DISRUPT_ROCKETRY", 12, 25), sp_tile="nil", can=[]
+        lambda: lq.build_spy_mission(3, "DISRUPT_ROCKETRY", 12, 25),
+        sp_tile="nil",
+        can=[],
     )
     assert reqs == [] and lines[0].startswith("ERR:CANNOT_MISSION")
 
 
 def test_other_missions_still_use_the_given_tile():
     h = esp._SPY_OP_HASHES["GAIN_SOURCES"]
-    lines, reqs = _run(lambda: lq.build_spy_mission(3, "GAIN_SOURCES", 12, 25), can=[f"{h}@12,25"])
+    lines, reqs = _run(
+        lambda: lq.build_spy_mission(3, "GAIN_SOURCES", 12, 25), can=[f"{h}@12,25"]
+    )
     assert reqs == [f"{h}@12,25"] and lines[0].startswith("OK:")
 
 

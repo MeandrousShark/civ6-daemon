@@ -97,7 +97,6 @@ def test_ranged_reads_attacker_and_target(no_sleep) -> None:
     assert "your HP now:100/100" in out
 
 
-
 def test_ranged_kill(no_sleep) -> None:
     out = asyncio.run(
         _gs(FakeConn(RANGE_LINE, [["ATTACKER|100/100|52,10", "EMPTY"]])).attack_unit(

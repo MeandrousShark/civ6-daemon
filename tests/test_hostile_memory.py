@@ -16,8 +16,17 @@ from test_scripting_snapshot import FakeGS, _city, _civ, _snap, _threat, _unit, 
 
 def _ship(uid: int, x: int, y: int, owner: int = 63) -> lq.ThreatInfo:
     return lq.ThreatInfo(
-        unit_type="UNIT_CARAVEL", x=x, y=y, hp=100, max_hp=100, combat_strength=0,
-        ranged_strength=0, distance=3, owner_id=owner, owner_name="Barbarian", unit_id=uid,
+        unit_type="UNIT_CARAVEL",
+        x=x,
+        y=y,
+        hp=100,
+        max_hp=100,
+        combat_strength=0,
+        ranged_strength=0,
+        distance=3,
+        owner_id=owner,
+        owner_name="Barbarian",
+        unit_id=uid,
     )
 
 
@@ -32,7 +41,10 @@ def test_fogged_barbarian_keeps_its_zone_for_three_turns() -> None:
         cur = _snap(turn=turn)
         mem = sn.update_hostile_memory(mem, cur)
         assert {
-            "x": 8, "y": 8, "r": 2, "why": "Barbarian UNIT_SPEARMAN last seen T100",
+            "x": 8,
+            "y": 8,
+            "r": 2,
+            "why": "Barbarian UNIT_SPEARMAN last seen T100",
         } in _zones(cur, mem)
     cur = _snap(turn=104)
     mem = sn.update_hostile_memory(mem, cur)
@@ -50,16 +62,28 @@ def test_visible_hostile_moves_and_is_zoned_once_at_its_new_tile() -> None:
 
 
 def test_peaceful_civ_unit_is_never_remembered() -> None:
-    cur = _snap(turn=100, threats=[_threat(9, 3, 3, owner=1, name="Civ1")], civs=[_civ(1, war=False)])
+    cur = _snap(
+        turn=100,
+        threats=[_threat(9, 3, 3, owner=1, name="Civ1")],
+        civs=[_civ(1, war=False)],
+    )
     assert sn.update_hostile_memory(None, cur) == {}
 
 
 def test_civ_at_peace_again_drops_its_zone() -> None:
     mem = sn.update_hostile_memory(
-        None, _snap(turn=100, threats=[_threat(9, 3, 3, owner=1, name="Civ1")], civs=[_civ(1, war=True)])
+        None,
+        _snap(
+            turn=100,
+            threats=[_threat(9, 3, 3, owner=1, name="Civ1")],
+            civs=[_civ(1, war=True)],
+        ),
     )
     cur = _snap(turn=101, civs=[_civ(1, war=False)])
-    assert not any((z["x"], z["y"]) == (3, 3) for z in _zones(cur, sn.update_hostile_memory(mem, cur)))
+    assert not any(
+        (z["x"], z["y"]) == (3, 3)
+        for z in _zones(cur, sn.update_hostile_memory(mem, cur))
+    )
 
 
 def test_naval_zone_is_one_tile_wider_visible_and_remembered() -> None:
@@ -82,8 +106,17 @@ def test_land_zone_keeps_the_threat_radius() -> None:
 
 
 def test_memory_dated_after_this_turn_is_dropped() -> None:
-    mem = {"63:7": {"x": 8, "y": 8, "turn": 105, "owner_id": 63, "owner_name": "Barbarian",
-                    "unit_type": "UNIT_SPEARMAN", "is_city_state": False}}
+    mem = {
+        "63:7": {
+            "x": 8,
+            "y": 8,
+            "turn": 105,
+            "owner_id": 63,
+            "owner_name": "Barbarian",
+            "unit_type": "UNIT_SPEARMAN",
+            "is_city_state": False,
+        }
+    }
     assert sn.update_hostile_memory(mem, _snap(turn=101)) == {}
 
 
@@ -101,11 +134,21 @@ def test_parse_naval_types_and_capture_reports_them() -> None:
     from civ_mcp.lua import units as lq_units
 
     assert lq_units.parse_naval_types(
-        ["UCLASS|UNIT_CARAVEL|DOMAIN_SEA", "UCLASS|UNIT_WARRIOR|PROMOTION_CLASS_MELEE", "junk"]
+        [
+            "UCLASS|UNIT_CARAVEL|DOMAIN_SEA",
+            "UCLASS|UNIT_WARRIOR|PROMOTION_CLASS_MELEE",
+            "junk",
+        ]
     ) == ["UNIT_CARAVEL"]
     assert "DOMAIN_SEA" in lq_units.build_unit_class_query()
     gs = FakeGS([_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [], [], [])
-    _writes(gs, UCLASS=["UCLASS|UNIT_CARAVEL|DOMAIN_SEA", "UCLASS|UNIT_HORSEMAN|PROMOTION_CLASS_LIGHT_CAVALRY"])
+    _writes(
+        gs,
+        UCLASS=[
+            "UCLASS|UNIT_CARAVEL|DOMAIN_SEA",
+            "UCLASS|UNIT_HORSEMAN|PROMOTION_CLASS_LIGHT_CAVALRY",
+        ],
+    )
     snap = asyncio.run(sn.capture(gs))
     assert snap["naval_types"] == ["UNIT_CARAVEL"]
     assert snap["unit_classes"]["cavalry"] == ["UNIT_HORSEMAN"]
@@ -130,8 +173,11 @@ def test_snapshot_op_keeps_the_barbarian_zone_after_it_leaves_sight(tmp_path) ->
         return state["cur"]
 
     mod = SimpleNamespace(
-        capture=capture, build_report=sn.build_report, reported_after=sn.reported_after,
-        render=sn.render, update_hostile_memory=sn.update_hostile_memory,
+        capture=capture,
+        build_report=sn.build_report,
+        reported_after=sn.reported_after,
+        render=sn.render,
+        update_hostile_memory=sn.update_hostile_memory,
     )
     disp, _ = make_dispatcher(tmp_path, store=store, snapshot_module=mod)
 
@@ -149,7 +195,8 @@ def test_end_turn_hook_remembers_hostiles_from_the_pre_turn_capture(tmp_path) ->
     store = sn.SnapshotStore(tmp_path / "snaps")
     cur = _snap(turn=100, threats=[_threat(7, 8, 8)])
     mod = SimpleNamespace(
-        capture=lambda gs: _async(cur), keep_nuke_baseline=sn.keep_nuke_baseline,
+        capture=lambda gs: _async(cur),
+        keep_nuke_baseline=sn.keep_nuke_baseline,
         update_hostile_memory=sn.update_hostile_memory,
     )
     disp, _ = make_dispatcher(tmp_path, store=store, snapshot_module=mod)

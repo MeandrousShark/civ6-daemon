@@ -60,14 +60,18 @@ def _run(
     lua.execute(f"EXISTING = {{{rows}}}")
     lua.execute(FAKE)
     if read_error:
-        lua.execute("PlayerConfigurations[0].GetMapPins = function() error('tuner gone') end")
+        lua.execute(
+            "PlayerConfigurations[0].GetMapPins = function() error('tuner gone') end"
+        )
     lua.execute(lq.build_set_map_pin(x, y, name, icon, overwrite))
     log = [lua.globals().LOG[i] for i in range(1, len(lua.globals().LOG) + 1)]
     return lines, log, lua.globals().BROADCASTS
 
 
 def test_new_pin_is_named_with_the_icon_and_broadcast() -> None:
-    lines, log, broadcasts = _run("Settle: fresh water", icon="ICON_DISTRICT_CITY_CENTER")
+    lines, log, broadcasts = _run(
+        "Settle: fresh water", icon="ICON_DISTRICT_CITY_CENTER"
+    )
     assert "OK:PIN|3,4|Settle: fresh water" in lines
     assert log == [
         "name:Settle: fresh water",
@@ -117,7 +121,8 @@ def test_an_icon_that_is_not_an_identifier_is_rejected_before_any_lua_runs() -> 
 def test_an_unnamed_pin_is_named_in_the_refusal() -> None:
     lines, log, _ = _run("New", existing=((3, 4, ""),))
     assert any(
-        l.startswith("ERR:PIN_EXISTS|A pin at (3,4) is already named (no name).") for l in lines
+        l.startswith("ERR:PIN_EXISTS|A pin at (3,4) is already named (no name).")
+        for l in lines
     )
     assert log == []
 
@@ -130,7 +135,9 @@ def test_an_unreadable_pin_list_refuses_the_write_without_overwrite() -> None:
 
 
 def test_an_unreadable_pin_list_is_written_with_overwrite() -> None:
-    lines, log, _ = _run("New", existing=((3, 4, "Old"),), read_error=True, overwrite=True)
+    lines, log, _ = _run(
+        "New", existing=((3, 4, "Old"),), read_error=True, overwrite=True
+    )
     assert "OK:PIN|3,4|New" in lines
     assert "name:New" in log
 

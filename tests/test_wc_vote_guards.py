@@ -47,7 +47,9 @@ def _register(resolutions: str, votes: list[dict] | None, in_session: bool = Fal
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(GAME)
-    lua.execute(f"RESOLUTIONS = {resolutions} SESSION = {'true' if in_session else 'false'}")
+    lua.execute(
+        f"RESOLUTIONS = {resolutions} SESSION = {'true' if in_session else 'false'}"
+    )
     lua.execute(lq.build_register_wc_voter(votes))
     return lua, lines
 
@@ -161,7 +163,12 @@ def test_queue_refuses_a_last_session_row_during_a_session() -> None:
 
 def test_queue_refusal_lists_every_refused_hash() -> None:
     result, _ = _queue(
-        {"VOTER": ["WC_REFUSED|111|Diplomatic Victory", "WC_REFUSED|222|Luxury Policy"]},
+        {
+            "VOTER": [
+                "WC_REFUSED|111|Diplomatic Victory",
+                "WC_REFUSED|222|Luxury Policy",
+            ]
+        },
         [{"hash": 111}, {"hash": 222}],
     )
     assert result.startswith(
@@ -270,7 +277,9 @@ def test_rival_with_no_favor_still_has_the_free_vote() -> None:
 
 def test_rival_who_can_afford_the_cap_cannot_be_beaten_by_votes() -> None:
     line = nr._wc_rival_line(_rivals_status([("Egypt", 500)]))
-    assert line.endswith("No vote count beats the strongest rival (they can afford the full cap).")
+    assert line.endswith(
+        "No vote count beats the strongest rival (they can afford the full cap)."
+    )
 
 
 def test_placeholder_cost_entry_does_not_add_a_vote() -> None:
@@ -586,7 +595,10 @@ def test_queue_reports_no_match_and_bad_target() -> None:
     )
     assert "Nothing was cast" in result and "still open" in result
     result, _ = _queue(
-        {"OK:WC_VOTES_CAST": ["WC_BAD_TARGET|222|7"], "VOTER": ["OK:WC_VOTER_REGISTERED"]},
+        {
+            "OK:WC_VOTES_CAST": ["WC_BAD_TARGET|222|7"],
+            "VOTER": ["OK:WC_VOTER_REGISTERED"],
+        },
         [{"hash": 222, "target": 7}],
     )
     assert "resolution 222 target '7'" in result and "[target=N]" in result
@@ -636,7 +648,9 @@ def _open_status() -> lq.WorldCongressStatus:
 class _SessConn:
     """Scripts the game around an open session: probes, resume and the turn."""
 
-    def __init__(self, in_stage1: bool, voted: bool, resume_advances: bool = True) -> None:
+    def __init__(
+        self, in_stage1: bool, voted: bool, resume_advances: bool = True
+    ) -> None:
         self.state = f"WC_SESSION_STATE|{int(in_stage1)}|{int(voted)}"
         self.stage1 = "WC_STAGE1|1" if in_stage1 else "WC_STAGE1|0"
         self.resume_advances = resume_advances

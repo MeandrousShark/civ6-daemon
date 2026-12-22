@@ -65,7 +65,9 @@ def _run(
     lua.execute(f"ZOC_TILES = {{{zoc_lua}}}")
     lua.execute(FAKE)
     lua.execute(TANK_ROWS)
-    lua.execute("UnitManager.GetUnit(0, 1).GetMovesRemaining = function() return MOVES end")
+    lua.execute(
+        "UnitManager.GetUnit(0, 1).GetMovesRemaining = function() return MOVES end"
+    )
     if extra:
         lua.execute(extra)
     lua.execute(lq.build_attack_unit(1, 40, 10))
@@ -81,7 +83,9 @@ def test_tank_is_not_charged_for_the_tile_it_leaves() -> None:
     # 3 flat steps with 4 moves: arrives with 1 move left, so the attack is allowed
     lines, requests = _run(TANK, start=(36, 10), path=EAST_RUN, moves=4)
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines)
+    assert any(
+        l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines
+    )
 
 
 def test_path_without_the_start_tile_gives_the_same_answer() -> None:
@@ -91,14 +95,21 @@ def test_path_without_the_start_tile_gives_the_same_answer() -> None:
 
 
 @pytest.mark.parametrize("with_start", [True, False])
-def test_approach_that_leaves_no_move_to_spare_is_still_refused(with_start: bool) -> None:
+def test_approach_that_leaves_no_move_to_spare_is_still_refused(
+    with_start: bool,
+) -> None:
     path = EAST_RUN if with_start else EAST_RUN[1:]
     lines, requests = _run(TANK, start=(36, 10), path=path, moves=3)
     assert requests == []
-    assert any(l.startswith("ERR:NOT_REACHABLE|Target at (40,10) is 4 tiles away") for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|Target at (40,10) is 4 tiles away")
+        for l in lines
+    )
 
 
-def test_normal_unit_starting_in_zone_of_control_is_not_stopped_by_the_tile_it_leaves() -> None:
+def test_normal_unit_starting_in_zone_of_control_is_not_stopped_by_the_tile_it_leaves() -> (
+    None
+):
     # Start (38,10) is in enemy ZOC; the approach (39,10) is not
     lines, requests = _run(
         SPEARMAN,
@@ -112,15 +123,23 @@ def test_normal_unit_starting_in_zone_of_control_is_not_stopped_by_the_tile_it_l
     assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
 
 
-def test_heavy_cavalry_is_not_stopped_by_an_enemy_encampment_beside_the_approach() -> None:
+def test_heavy_cavalry_is_not_stopped_by_an_enemy_encampment_beside_the_approach() -> (
+    None
+):
     lines, requests = _run(
-        CUIRASSIER, start=(36, 10), path=EAST_RUN[1:], moves=4, extra=ENCAMPMENT_AT_39_11
+        CUIRASSIER,
+        start=(36, 10),
+        path=EAST_RUN[1:],
+        moves=4,
+        extra=ENCAMPMENT_AT_39_11,
     )
     assert requests == ["mv"]
     assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
 
 
-def test_normal_unit_is_still_stopped_by_an_enemy_encampment_beside_the_approach() -> None:
+def test_normal_unit_is_still_stopped_by_an_enemy_encampment_beside_the_approach() -> (
+    None
+):
     lines, requests = _run(
         SPEARMAN,
         start=(36, 10),
@@ -129,4 +148,6 @@ def test_normal_unit_is_still_stopped_by_an_enemy_encampment_beside_the_approach
         extra=TARGET_NO_ZOC + "\n" + ENCAMPMENT_AT_39_11,
     )
     assert requests == []
-    assert any(l.startswith("ERR:NOT_REACHABLE|") and "zone of control" in l for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|") and "zone of control" in l for l in lines
+    )

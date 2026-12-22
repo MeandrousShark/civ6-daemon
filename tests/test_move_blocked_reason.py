@@ -46,7 +46,9 @@ Players = {
 """
 
 
-def _lua_lines(code: str, unit_type: int, city: bool, major: bool = True, at_war: bool = False) -> list[str]:
+def _lua_lines(
+    code: str, unit_type: int, city: bool, major: bool = True, at_war: bool = False
+) -> list[str]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -61,7 +63,9 @@ def _lua_lines(code: str, unit_type: int, city: bool, major: bool = True, at_war
     return lines
 
 
-def _diagnose(unit_type: int, city: bool, major: bool = True, at_war: bool = False) -> str:
+def _diagnose(
+    unit_type: int, city: bool, major: bool = True, at_war: bool = False
+) -> str:
     lines = _lua_lines(
         lq.build_unit_position_query(7, move_target_x=6, move_target_y=4),
         unit_type,

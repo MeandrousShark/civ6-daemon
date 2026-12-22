@@ -142,7 +142,9 @@ def test_melee_from_adjacent_tile_attacks_the_empty_city_garrison() -> None:
 def test_melee_two_tiles_away_with_no_reachable_approach_is_refused() -> None:
     lines, requests = _run((4, 4), MAN_AT_ARMS)
     assert requests == []
-    assert any(l.startswith("ERR:NOT_REACHABLE|Target at (6,4) is 2 tiles away") for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|Target at (6,4) is 2 tiles away") for l in lines
+    )
 
 
 def test_melee_two_tiles_away_with_a_spare_move_to_the_approach_attacks() -> None:

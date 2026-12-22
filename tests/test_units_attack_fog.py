@@ -91,5 +91,7 @@ def test_threat_list_drops_an_enemy_on_a_fogged_tile() -> None:
     threats = lq.parse_threat_scan_response(_run(lq.build_threat_scan_query(), set()))
     assert threats == []
 
-    threats = lq.parse_threat_scan_response(_run(lq.build_threat_scan_query(), {(6, 4)}))
+    threats = lq.parse_threat_scan_response(
+        _run(lq.build_threat_scan_query(), {(6, 4)})
+    )
     assert [(t.unit_type, t.x, t.y) for t in threats] == [("UNIT_SCOUT", 6, 4)]

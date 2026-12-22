@@ -63,7 +63,13 @@ def candidate_log_paths(
         return [home / "Documents" / "My Games" / _GAME_DIR / "Logs" / LOG_NAME]
     if platform == "darwin":
         return [
-            home / "Library" / "Application Support" / _GAME_DIR / _GAME_DIR / "Logs" / LOG_NAME
+            home
+            / "Library"
+            / "Application Support"
+            / _GAME_DIR
+            / _GAME_DIR
+            / "Logs"
+            / LOG_NAME
         ]
     proton_tail = (
         Path("steamapps")
@@ -84,7 +90,14 @@ def candidate_log_paths(
         home / ".local" / "share" / "Steam" / proton_tail,
         home / ".steam" / "steam" / proton_tail,
         home / ".steam" / "root" / proton_tail,
-        home / ".local" / "share" / "aspyr-media" / _GAME_DIR / _GAME_DIR / "Logs" / LOG_NAME,
+        home
+        / ".local"
+        / "share"
+        / "aspyr-media"
+        / _GAME_DIR
+        / _GAME_DIR
+        / "Logs"
+        / LOG_NAME,
     ]
 
 

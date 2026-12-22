@@ -11,9 +11,7 @@ import pytest
 
 LUA_BIN = shutil.which("lua") or shutil.which("luajit")
 
-needs_lua = pytest.mark.skipif(
-    LUA_BIN is None, reason="no Lua interpreter installed"
-)
+needs_lua = pytest.mark.skipif(LUA_BIN is None, reason="no Lua interpreter installed")
 
 
 def run_lua(script: str) -> list[str]:
@@ -43,5 +41,7 @@ for _, line in ipairs(OUT) do io.write(line, "\\n") end
 
 def run_generated(prelude: str, body: str) -> list[str]:
     """Run a generated query body inside a function so its bail-outs (``return``) end only it."""
-    script = prelude + "\nlocal function __main()\n" + body + "\nend\n__main()\n" + FLUSH
+    script = (
+        prelude + "\nlocal function __main()\n" + body + "\nend\n__main()\n" + FLUSH
+    )
     return run_lua(script)

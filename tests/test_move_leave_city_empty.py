@@ -144,7 +144,9 @@ def _run(
     lua.execute("REQ = {}")
     lua.execute(WORLD)
     if hostile_on_target:
-        lua.execute("Units = {GetUnitsInPlot = function(p) if p:GetX() == HOSTILE_X and p:GetY() == HOSTILE_Y then return {HOSTILE_UNIT} end return {} end}")
+        lua.execute(
+            "Units = {GetUnitsInPlot = function(p) if p:GetX() == HOSTILE_X and p:GetY() == HOSTILE_Y then return {HOSTILE_UNIT} end return {} end}"
+        )
     lua.execute(lq.build_move_unit(1, TARGET[0], TARGET[1], False, leave_city_empty))
     req = lua.globals().REQ
     return lines, [req[i] for i in range(1, len(req) + 1)]
@@ -177,7 +179,9 @@ def test_hostile_three_tiles_away_does_not_block() -> None:
 
 
 def test_peaceful_civ_unit_within_two_tiles_does_not_block() -> None:
-    lines, requests = _run(WARRIOR, hostile=ARCHER, hostile_owner=PEACE_CIV, hostile_xy=(42, 10))
+    lines, requests = _run(
+        WARRIOR, hostile=ARCHER, hostile_owner=PEACE_CIV, hostile_xy=(42, 10)
+    )
     assert requests == ["mv"]
 
 
@@ -226,7 +230,9 @@ def test_unit_action_forwards_leave_city_empty_to_the_move(monkeypatch) -> None:
             allow_embark: bool = False,
             leave_city_empty: bool = False,
         ) -> str:
-            calls.append((unit_index, target_x, target_y, allow_embark, leave_city_empty))
+            calls.append(
+                (unit_index, target_x, target_y, allow_embark, leave_city_empty)
+            )
             return "OK:MOVING_TO|41,10"
 
     class _Camera:
@@ -240,7 +246,11 @@ def test_unit_action_forwards_leave_city_empty_to_the_move(monkeypatch) -> None:
     monkeypatch.setattr(server, "_get_camera", lambda ctx: _Camera())
     monkeypatch.setattr(server, "_logged", _logged)
     asyncio.run(server.unit_action(None, 65562, "move", target_x=41, target_y=10))
-    asyncio.run(server.unit_action(None, 65562, "move", target_x=41, target_y=10, leave_city_empty=True))
+    asyncio.run(
+        server.unit_action(
+            None, 65562, "move", target_x=41, target_y=10, leave_city_empty=True
+        )
+    )
     assert calls == [(26, 41, 10, False, False), (26, 41, 10, False, True)]
 
 
@@ -249,8 +259,18 @@ def test_cli_string_values_coerce_leave_city_empty_to_bool() -> None:
     from civ_mcp.scripting.daemon import coerce_params
 
     raw = {"unit_id": "65562", "action": "move", "target_x": "41", "target_y": "10"}
-    assert coerce_params(server.unit_action, {**raw, "leave_city_empty": "true"})["leave_city_empty"] is True
-    assert coerce_params(server.unit_action, {**raw, "leave_city_empty": "false"})["leave_city_empty"] is False
+    assert (
+        coerce_params(server.unit_action, {**raw, "leave_city_empty": "true"})[
+            "leave_city_empty"
+        ]
+        is True
+    )
+    assert (
+        coerce_params(server.unit_action, {**raw, "leave_city_empty": "false"})[
+            "leave_city_empty"
+        ]
+        is False
+    )
     assert "leave_city_empty" not in coerce_params(server.unit_action, raw)
 
 

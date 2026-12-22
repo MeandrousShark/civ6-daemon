@@ -114,8 +114,10 @@ def _run(
         f"[{idx}] = {{{', '.join(str(p) for p in path)}}}"
         for idx, path in (paths or {}).items()
     )
-    set_lua = {k: ", ".join(f'["{v}"] = true' for v in vals) for k, vals in
-               (("HILLS", hills), ("FOREST", forest), ("RIVER", rivers))}
+    set_lua = {
+        k: ", ".join(f'["{v}"] = true' for v in vals)
+        for k, vals in (("HILLS", hills), ("FOREST", forest), ("RIVER", rivers))
+    }
     lua.execute(
         f"REQ = {{}}; PATHS = {{{path_lua}}}; "
         f"HILLS = {{{set_lua['HILLS']}}}; FOREST = {{{set_lua['FOREST']}}}; RIVER = {{{set_lua['RIVER']}}}"
@@ -129,7 +131,9 @@ def _run(
 FLAT_APPROACH = {405: [405]}  # (5,4) is beside the target at (6,4)
 
 
-def test_zoc_defender_blocks_the_approach_because_entering_its_zoc_ends_movement() -> None:
+def test_zoc_defender_blocks_the_approach_because_entering_its_zoc_ends_movement() -> (
+    None
+):
     lines, requests = _run((4, 4), WARRIOR_ZOC, paths=FLAT_APPROACH)
     assert requests == []
     err = next(l for l in lines if l.startswith("ERR:NOT_REACHABLE|"))

@@ -29,8 +29,16 @@ BARB = 63
 
 def _unit(uid, name, x, y, hp=100, cs=20, moves=2):
     return lq.UnitInfo(
-        unit_id=uid, unit_index=uid % 65536, name=name, unit_type=f"UNIT_{name.upper()}",
-        x=x, y=y, moves_remaining=moves, max_moves=2, health=hp, max_health=100,
+        unit_id=uid,
+        unit_index=uid % 65536,
+        name=name,
+        unit_type=f"UNIT_{name.upper()}",
+        x=x,
+        y=y,
+        moves_remaining=moves,
+        max_moves=2,
+        health=hp,
+        max_health=100,
         combat_strength=cs,
     )
 
@@ -50,17 +58,39 @@ class World:
         self.building = {1: "NONE"}
         self.threats = [
             lq.ThreatInfo(
-                unit_type="UNIT_SPEARMAN", x=15, y=10, hp=100, max_hp=100,
-                combat_strength=25, ranged_strength=0, distance=1,
-                owner_id=BARB, owner_name="Barbarian", unit_id=7,
+                unit_type="UNIT_SPEARMAN",
+                x=15,
+                y=10,
+                hp=100,
+                max_hp=100,
+                combat_strength=25,
+                ranged_strength=0,
+                distance=1,
+                owner_id=BARB,
+                owner_name="Barbarian",
+                unit_id=7,
             )
         ]
         self.tasks = [
-            lq.BuilderTask(priority="high", x=12, y=10, improvement="IMPROVEMENT_FARM",
-                           resource="", resource_class="", city_name="Roma"),
+            lq.BuilderTask(
+                priority="high",
+                x=12,
+                y=10,
+                improvement="IMPROVEMENT_FARM",
+                resource="",
+                resource_class="",
+                city_name="Roma",
+            ),
             # Inside the barbarian's hot zone, must be skipped.
-            lq.BuilderTask(priority="urgent", x=15, y=11, improvement="IMPROVEMENT_MINE",
-                           resource="IRON", resource_class="strategic", city_name="Roma"),
+            lq.BuilderTask(
+                priority="urgent",
+                x=15,
+                y=11,
+                improvement="IMPROVEMENT_MINE",
+                resource="IRON",
+                resource_class="strategic",
+                city_name="Roma",
+            ),
         ]
 
 
@@ -85,7 +115,9 @@ class FakeConn:
         rt = lua51.LuaRuntime()
         g = rt.globals()
         g.print = lambda *a: out.append("\t".join(str(x) for x in a))
-        g.Map = rt.table_from({"GetPlotDistance": lambda ax, ay, bx, by: _hex(ax, ay, bx, by)})
+        g.Map = rt.table_from(
+            {"GetPlotDistance": lambda ax, ay, bx, by: _hex(ax, ay, bx, by)}
+        )
         rt.execute(code)
         if "---END---" in out:
             out = out[: out.index("---END---")]
@@ -105,10 +137,19 @@ class FakeGS:
 
     async def get_game_overview(self):
         return lq.GameOverview(
-            turn=self.w.turn, player_id=ME, civ_name="Rome", leader_name="Trajan",
-            gold=self.w.gold, gold_per_turn=5, science_yield=10, culture_yield=5,
-            faith=1, current_research=self.w.research, current_civic="CIVIC_X",
-            num_cities=1, num_units=len(self.w.units),
+            turn=self.w.turn,
+            player_id=ME,
+            civ_name="Rome",
+            leader_name="Trajan",
+            gold=self.w.gold,
+            gold_per_turn=5,
+            science_yield=10,
+            culture_yield=5,
+            faith=1,
+            current_research=self.w.research,
+            current_civic="CIVIC_X",
+            num_cities=1,
+            num_units=len(self.w.units),
         )
 
     async def get_units(self):
@@ -116,10 +157,23 @@ class FakeGS:
 
     async def get_cities(self):
         city = lq.CityInfo(
-            city_id=1, name="Roma", x=10, y=9, population=4, food=3, production=5,
-            gold=2, science=2, culture=1, faith=0, housing=6, amenities=1,
-            turns_to_grow=6, currently_building=self.w.building[1],
-            garrison_hp=200, garrison_max_hp=200,
+            city_id=1,
+            name="Roma",
+            x=10,
+            y=9,
+            population=4,
+            food=3,
+            production=5,
+            gold=2,
+            science=2,
+            culture=1,
+            faith=0,
+            housing=6,
+            amenities=1,
+            turns_to_grow=6,
+            currently_building=self.w.building[1],
+            garrison_hp=200,
+            garrison_max_hp=200,
         )
         return [city], []
 
@@ -134,26 +188,50 @@ class FakeGS:
 
     async def get_builder_tasks(self):
         b = self.w.units[65537]
-        info = lq.BuilderInfo(unit_id=b.unit_id, unit_index=b.unit_index, x=b.x, y=b.y,
-                              charges=3, moves=b.moves_remaining)
+        info = lq.BuilderInfo(
+            unit_id=b.unit_id,
+            unit_index=b.unit_index,
+            x=b.x,
+            y=b.y,
+            charges=3,
+            moves=b.moves_remaining,
+        )
         return list(self.w.tasks), [info]
 
 
 def make_tools(w: World) -> list[SimpleNamespace]:
     log: list[tuple] = []
 
-    async def unit_action(ctx, unit_id: int, action: str, target_x: Optional[int] = None,
-                          target_y: Optional[int] = None, improvement: Optional[str] = None) -> str:
+    async def unit_action(
+        ctx,
+        unit_id: int,
+        action: str,
+        target_x: Optional[int] = None,
+        target_y: Optional[int] = None,
+        improvement: Optional[str] = None,
+    ) -> str:
         log.append(("unit_action", unit_id, action, target_x, target_y, improvement))
         u = w.units[unit_id]
         if action == "move":
-            w.units[unit_id] = _unit(u.unit_id, u.name, target_x, target_y, u.health,
-                                     u.combat_strength, moves=0)
+            w.units[unit_id] = _unit(
+                u.unit_id,
+                u.name,
+                target_x,
+                target_y,
+                u.health,
+                u.combat_strength,
+                moves=0,
+            )
         return f"OK {action}"
 
-    async def set_city_production(ctx, city_id: int, item_type: str, item_name: str,
-                                  target_x: Optional[int] = None,
-                                  target_y: Optional[int] = None) -> str:
+    async def set_city_production(
+        ctx,
+        city_id: int,
+        item_type: str,
+        item_name: str,
+        target_x: Optional[int] = None,
+        target_y: Optional[int] = None,
+    ) -> str:
         log.append(("set_city_production", city_id, item_name))
         if item_name == "BUILDING_BOGUS":
             return "Error: cannot build BUILDING_BOGUS"
@@ -166,17 +244,34 @@ def make_tools(w: World) -> list[SimpleNamespace]:
             w.research = tech_or_civic
         return f"Researching {tech_or_civic}"
 
-    async def end_turn(ctx, tactical: str = "", strategic: str = "", tooling: str = "",
-                       planning: str = "", hypothesis: str = "") -> str:
+    async def end_turn(
+        ctx,
+        tactical: str = "",
+        strategic: str = "",
+        tooling: str = "",
+        planning: str = "",
+        hypothesis: str = "",
+    ) -> str:
         log.append(("end_turn",))
         if not tactical.strip():
             return "Empty reflections: tactical"
         # The "AI turn": the wounded archer dies and a new barbarian shows up.
         del w.units[65538]
-        w.threats.append(lq.ThreatInfo(
-            unit_type="UNIT_HORSEMAN", x=9, y=11, hp=100, max_hp=100, combat_strength=36,
-            ranged_strength=0, distance=2, owner_id=BARB, owner_name="Barbarian", unit_id=8,
-        ))
+        w.threats.append(
+            lq.ThreatInfo(
+                unit_type="UNIT_HORSEMAN",
+                x=9,
+                y=11,
+                hp=100,
+                max_hp=100,
+                combat_strength=36,
+                ranged_strength=0,
+                distance=2,
+                owner_id=BARB,
+                owner_name="Barbarian",
+                unit_id=8,
+            )
+        )
         w.turn += 1
         return "Turn 21 started.\nArcher killed by Barbarian Spearman"
 
@@ -184,8 +279,12 @@ def make_tools(w: World) -> list[SimpleNamespace]:
     de = ToolAnnotations(destructive_hint=True)
     tools = [
         SimpleNamespace(name=f.__name__, fn=f, annotations=a)
-        for f, a in [(unit_action, None), (set_city_production, None),
-                     (set_research, None), (end_turn, de)]
+        for f, a in [
+            (unit_action, None),
+            (set_city_production, None),
+            (set_research, None),
+            (end_turn, de),
+        ]
     ]
     tools[0].log = log  # type: ignore[attr-defined]
     _ = ro
@@ -205,10 +304,15 @@ class Daemon:
 
     def _run(self) -> None:
         async def main():
-            disp = Dispatcher(self.app, self.tools, calls_file=self.sock.parent / "calls.jsonl",
-                              store=self.store, snapshot_module=snapshot,
-                              save_dir=self.sock.parent,
-                              heartbeat_module=SimpleNamespace(bind_game=lambda c, s: None))
+            disp = Dispatcher(
+                self.app,
+                self.tools,
+                calls_file=self.sock.parent / "calls.jsonl",
+                store=self.store,
+                snapshot_module=snapshot,
+                save_dir=self.sock.parent,
+                heartbeat_module=SimpleNamespace(bind_game=lambda c, s: None),
+            )
             await run_server(disp, self.sock)
 
         try:
@@ -255,10 +359,12 @@ def test_snapshot_flags_threats_and_wounded(daemon):
 def test_standing_orders_through_the_daemon(daemon, tmp_path):
     civ = Civ(daemon.sock, timeout=10)
     plan = orders.Plan.empty("rome_1", tmp_path / "plan.json")
-    plan.city_queues = {"1": [
-        {"item_type": "BUILDING", "item_name": "BUILDING_BOGUS"},
-        {"item_type": "BUILDING", "item_name": "BUILDING_LIBRARY"},
-    ]}
+    plan.city_queues = {
+        "1": [
+            {"item_type": "BUILDING", "item_name": "BUILDING_BOGUS"},
+            {"item_type": "BUILDING", "item_name": "BUILDING_LIBRARY"},
+        ]
+    }
     plan.research_queue = ["TECH_WRITING"]
     plan.unit_orders = {"65536": {"type": "march", "x": 12, "y": 9, "then": "fortify"}}
 
@@ -284,7 +390,9 @@ def test_standing_orders_through_the_daemon(daemon, tmp_path):
 def test_dry_run_changes_nothing(daemon, tmp_path):
     civ = Civ(daemon.sock, timeout=10)
     plan = orders.Plan.empty("rome_1", tmp_path / "plan.json")
-    plan.city_queues = {"1": [{"item_type": "BUILDING", "item_name": "BUILDING_LIBRARY"}]}
+    plan.city_queues = {
+        "1": [{"item_type": "BUILDING", "item_name": "BUILDING_LIBRARY"}]
+    }
     civ.begin_script(dry_run=True, run_id="t2")
     orders.apply_standing_orders(civ, plan, dry_run=True)
     result = civ.end_script()
@@ -295,8 +403,14 @@ def test_dry_run_changes_nothing(daemon, tmp_path):
 
 def test_end_turn_hook_feeds_next_snapshot_diff(daemon):
     civ = Civ(daemon.sock, timeout=10)
-    civ.tool("end_turn", tactical="t", strategic="s", tooling="none",
-             planning="p", hypothesis="h")
+    civ.tool(
+        "end_turn",
+        tactical="t",
+        strategic="s",
+        tooling="none",
+        planning="p",
+        hypothesis="h",
+    )
     rep = civ.snapshot()
     kinds = {d.kind for d in rep.ai_turn_diff}
     assert {"UNIT_LOST", "NEW_THREAT"} <= kinds
@@ -308,8 +422,14 @@ def test_end_turn_refused_inside_script(daemon):
     civ = Civ(daemon.sock, timeout=10)
     civ.begin_script(run_id="t3")
     with civ.chain("end"):
-        civ.tool("end_turn", tactical="t", strategic="s", tooling="n",
-                 planning="p", hypothesis="h")
+        civ.tool(
+            "end_turn",
+            tactical="t",
+            strategic="s",
+            tooling="n",
+            planning="p",
+            hypothesis="h",
+        )
     civ.end_script()
     assert daemon.log == [] and daemon.world.turn == 20
     assert civ.aborted
@@ -390,9 +510,11 @@ def _ring_run(units, setup=""):
             rt.globals().print = lambda *a: out.append("\t".join(str(x) for x in a))
             rt.execute(_SIEGE_WORLD)
             for i, (t, x, y) in enumerate(units, 1):
-                rt.execute(f'UNITS[{i}] = (function() local t,x,y = "{t}",{x},{y} '
-                           'return {GetType=function() return t end, GetX=function() return x end, '
-                           'GetY=function() return y end} end)()')
+                rt.execute(
+                    f'UNITS[{i}] = (function() local t,x,y = "{t}",{x},{y} '
+                    "return {GetType=function() return t end, GetX=function() return x end, "
+                    "GetY=function() return y end} end)()"
+                )
             rt.execute(setup)
             rt.execute(code)
             self.out = out
@@ -439,9 +561,13 @@ def test_siege_ring_river_blocks_zoc_across_the_edge():
 def test_siege_ring_unreadable_river_counts_as_no_cover():
     ring = {(5, 4), (4, 5), (3, 5), (3, 4), (3, 3), (4, 3)}
     # Unreadable from the zoc side: nothing it zones is covered.
-    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["5,4"] = true') == ring - {(5, 4)}
+    assert _ring_gaps_with(
+        [("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["5,4"] = true'
+    ) == ring - {(5, 4)}
     # Unreadable from the far side counts the same way for that edge only.
-    assert _ring_gaps_with([("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["4,5"] = true') == ring - {(5, 4), (4, 3)}
+    assert _ring_gaps_with(
+        [("UNIT_WARRIOR", 5, 4)], 'BROKEN_RIVER["4,5"] = true'
+    ) == ring - {(5, 4), (4, 3)}
 
 
 def test_siege_ring_naval_zoc_covers_only_water_tiles():
@@ -449,11 +575,16 @@ def test_siege_ring_naval_zoc_covers_only_water_tiles():
     # A galley on (5,3) touches ring tiles (5,4) and (4,3), both land: they stay open.
     assert _ring_gaps_with([("UNIT_GALLEY", 5, 3)]) == ring
     # Once (5,4) is water the galley covers it, and only it.
-    assert _ring_gaps_with([("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true') == ring - {(5, 4)}
+    assert _ring_gaps_with([("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true') == ring - {
+        (5, 4)
+    }
     # A river on that edge stops a ship's ZoC too.
-    assert _ring_gaps_with(
-        [("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true; RIVERS["5,3|5,4"] = true'
-    ) == ring
+    assert (
+        _ring_gaps_with(
+            [("UNIT_GALLEY", 5, 3)], 'WATER["5,4"] = true; RIVERS["5,3|5,4"] = true'
+        )
+        == ring
+    )
 
 
 def test_siege_ring_reports_the_engine_verdict():

@@ -13,7 +13,9 @@ from civ_mcp.narrate import narrate_world_congress
 COSTS = [0, 10, 30, 60, 100, 150, 210, 280, 360, 450, 550]
 
 
-def _status(*, favor_costs, in_session: bool = False, favor: int = 120) -> WorldCongressStatus:
+def _status(
+    *, favor_costs, in_session: bool = False, favor: int = 120
+) -> WorldCongressStatus:
     s = WorldCongressStatus(
         is_in_session=in_session,
         turns_until_next=-1 if in_session else 0,
@@ -62,7 +64,10 @@ def test_now_turn_line_reads_the_turn() -> None:
 
 def test_now_turn_line_says_unknown_when_unreadable() -> None:
     assert asyncio.run(GameState(_Conn([])).now_turn_line()) == "Now turn unknown"  # type: ignore[arg-type]
-    assert asyncio.run(GameState(_Conn(RuntimeError("gone"))).now_turn_line()) == "Now turn unknown"  # type: ignore[arg-type]
+    assert (
+        asyncio.run(GameState(_Conn(RuntimeError("gone"))).now_turn_line())
+        == "Now turn unknown"
+    )  # type: ignore[arg-type]
 
 
 class _Game:
@@ -89,7 +94,11 @@ def _patch(monkeypatch, reply: str) -> None:
 
 def test_queue_wc_votes_reply_ends_with_the_turn(monkeypatch) -> None:
     _patch(monkeypatch, "Votes queued for the coming session.")
-    out = asyncio.run(server.queue_wc_votes(None, '[{"hash": 1, "option": 1, "target": 0, "votes": 1}]'))
+    out = asyncio.run(
+        server.queue_wc_votes(
+            None, '[{"hash": 1, "option": 1, "target": 0, "votes": 1}]'
+        )
+    )
     assert out == "Votes queued for the coming session.\nNow turn 43"
 
 

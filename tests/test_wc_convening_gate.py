@@ -126,7 +126,9 @@ def test_end_turn_gate_ignores_a_congress_that_has_not_convened() -> None:
 
 
 def test_snapshot_has_no_wc_header_or_tripwire_before_the_congress() -> None:
-    gs = ts.FakeGS([ts._unit(65536, 5, 5)], [ts._city(1, "Rome", 4, 4)], [], [], ["---END---"])
+    gs = ts.FakeGS(
+        [ts._unit(65536, 5, 5)], [ts._city(1, "Rome", 4, 4)], [], [], ["---END---"]
+    )
 
     async def wc():
         return _status("ERA = 1")

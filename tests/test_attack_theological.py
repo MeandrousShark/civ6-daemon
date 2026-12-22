@@ -49,7 +49,16 @@ for _, p in pairs(Players) do p.IsAlive = function() return true end end
 """
 
 
-def _run(builder, *, attacker=APOSTLE, defender=APOSTLE, can_op="mv", at_peace=False, same_religion=False, extra=""):
+def _run(
+    builder,
+    *,
+    attacker=APOSTLE,
+    defender=APOSTLE,
+    can_op="mv",
+    at_peace=False,
+    same_religion=False,
+    extra="",
+):
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -61,9 +70,13 @@ def _run(builder, *, attacker=APOSTLE, defender=APOSTLE, can_op="mv", at_peace=F
     g.AT_PEACE = at_peace
     g.SAME_RELIGION = same_religion
     # `unit` is local to FAKE, so the extras go in the same chunk
-    game = FAKE.replace("return 63 end", "return ENEMY_OWNER end").replace("[63] = {GetUnits", "[ENEMY_OWNER] = {GetUnits")
+    game = FAKE.replace("return 63 end", "return ENEMY_OWNER end").replace(
+        "[63] = {GetUnits", "[ENEMY_OWNER] = {GetUnits"
+    )
     lua.execute(game.replace("UnitManager = {", EXTRA + "\nUnitManager = {", 1))
-    lua.execute("Players[0].GetDiplomacy = function() return {IsAtWarWith = function() return not AT_PEACE end} end")
+    lua.execute(
+        "Players[0].GetDiplomacy = function() return {IsAtWarWith = function() return not AT_PEACE end} end"
+    )
     lua.execute(HIDE_RELIGIOUS_FROM_TILES)
     if extra:
         lua.execute(extra)
@@ -96,7 +109,9 @@ def test_a_unit_of_our_own_religion_is_not_a_target() -> None:
 
 
 def test_a_military_attacker_still_needs_war() -> None:
-    lines, requests = _run(lq.build_attack_unit, attacker=0, defender=SPEARMAN, at_peace=True)
+    lines, requests = _run(
+        lq.build_attack_unit, attacker=0, defender=SPEARMAN, at_peace=True
+    )
     assert requests == []
     assert any(l.startswith("ERR:NOT_AT_WAR|") for l in lines)
 
@@ -128,7 +143,11 @@ def test_estimate_uses_religious_strength_and_the_engine_sim() -> None:
     assert est.sim == lq.CombatSim(110, 98, 77, 41)
     assert est.expected_damage_to_defender == 77
     text = narrate_combat_estimate(est)
-    assert "Theological" in text and "Engine sim" in text and "damage to defender 77" in text
+    assert (
+        "Theological" in text
+        and "Engine sim" in text
+        and "damage to defender 77" in text
+    )
 
 
 def test_estimate_without_a_religious_target_errors() -> None:
@@ -148,7 +167,9 @@ class _Conn:
 
     async def execute_write(self, lua: str, timeout: float = 5.0):
         if "ESTIMATE|" in lua:
-            return ["ESTIMATE|UNIT_APOSTLE|UNIT_APOSTLE|110|110|0|theological combat (x)|100|100|110,98,77,41"]
+            return [
+                "ESTIMATE|UNIT_APOSTLE|UNIT_APOSTLE|110|110|0|theological combat (x)|100|100|110,98,77,41"
+            ]
         if "THEOLOGICAL_ATTACK" in lua:
             return [self.attack_line]
         if "ATTACKER|" in lua:
@@ -164,11 +185,13 @@ def test_attack_unit_reports_damage_dealt_and_taken(monkeypatch) -> None:
     monkeypatch.setattr(lq, "build_combat_estimate_query", lambda *a: "ESTIMATE|")
     monkeypatch.setattr(lq, "build_attack_unit", lambda *a: "THEOLOGICAL_ATTACK")
     followup = ["ATTACKER|59/100|5,4", "UNIT|UNIT_APOSTLE|23/100|owner:2"]
-    gs = GameState(_Conn(
-        "OK:THEOLOGICAL_ATTACK|target:UNIT_APOSTLE at (6,4)|enemy HP:100 -> ?/100"
-        "|your HP:100 -> ?|sim:110,98,77,41|from:5,4",
-        followup,
-    ))  # type: ignore[arg-type]
+    gs = GameState(
+        _Conn(
+            "OK:THEOLOGICAL_ATTACK|target:UNIT_APOSTLE at (6,4)|enemy HP:100 -> ?/100"
+            "|your HP:100 -> ?|sim:110,98,77,41|from:5,4",
+            followup,
+        )
+    )  # type: ignore[arg-type]
     gs._local_player_id = 0
 
     async def no_popup(*a, **k):
@@ -185,12 +208,12 @@ def test_attack_unit_reports_damage_dealt_and_taken(monkeypatch) -> None:
 
 from test_units_attack_fog import FAKE as UNITS_FAKE  # noqa: E402
 
-REL_ROW = (
-    '{UnitType = "UNIT_APOSTLE", Combat = 0, RangedCombat = 0, Range = 0, ReligiousStrength = 110}'
-)
+REL_ROW = '{UnitType = "UNIT_APOSTLE", Combat = 0, RangedCombat = 0, Range = 0, ReligiousStrength = 110}'
 
 
-def _units(can_move_attack: bool, at_war: bool = True, same: bool = False) -> list[lq.UnitInfo]:
+def _units(
+    can_move_attack: bool, at_war: bool = True, same: bool = False
+) -> list[lq.UnitInfo]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
@@ -223,7 +246,9 @@ def test_apostle_lists_nothing_when_the_engine_refuses_the_attack() -> None:
 
 
 def test_apostle_lists_a_rival_religious_unit_at_peace() -> None:
-    assert [u.targets for u in _units(True, at_war=False)] == [["UNIT_APOSTLE@6,4(100hp)"]]
+    assert [u.targets for u in _units(True, at_war=False)] == [
+        ["UNIT_APOSTLE@6,4(100hp)"]
+    ]
 
 
 def test_apostle_skips_a_unit_of_its_own_religion() -> None:
@@ -247,7 +272,9 @@ Players[0].GetUnits = function() return {Members = function() return ipairs({our
 def test_religious_move_refuses_a_tile_with_our_own_religious_unit() -> None:
     lines, requests = _run(lq.build_move_unit, extra=OUR_APOSTLE_ON_TILE)
     assert requests == []
-    assert any(l.startswith("ERR:STACKING_CONFLICT|") and "UNIT_APOSTLE" in l for l in lines), lines
+    assert any(
+        l.startswith("ERR:STACKING_CONFLICT|") and "UNIT_APOSTLE" in l for l in lines
+    ), lines
 
 
 def test_religious_move_onto_a_rival_religious_unit_is_sent_as_an_attack() -> None:
@@ -279,21 +306,30 @@ end
 def test_military_unit_at_war_attacks_a_lone_rival_apostle() -> None:
     lines, requests = _run(lq.build_attack_unit, attacker=WARRIOR, defender=APOSTLE)
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_APOSTLE at (6,4)") for l in lines), lines
+    assert any(
+        l.startswith("OK:MELEE_ATTACK|target:UNIT_APOSTLE at (6,4)") for l in lines
+    ), lines
 
 
 def test_military_unit_at_peace_finds_no_enemy_for_a_lone_rival_apostle() -> None:
-    lines, requests = _run(lq.build_attack_unit, attacker=WARRIOR, defender=APOSTLE, at_peace=True)
+    lines, requests = _run(
+        lq.build_attack_unit, attacker=WARRIOR, defender=APOSTLE, at_peace=True
+    )
     assert requests == []
     assert any(l.startswith("ERR:NO_ENEMY|") for l in lines), lines
 
 
 def test_military_attack_prefers_a_military_unit_on_the_same_tile() -> None:
     lines, requests = _run(
-        lq.build_attack_unit, attacker=WARRIOR, defender=SPEARMAN, extra=RIVAL_APOSTLE_BEHIND_SPEARMAN
+        lq.build_attack_unit,
+        attacker=WARRIOR,
+        defender=SPEARMAN,
+        extra=RIVAL_APOSTLE_BEHIND_SPEARMAN,
     )
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_SPEARMAN") for l in lines), lines
+    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_SPEARMAN") for l in lines), (
+        lines
+    )
 
 
 def test_military_move_onto_a_lone_rival_apostle_at_war_is_an_attack_move() -> None:
@@ -303,7 +339,9 @@ def test_military_move_onto_a_lone_rival_apostle_at_war_is_an_attack_move() -> N
 
 
 def test_military_move_onto_a_rival_apostle_at_peace_is_not_an_attack_move() -> None:
-    lines, requests = _run(lq.build_move_unit, attacker=WARRIOR, defender=APOSTLE, at_peace=True)
+    lines, requests = _run(
+        lq.build_move_unit, attacker=WARRIOR, defender=APOSTLE, at_peace=True
+    )
     assert requests == []
     assert not any(l.startswith("OK:CAPTURE_MOVE") for l in lines), lines
     assert any(l.startswith("ERR:BLOCKED|") for l in lines), lines

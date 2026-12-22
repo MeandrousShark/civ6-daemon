@@ -236,7 +236,10 @@ async def _cast_wc_votes_if_in_session(gs: GameState) -> tuple[str | None, bool]
         parts = result.split("|")
         n = parts[1] if len(parts) > 1 else "?"
         spent = parts[2] if len(parts) > 2 else "?"
-        yes = next((p.split(":", 1)[1] for p in parts[3:] if p.startswith("proposals_yes:")), None)
+        yes = next(
+            (p.split(":", 1)[1] for p in parts[3:] if p.startswith("proposals_yes:")),
+            None,
+        )
         voted = f", voted yes on {yes} proposal(s)," if yes is not None else ""
         return (
             f"World Congress was already in session: cast queued votes on {n} "
@@ -469,7 +472,9 @@ async def _idle_slot_refusal(gs: GameState) -> str | None:
                 "then end_turn again."
             )
             if policies_free:
-                msg += " Policy changes are free this turn: re-slot cards (get_policies)."
+                msg += (
+                    " Policy changes are free this turn: re-slot cards (get_policies)."
+                )
             return msg
     return None
 
@@ -491,7 +496,9 @@ async def _end_turn_gate(gs: GameState) -> str | None:
     # screen is open, and polling would then wait ~10 minutes for nothing.
     blocked = await _end_turn_preflight(gs)
     if blocked:
-        return f"Cannot end turn: {blocked}. Close it (or answer it), then end_turn again."
+        return (
+            f"Cannot end turn: {blocked}. Close it (or answer it), then end_turn again."
+        )
     return await _idle_slot_refusal(gs)
 
 
@@ -825,7 +832,9 @@ async def _check_empire_warnings(
 
     # --- Nuclear reactor age (accidents start at 10 turns) ---
     try:
-        for r in lq.parse_reactors(await gs.conn.execute_write(lq.build_reactor_query())):
+        for r in lq.parse_reactors(
+            await gs.conn.execute_write(lq.build_reactor_query())
+        ):
             if lq.reactor_at_risk(r["age"], r["threshold"]):
                 events.append(
                     lq.TurnEvent(
@@ -1732,7 +1741,9 @@ async def execute_end_turn(gs: GameState) -> str:
             return stuck
         closed = await gs.close_own_sessions()
         if closed:
-            log.warning("Pre-end-turn: closed leftover own sessions with players %s", closed)
+            log.warning(
+                "Pre-end-turn: closed leftover own sessions with players %s", closed
+            )
         # A reply that showed up during the sweep makes it skip, and the screen
         # cleanup below would orphan it just the same: refuse before it.
         stuck = await _stuck_reply_refusal(gs)
@@ -2048,7 +2059,10 @@ async def execute_end_turn(gs: GameState) -> str:
                         ),
                     )
                 else:
-                    return await _game_over_result(gs, f"GAME OVER — VICTORY! You won a {vtype} victory! The game has ended.")
+                    return await _game_over_result(
+                        gs,
+                        f"GAME OVER — VICTORY! You won a {vtype} victory! The game has ended.",
+                    )
             return f"End turn blocked (turn {turn_after or turn_before}): {'; '.join(details)}"
         # No blockers, no diplomacy, no game over — true AI turn hang.
         # Return structured HANG: prefix so server.py can auto-recover.
@@ -2347,7 +2361,11 @@ def _nuke_report(
     try:
         if not nuke_watch_valid(fresh):
             if nuke_watch_valid(base):
-                why = "post-turn snapshot failed" if snapshot_failed else "fallout scan failed"
+                why = (
+                    "post-turn snapshot failed"
+                    if snapshot_failed
+                    else "fallout scan failed"
+                )
                 return "", [
                     lq.TurnEvent(
                         priority=3,
@@ -2361,7 +2379,9 @@ def _nuke_report(
             lq.TurnEvent(
                 priority=1 if b["class"] == "accident" else 3,
                 category="city",
-                message=("REACTOR ACCIDENT: " if b["class"] == "accident" else "FALLOUT: ")
+                message=(
+                    "REACTOR ACCIDENT: " if b["class"] == "accident" else "FALLOUT: "
+                )
                 + event_line(b),
             )
             for b in blasts

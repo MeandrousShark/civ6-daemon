@@ -51,11 +51,16 @@ def default_transcripts_dir() -> Path:
 
 
 def default_codex_dir() -> Path:
-    return Path(os.environ.get("CIV_CODEX_LOGS_DIR") or Path.home() / ".local/state/codex-agent")
+    return Path(
+        os.environ.get("CIV_CODEX_LOGS_DIR") or Path.home() / ".local/state/codex-agent"
+    )
 
 
 def default_gemini_dir() -> Path:
-    return Path(os.environ.get("CIV_GEMINI_LOGS_DIR") or Path.home() / ".local/state/gemini-agent")
+    return Path(
+        os.environ.get("CIV_GEMINI_LOGS_DIR")
+        or Path.home() / ".local/state/gemini-agent"
+    )
 
 
 def _event(ts: float, source: str, model: str, **kinds: int) -> dict:
@@ -405,8 +410,12 @@ def compute(
             lo,
             skipped,
         )
-        events += codex_events(Path(codex_dir) if codex_dir else default_codex_dir(), skipped)
-        events += gemini_events(Path(gemini_dir) if gemini_dir else default_gemini_dir())
+        events += codex_events(
+            Path(codex_dir) if codex_dir else default_codex_dir(), skipped
+        )
+        events += gemini_events(
+            Path(gemini_dir) if gemini_dir else default_gemini_dir()
+        )
         # Nothing after the last call plus the gap can be play.
         events = [e for e in events if lo <= e["ts"] < hi + MAX_MODEL_GAP_S]
 
@@ -479,7 +488,9 @@ def _n(x: float) -> str:
     x = float(x)
     for div, suf in ((1e9, "G"), (1e6, "M"), (1e3, "k")):
         if abs(x) >= div:
-            return f"{x / div:.2f}{suf}" if abs(x) < 100 * div else f"{x / div:.0f}{suf}"
+            return (
+                f"{x / div:.2f}{suf}" if abs(x) < 100 * div else f"{x / div:.0f}{suf}"
+            )
     return f"{x:.0f}"
 
 
@@ -502,23 +513,34 @@ def _skipped_lines(d: dict) -> list[str]:
     sk = {k: v for k, v in d.get("skipped", {}).items() if v}
     if not sk:
         return []
-    return ["Skipped malformed data: " + ", ".join(f"{k} {v}" for k, v in sorted(sk.items()))]
+    return [
+        "Skipped malformed data: "
+        + ", ".join(f"{k} {v}" for k, v in sorted(sk.items()))
+    ]
 
 
 def render(d: dict) -> str:
     L: list[str] = []
     tot = d["totals"]
-    L.append(f"Game {d.get('game')} | {len(d['turns'])} turns | token usage (play only)")
+    L.append(
+        f"Game {d.get('game')} | {len(d['turns'])} turns | token usage (play only)"
+    )
     if not d["turns"]:
         L.append("No tool-call logs found.")
         L.extend(_skipped_lines(d))
         return "\n".join(L)
-    L.append("Columns: input, cwrite (cache write), cread (cache read), output; other is")
-    L.append("codex's single total (no kind split). calls = API messages or agent runs.")
+    L.append(
+        "Columns: input, cwrite (cache write), cread (cache read), output; other is"
+    )
+    L.append(
+        "codex's single total (no kind split). calls = API messages or agent runs."
+    )
     L.append(_head("Totals", 10))
     L.append(_row("all", tot, 10))
     if tot["unknown"]:
-        L.append(f"  {tot['unknown']} agent runs had no token count (gemini always; counted as 0)")
+        L.append(
+            f"  {tot['unknown']} agent runs had no token count (gemini always; counted as 0)"
+        )
     L.append("By source:")
     for k, v in d["by_source"].items():
         L.append(_row(k, v, 10))
@@ -554,6 +576,8 @@ def render(d: dict) -> str:
         f"{_n(out['output'])} output, {out['n']} calls, {out['unknown']} runs without counts"
     )
     if d["turns"] and d.get("last_only"):
-        L.append("  (--last limits the tables above; outside-game covers the whole game)")
+        L.append(
+            "  (--last limits the tables above; outside-game covers the whole game)"
+        )
     L.extend(_skipped_lines(d))
     return "\n".join(L)

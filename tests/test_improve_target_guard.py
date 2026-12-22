@@ -45,7 +45,9 @@ Map = {
 """
 
 
-def _run(start: tuple[int, int], target: tuple[int, int] | None) -> tuple[list[str], list[str]]:
+def _run(
+    start: tuple[int, int], target: tuple[int, int] | None
+) -> tuple[list[str], list[str]]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -65,9 +67,7 @@ def _run(start: tuple[int, int], target: tuple[int, int] | None) -> tuple[list[s
 def test_builder_off_the_target_tile_builds_nothing() -> None:
     lines, requests = _run((5, 4), (6, 4))
     assert requests == []
-    assert (
-        "ERR:NOT_AT_TARGET|Builder is at (5,4), not (6,4); improve skipped" in lines
-    )
+    assert "ERR:NOT_AT_TARGET|Builder is at (5,4), not (6,4); improve skipped" in lines
 
 
 def test_builder_on_the_target_tile_builds_there() -> None:
@@ -101,5 +101,7 @@ def test_game_state_passes_the_target_and_returns_the_refusal() -> None:
     result = asyncio.run(
         GameState(conn).improve_tile(7, "IMPROVEMENT_MINE", 6, 4)  # type: ignore[arg-type]
     )
-    assert result == "Error: NOT_AT_TARGET|Builder is at (5,4), not (6,4); improve skipped"
+    assert (
+        result == "Error: NOT_AT_TARGET|Builder is at (5,4), not (6,4); improve skipped"
+    )
     assert any("not (6,4)" in w for w in conn.writes)

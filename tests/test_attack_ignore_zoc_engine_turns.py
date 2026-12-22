@@ -140,7 +140,11 @@ def _run(attacker: int, *, engine_path: str | None) -> tuple[list[str], list[str
     g.ATTACKER_TYPE = attacker
     g.START_X, g.START_Y = START
     lua.execute("REQ = {}")
-    lua.execute("PATHS_EX = {[2546] = " + (engine_path or "{plots = {}, turns = {}, obstacles = {}}") + "}")
+    lua.execute(
+        "PATHS_EX = {[2546] = "
+        + (engine_path or "{plots = {}, turns = {}, obstacles = {}}")
+        + "}"
+    )
     lua.execute("ZOC_TILES = {" + ", ".join(str(t) for t in zoc) + "}")
     lua.execute(FAKE)
     lua.execute(lq.build_attack_unit(1, TARGET[0], TARGET[1]))
@@ -152,7 +156,9 @@ def test_tank_t238_shape_attacks_when_every_engine_plot_is_reached_this_turn() -
     path = _path(T238_PLOTS, [1, 1, 1, 1, 1, 1])
     lines, requests = _run(TANK, engine_path=path)
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (46,25)") for l in lines)
+    assert any(
+        l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (46,25)") for l in lines
+    )
     assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
 
 
@@ -161,7 +167,9 @@ def test_tank_is_refused_when_the_engine_needs_a_second_turn_for_the_path() -> N
     lines, requests = _run(TANK, engine_path=path)
     assert requests == []
     assert any(
-        l.startswith("ERR:NOT_REACHABLE|Target at (46,25) is 5 tiles away; the engine path does not reach it this turn")
+        l.startswith(
+            "ERR:NOT_REACHABLE|Target at (46,25) is 5 tiles away; the engine path does not reach it this turn"
+        )
         for l in lines
     )
 
@@ -189,11 +197,15 @@ def test_spearman_with_the_same_engine_path_is_still_held_by_zone_of_control() -
     )
 
 
-def test_giant_death_robot_attacks_when_the_engine_reaches_the_target_this_turn() -> None:
+def test_giant_death_robot_attacks_when_the_engine_reaches_the_target_this_turn() -> (
+    None
+):
     # Not in the ZOC ability data (its Jump action is); live it took cities in one melee order from 3 tiles
     lines, requests = _run(ROBOT, engine_path=_path(T238_PLOTS, [1, 1, 1, 1, 1, 1]))
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (46,25)") for l in lines)
+    assert any(
+        l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (46,25)") for l in lines
+    )
     assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
 
 
@@ -201,6 +213,8 @@ def test_giant_death_robot_is_refused_when_the_engine_needs_a_second_turn() -> N
     lines, requests = _run(ROBOT, engine_path=_path(T238_PLOTS, [1, 1, 1, 1, 2, 2]))
     assert requests == []
     assert any(
-        l.startswith("ERR:NOT_REACHABLE|Target at (46,25) is 5 tiles away; the engine path does not reach it this turn")
+        l.startswith(
+            "ERR:NOT_REACHABLE|Target at (46,25) is 5 tiles away; the engine path does not reach it this turn"
+        )
         for l in lines
     )

@@ -34,6 +34,7 @@ def _wc_target_literal(value: object) -> str:
             return lua_str(value)
     return str(lua_int(value, "target"))
 
+
 # Shared Lua for special-session proposals. No braces to escape (plain string).
 # Proposals come keyed by category; each category lists ProposalsOfType.
 _LUA_PROPOSAL_HELPERS = """
@@ -429,6 +430,7 @@ UI.RequestAction(ActionTypes.ACTION_ENDTURN)
 print("OK:CONGRESS_SUBMITTED")
 print("{SENTINEL}")
 """
+
 
 def normalize_special_votes(votes: object) -> list[tuple[int, int, int]]:
     """Validate special-session votes into (sender, target, signed_votes).
@@ -1016,7 +1018,9 @@ def parse_wc_vote_check(
     for line in lines:
         parts = line.split("|", 2)
         if line.startswith(("WC_REFUSED|", "WC_STALE|")) and len(parts) == 3:
-            (refused if parts[0] == "WC_REFUSED" else stale).append((parts[1], parts[2]))
+            (refused if parts[0] == "WC_REFUSED" else stale).append(
+                (parts[1], parts[2])
+            )
         elif line.startswith("WC_UNMATCHED|") and len(parts) == 2:
             unmatched.append(parts[1])
     return refused, stale, unmatched

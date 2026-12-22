@@ -182,11 +182,15 @@ def test_assignment_that_never_lands_is_reported(no_sleep):
 def test_unreadable_readback_is_reported(no_sleep):
     conn = FakeConn(OK, [["ERR:GOVERNOR_NOT_FOUND|GOVERNOR_THE_CARDINAL"]])
     result = _assign_via_state(conn)
-    assert result.startswith("Error: ASSIGN_UNVERIFIED|Could not read back Moksha to Delhi")
+    assert result.startswith(
+        "Error: ASSIGN_UNVERIFIED|Could not read back Moksha to Delhi"
+    )
 
 
 def test_not_appointed_is_passed_through_without_a_readback(no_sleep):
-    reply = ["ERR:NOT_APPOINTED|Moksha is not appointed; appoint it with appoint_governor first"]
+    reply = [
+        "ERR:NOT_APPOINTED|Moksha is not appointed; appoint it with appoint_governor first"
+    ]
     conn = FakeConn(reply, [["ASSIGNED_TO|1|Delhi"]])
     assert _assign_via_state(conn) == (
         "Error: NOT_APPOINTED|Moksha is not appointed; appoint it with appoint_governor first"
@@ -238,7 +242,9 @@ end
 """
 
 
-def _city_state_runtime(*, can_govern: bool = True, minor: bool = True, assigned: str = "nil"):
+def _city_state_runtime(
+    *, can_govern: bool = True, minor: bool = True, assigned: str = "nil"
+):
     lupa = pytest.importorskip("lupa.lua51")
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
@@ -263,7 +269,10 @@ def test_own_city_request_names_us_as_owner():
 def test_bare_local_index_is_not_taken_for_one_of_our_cities():
     lua, lines = _city_state_runtime()
     lua.execute(build_assign_governor("GOVERNOR_THE_CARDINAL", 9))
-    assert lines[0] == "ERR:CITY_NOT_FOUND|9 is not one of our cities; check get_cities for ids"
+    assert (
+        lines[0]
+        == "ERR:CITY_NOT_FOUND|9 is not one of our cities; check get_cities for ids"
+    )
     assert lua.eval("#REQUESTS") == 0
 
 
@@ -305,7 +314,9 @@ def test_city_state_city_must_belong_to_that_player():
 )
 def test_city_state_check_reads_back_the_owner_city(assigned, expected):
     lua, lines = _city_state_runtime(assigned=assigned)
-    lua.execute(build_assign_governor_check("GOVERNOR_THE_AMBASSADOR", 589826, player_id=9))
+    lua.execute(
+        build_assign_governor_check("GOVERNOR_THE_AMBASSADOR", 589826, player_id=9)
+    )
     assert lines[0] == expected
 
 
@@ -333,7 +344,9 @@ def test_owner_listing_reads_that_players_cities():
 
 def test_city_state_name_resolves_to_its_city(no_sleep):
     conn = CityStateConn(CS_CITIES, ["ASSIGNED_TO|1|Rapa Nui"])
-    result = asyncio.run(GameState(conn).assign_governor("GOVERNOR_THE_AMBASSADOR", "rapa", 9))
+    result = asyncio.run(
+        GameState(conn).assign_governor("GOVERNOR_THE_AMBASSADOR", "rapa", 9)
+    )
     assert result == "ASSIGNED|Amani to Rapa Nui"
     assert "CityManager.GetCity(9, 589826 % 65536)" in conn.writes[1]
 
@@ -348,7 +361,9 @@ def test_city_state_numeric_id_must_be_one_of_its_cities(no_sleep):
 def test_city_state_unknown_name_lists_its_cities(no_sleep):
     conn = CityStateConn(CS_CITIES, ["ASSIGNED_TO|1|Rapa Nui"])
     with pytest.raises(ValueError, match="Player 9's cities: Rapa Nui"):
-        asyncio.run(GameState(conn).assign_governor("GOVERNOR_THE_AMBASSADOR", "Ostia", 9))
+        asyncio.run(
+            GameState(conn).assign_governor("GOVERNOR_THE_AMBASSADOR", "Ostia", 9)
+        )
 
 
 def test_resolve_city_in_accepts_only_listed_ids():
@@ -365,7 +380,11 @@ def test_assign_governor_tool_takes_an_optional_player_id():
     assert param.default is None
     args = coerce_params(
         server.assign_governor,
-        {"governor_type": "GOVERNOR_THE_AMBASSADOR", "city_id": "rapa", "player_id": "9"},
+        {
+            "governor_type": "GOVERNOR_THE_AMBASSADOR",
+            "city_id": "rapa",
+            "player_id": "9",
+        },
     )
     assert args["player_id"] == 9
     assert args["city_id"] == "rapa"
@@ -382,7 +401,9 @@ class CityStateConn:
     async def execute_write(self, lua: str, timeout: float = 5.0):
         self.writes.append(lua)
         if "Members()" in lua:
-            return [f"CITYNAME|{cid}|{name}" for cid, name in self.cities] + [lq.SENTINEL]
+            return [f"CITYNAME|{cid}|{name}" for cid, name in self.cities] + [
+                lq.SENTINEL
+            ]
         if "GetAssignedCity" in lua:
             return self.check
         return ["OK:ASSIGNED|Amani to Rapa Nui"]

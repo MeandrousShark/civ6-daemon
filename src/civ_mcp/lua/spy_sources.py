@@ -13,12 +13,16 @@ from civ_mcp.lua._helpers import SENTINEL
 
 # Missions that don't depend on a Gain Sources boost in the target city. LISTENING_POST has
 # no Offensive flag in the game data; the other unflagged missions are still gated.
-NO_SOURCES_NEEDED = frozenset({"TRAVEL", "COUNTERSPY", "GAIN_SOURCES", "LISTENING_POST"})
+NO_SOURCES_NEEDED = frozenset(
+    {"TRAVEL", "COUNTERSPY", "GAIN_SOURCES", "LISTENING_POST"}
+)
 
 
 @dataclass
 class CitySources:
-    status: str  # "OK" (turns known), "NONE" (no city at the tile), "UNKNOWN" (call failed)
+    status: (
+        str  # "OK" (turns known), "NONE" (no city at the tile), "UNKNOWN" (call failed)
+    )
     turns: int = 0
     city: str = ""
     unreadable: str = ""  # with UNKNOWN: "city" (which city is at the tile), "owner" (the district's city), "boost" (turns left)

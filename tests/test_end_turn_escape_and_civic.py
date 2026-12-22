@@ -123,7 +123,9 @@ class FakeGS:
 
 
 def test_idle_civic_refusal_mentions_the_free_policy_window():
-    out = asyncio.run(et._idle_slot_refusal(FakeGS(["IDLE|5|-1|0|1", "POLFREE|0", "POLCHG|0"])))  # type: ignore[arg-type]
+    out = asyncio.run(
+        et._idle_slot_refusal(FakeGS(["IDLE|5|-1|0|1", "POLFREE|0", "POLCHG|0"]))
+    )  # type: ignore[arg-type]
     assert out is not None
     assert "category=civic" in out
     assert "Policy changes are free this turn" in out

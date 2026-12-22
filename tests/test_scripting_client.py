@@ -61,7 +61,9 @@ def test_report_format():
         "actions": [{"name": "unit_action", "params": {}, "result_head": "moved"}],
         "refused": [{"name": "end_turn", "params": {}, "reason": "no"}],
         "gold_spent": 120,
-        "dry_run_calls": [{"name": "set_research", "params": {"tech_or_civic": "TECH_X"}}],
+        "dry_run_calls": [
+            {"name": "set_research", "params": {"tech_or_civic": "TECH_X"}}
+        ],
     }
     text = civ.report()
     for needle in (
@@ -134,7 +136,9 @@ def test_end_to_end(server):
     assert civ.identity().game_id == "rome_42"
 
     assert civ.tool("get_thing", x=3) == "thing 3"
-    assert civ.tool("unit_action", unit_id="12", action="fortify").startswith("did fortify")
+    assert civ.tool("unit_action", unit_id="12", action="fortify").startswith(
+        "did fortify"
+    )
     with pytest.raises(DaemonError, match="Unknown tool"):
         civ.tool("nope")
 
@@ -154,7 +158,9 @@ def test_end_to_end(server):
         civ.tool("unit_action", unit_id=1, action="skip")
         civ.tool("city_action", city_id=1, action="raze")
         raise AssertionError("not reached")
-    civ.tool("purchase_item", city_id=1, item_type="BUILDING", item_name="BUILDING_LIBRARY")
+    civ.tool(
+        "purchase_item", city_id=1, item_type="BUILDING", item_name="BUILDING_LIBRARY"
+    )
     res = civ.end_script()
     assert [a["name"] for a in res.actions] == ["unit_action", "purchase_item"]
     assert len(res.refused) == 2 and res.gold_spent == 120
@@ -163,9 +169,17 @@ def test_end_to_end(server):
 
     # rails are cleared after end_script, and a second client never had any
     assert "Turn advanced" in Civ(server.sock).tool(
-        "end_turn", tactical="t", strategic="s", tooling="x", planning="p", hypothesis="h"
+        "end_turn",
+        tactical="t",
+        strategic="s",
+        tooling="x",
+        planning="p",
+        hypothesis="h",
     )
-    assert [e[0] for e in server.events if e[0] in ("pre", "result")] == ["pre", "result"]
+    assert [e[0] for e in server.events if e[0] in ("pre", "result")] == [
+        "pre",
+        "result",
+    ]
 
 
 def test_second_daemon_refused_and_shutdown_cleans_up(server):
@@ -221,7 +235,9 @@ def test_cli_call_tools_q_lua_run(server, tmp_path, capsys, monkeypatch):
 
     assert main("call", "get_thing", "x=5") == 0
     assert capsys.readouterr().out.strip() == "thing 5"
-    assert main("call", "unit_action", "--json", '{"unit_id": 3, "action": "skip"}') == 0
+    assert (
+        main("call", "unit_action", "--json", '{"unit_id": 3, "action": "skip"}') == 0
+    )
     assert "did skip" in capsys.readouterr().out
     assert main("tools", "--filter", "unit_") == 0
     out = capsys.readouterr().out
@@ -286,7 +302,9 @@ def test_cli_orders_run_id_unique(monkeypatch, capsys):
         def report(self):
             return "r"
 
-    fake_orders = SimpleNamespace(apply_standing_orders=lambda civ, plan, report, dry_run: ["l"])
+    fake_orders = SimpleNamespace(
+        apply_standing_orders=lambda civ, plan, report, dry_run: ["l"]
+    )
     monkeypatch.setattr(cli_mod, "_civ", lambda: FakeCiv())
     monkeypatch.setattr(cli_mod, "_load_plan", lambda civ: (fake_orders, object()))
     for _ in range(2):

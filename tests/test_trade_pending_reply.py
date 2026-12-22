@@ -32,8 +32,12 @@ def no_sleep(monkeypatch):
 class PendingConn(TradeConn):
     """The AI's reply to the sent deal is logged as pending, then maybe processed."""
 
-    def __init__(self, csv, release_after_events: int | None = None,
-                 release_after_dq: int | None = None) -> None:
+    def __init__(
+        self,
+        csv,
+        release_after_events: int | None = None,
+        release_after_dq: int | None = None,
+    ) -> None:
         super().__init__()
         self.csv = csv
         self.release_after_events = release_after_events
@@ -70,7 +74,10 @@ class PendingConn(TradeConn):
                 return await super().execute_write(lua, timeout)
         elif 'print("DQ|"' in lua and self.sent:
             self.dq_polls += 1
-            if self.release_after_dq is not None and self.dq_polls > self.release_after_dq:
+            if (
+                self.release_after_dq is not None
+                and self.dq_polls > self.release_after_dq
+            ):
                 self._release()
         return out
 
@@ -87,7 +94,9 @@ def _gs(conn, csv):
     return gs
 
 
-def test_an_accept_that_arrives_pending_is_pumped_until_processed_then_enacted(tmp_path):
+def test_an_accept_that_arrives_pending_is_pumped_until_processed_then_enacted(
+    tmp_path,
+):
     csv = _csv(tmp_path)
     conn = PendingConn(csv, release_after_events=40)
     conn.release_response = [response_event("ACCEPTED", "AI_ACCEPT_DEAL", PROPOSED)]
@@ -181,7 +190,9 @@ def test_stuck_reply_is_checked_before_the_sweep_and_screen_close():
 
     src = inspect.getsource(end_turn.execute_end_turn)
     assert src.index("_stuck_reply_refusal(gs)") < src.index("close_own_sessions()")
-    assert src.index("close_own_sessions()") < src.index("_close_diplomacy_before_end_turn(gs)")
+    assert src.index("close_own_sessions()") < src.index(
+        "_close_diplomacy_before_end_turn(gs)"
+    )
 
 
 class DiagConn(TradeConn):
@@ -195,7 +206,9 @@ class DiagConn(TradeConn):
         return await super().execute_write(lua, timeout)
 
 
-def test_a_stuck_reply_is_seen_after_an_mcp_restart_but_not_after_a_load(tmp_path, monkeypatch):
+def test_a_stuck_reply_is_seen_after_an_mcp_restart_but_not_after_a_load(
+    tmp_path, monkeypatch
+):
     # The row was written before this process ever armed the watch (MCP
     # restarted with the game running); the Lua recorder (gen g1) is installed.
     # Uses the real GameState constructor and log lookup, no swapped watch.

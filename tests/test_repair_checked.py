@@ -89,8 +89,12 @@ def _improve(improvement: str = "IMPROVEMENT_FARM") -> str:
     return lq.build_improve_tile(1, improvement)
 
 
-def test_improve_refuses_a_repair_the_engine_refuses_on_a_foreign_pillaged_tile() -> None:
-    lines, requests = _run(_improve("IMPROVEMENT_FORT"), owner=2, tile_imp=2, repair_ok=False)
+def test_improve_refuses_a_repair_the_engine_refuses_on_a_foreign_pillaged_tile() -> (
+    None
+):
+    lines, requests = _run(
+        _improve("IMPROVEMENT_FORT"), owner=2, tile_imp=2, repair_ok=False
+    )
     assert requests == []
     assert any(
         l.startswith(
@@ -112,7 +116,8 @@ def test_improve_refusal_carries_the_engine_reasons() -> None:
     )
     assert requests == []
     assert any(
-        l.startswith("ERR:CANNOT_REPAIR|") and "(Not inside our borders)." in l for l in lines
+        l.startswith("ERR:CANNOT_REPAIR|") and "(Not inside our borders)." in l
+        for l in lines
     )
 
 
@@ -122,15 +127,23 @@ def test_improve_sends_the_repair_when_the_engine_allows_it() -> None:
     assert "OK:REPAIRING|IMPROVEMENT_FARM|5,4" in lines
 
 
-def test_fort_over_a_pillaged_farm_skips_the_repair_and_goes_to_the_build_path() -> None:
-    lines, requests = _run(_improve("IMPROVEMENT_FORT"), owner=2, tile_imp=1, build_ok=True)
+def test_fort_over_a_pillaged_farm_skips_the_repair_and_goes_to_the_build_path() -> (
+    None
+):
+    lines, requests = _run(
+        _improve("IMPROVEMENT_FORT"), owner=2, tile_imp=1, build_ok=True
+    )
     assert requests == ["b"]
     assert "OK:IMPROVING|IMPROVEMENT_FORT|5,4" in lines
     assert not any(l.startswith(("ERR:CANNOT_REPAIR", "OK:REPAIRING")) for l in lines)
 
 
-def test_fort_over_a_pillaged_farm_is_still_refused_when_the_engine_refuses_the_build() -> None:
-    lines, requests = _run(_improve("IMPROVEMENT_FORT"), owner=2, tile_imp=1, build_ok=False)
+def test_fort_over_a_pillaged_farm_is_still_refused_when_the_engine_refuses_the_build() -> (
+    None
+):
+    lines, requests = _run(
+        _improve("IMPROVEMENT_FORT"), owner=2, tile_imp=1, build_ok=False
+    )
     assert requests == []
     assert any(l.startswith("ERR:CANNOT_IMPROVE|") for l in lines)
     assert not any(l.startswith("ERR:CANNOT_REPAIR") for l in lines)
@@ -138,7 +151,11 @@ def test_fort_over_a_pillaged_farm_is_still_refused_when_the_engine_refuses_the_
 
 def test_unclaimed_fort_on_an_unpillaged_tile_still_reaches_the_engine_build() -> None:
     lines, requests = _run(
-        _improve("IMPROVEMENT_FORT"), owner=-1, pillaged=False, tile_imp=-1, build_ok=True
+        _improve("IMPROVEMENT_FORT"),
+        owner=-1,
+        pillaged=False,
+        tile_imp=-1,
+        build_ok=True,
     )
     assert requests == ["b"]
     assert "OK:IMPROVING|IMPROVEMENT_FORT|5,4" in lines
@@ -147,7 +164,10 @@ def test_unclaimed_fort_on_an_unpillaged_tile_still_reaches_the_engine_build() -
 def test_repair_action_refuses_when_the_engine_refuses() -> None:
     lines, requests = _run(lq.build_repair_improvement(1), repair_ok=False)
     assert requests == []
-    assert "ERR:CANNOT_REPAIR|The engine refuses to repair IMPROVEMENT_FARM at (5,4)" in lines
+    assert (
+        "ERR:CANNOT_REPAIR|The engine refuses to repair IMPROVEMENT_FARM at (5,4)"
+        in lines
+    )
 
 
 def test_repair_action_sends_the_repair_when_the_engine_allows_it() -> None:

@@ -35,7 +35,16 @@ def fake_proc(tmp_path, monkeypatch):
     _proc(root, 900, 800, "python", "-m", "civ_mcp", "Civ6", "CivilizationVI.exe")
     _proc(root, 910, 1, "python", "-m", "civ_mcp.scripting.cli", "daemon", "run")
     # Steam's launch chain and the game
-    _proc(root, 50, 1, "steam-runtime-launch-client", "--", "sh", "-c", "SteamLaunch AppId=289070")
+    _proc(
+        root,
+        50,
+        1,
+        "steam-runtime-launch-client",
+        "--",
+        "sh",
+        "-c",
+        "SteamLaunch AppId=289070",
+    )
     _proc(root, 51, 50, "/steam/reaper", "SteamLaunch", "AppId=289070", "--", "proton")
     _proc(root, 52, 51, "python3", "proton", "waitforexitandrun", GAME)
     _proc(root, 53, 52, "c:\\windows\\system32\\steam.exe", GAME)
@@ -118,7 +127,9 @@ def test_kill_reports_failure_when_process_survives(fake_proc, monkeypatch, quic
 def test_kill_game_sync_reports_error_not_success(monkeypatch):
     monkeypatch.setattr(gl.sys, "platform", "linux")
     monkeypatch.setattr(gl, "is_game_running", lambda: True)
-    monkeypatch.setattr(gl, "_kill_game_linux", lambda: "Game processes still alive after SIGKILL: [1]")
+    monkeypatch.setattr(
+        gl, "_kill_game_linux", lambda: "Game processes still alive after SIGKILL: [1]"
+    )
     out = gl._kill_game_sync()
     assert out.startswith("ERROR")
 

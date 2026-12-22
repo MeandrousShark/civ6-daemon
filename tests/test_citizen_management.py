@@ -101,7 +101,9 @@ def test_parse_focus_list():
 
 def test_focus_list_favors_listed_and_clears_other_favored():
     lua, lines = _rt()
-    lua.execute("FAV[2] = true; DIS[1] = true; DIS[5] = true")  # gold favored, prod+faith ignored
+    lua.execute(
+        "FAV[2] = true; DIS[1] = true; DIS[5] = true"
+    )  # gold favored, prod+faith ignored
     lua.execute(lq.build_set_yield_focus(3, "food,production"))
     assert lines[0] == "OK:FOCUS_SET|YIELD_FOOD,YIELD_PRODUCTION|favored"
     reqs = _reqs(lua)
@@ -179,13 +181,19 @@ def _focus(*rows, end=None):
 
 
 def test_parse_yield_focus_needs_a_complete_reply():
-    full = ["FOCUS|YIELD_FOOD|favored", "FOCUS|YIELD_GOLD|disfavored",
-            "FOCUS|YIELD_FAITH|neutral", "FOCUSEND|3"]
+    full = [
+        "FOCUS|YIELD_FOOD|favored",
+        "FOCUS|YIELD_GOLD|disfavored",
+        "FOCUS|YIELD_FAITH|neutral",
+        "FOCUSEND|3",
+    ]
     assert lq.parse_yield_focus(full) == ({"FOOD"}, {"GOLD"})
     assert lq.parse_yield_focus([]) is None
     assert lq.parse_yield_focus(["ERR:CITY_NOT_FOUND"]) is None
     assert lq.parse_yield_focus(full[:-1]) is None  # no end marker
-    assert lq.parse_yield_focus(["FOCUS|YIELD_FAITH|neutral", "FOCUSEND|2"]) is None  # partial
+    assert (
+        lq.parse_yield_focus(["FOCUS|YIELD_FAITH|neutral", "FOCUSEND|2"]) is None
+    )  # partial
     assert lq.parse_yield_focus(["FOCUSEND|0"]) is None
 
 
@@ -198,25 +206,44 @@ def test_focus_query_lua_prints_count_marker():
 
 
 def test_set_focus_verified(no_sleep):
-    ok = ["FOCUS|YIELD_FOOD|favored", "FOCUS|YIELD_PRODUCTION|favored", "FOCUS|YIELD_GOLD|neutral", "FOCUSEND|3"]
+    ok = [
+        "FOCUS|YIELD_FOOD|favored",
+        "FOCUS|YIELD_PRODUCTION|favored",
+        "FOCUS|YIELD_GOLD|neutral",
+        "FOCUSEND|3",
+    ]
     conn = Conn(
         ["OK:FOCUS_SET|YIELD_FOOD,YIELD_PRODUCTION|favored"],
-        [["FOCUS|YIELD_FOOD|favored", "FOCUS|YIELD_PRODUCTION|neutral", "FOCUSEND|2"], ok],
+        [
+            [
+                "FOCUS|YIELD_FOOD|favored",
+                "FOCUS|YIELD_PRODUCTION|neutral",
+                "FOCUSEND|2",
+            ],
+            ok,
+        ],
     )
     res = asyncio.run(GameState(conn).set_city_focus(1, "food,production"))  # type: ignore[arg-type]
     assert res == "FOCUS_SET|YIELD_FOOD,YIELD_PRODUCTION|favored"
 
 
 def test_set_focus_not_applied(no_sleep):
-    conn = Conn(["OK:FOCUS_SET|YIELD_FOOD|favored"],
-                [["FOCUS|YIELD_GOLD|favored", "FOCUS|YIELD_FOOD|neutral", "FOCUSEND|2"]])
+    conn = Conn(
+        ["OK:FOCUS_SET|YIELD_FOOD|favored"],
+        [["FOCUS|YIELD_GOLD|favored", "FOCUS|YIELD_FOOD|neutral", "FOCUSEND|2"]],
+    )
     res = asyncio.run(GameState(conn).set_city_focus(1, "food"))  # type: ignore[arg-type]
     assert res.startswith("Error: FOCUS_NOT_APPLIED|favored is now GOLD (wanted FOOD)")
 
 
 @pytest.mark.parametrize(
     "reads",
-    [[[]], [["ERR:CITY_NOT_FOUND"]], [["FOCUS|YIELD_FOOD|neutral", "FOCUSEND|5"]], [["FOCUS|YIELD_FOOD|neutral"]]],
+    [
+        [[]],
+        [["ERR:CITY_NOT_FOUND"]],
+        [["FOCUS|YIELD_FOOD|neutral", "FOCUSEND|5"]],
+        [["FOCUS|YIELD_FOOD|neutral"]],
+    ],
 )
 def test_default_never_succeeds_on_bad_readback(no_sleep, reads):
     conn = Conn(["OK:FOCUS_CLEARED|1 changes"], reads)
@@ -233,7 +260,10 @@ def test_set_focus_empty_write_reply_is_an_error(no_sleep):
 def test_set_focus_default_verified_only_when_clear(no_sleep):
     conn = Conn(
         ["OK:FOCUS_CLEARED|1 changes"],
-        [["FOCUS|YIELD_GOLD|disfavored", "FOCUSEND|1"], ["FOCUS|YIELD_GOLD|neutral", "FOCUSEND|1"]],
+        [
+            ["FOCUS|YIELD_GOLD|disfavored", "FOCUSEND|1"],
+            ["FOCUS|YIELD_GOLD|neutral", "FOCUSEND|1"],
+        ],
     )
     res = asyncio.run(GameState(conn).set_city_focus(1, "default"))  # type: ignore[arg-type]
     assert res == "FOCUS_CLEARED|1 changes"
@@ -392,7 +422,9 @@ def test_city_name_with_pipe_does_not_break_audit_parsing():
     a = lq.parse_citizen_audit(lines)
     assert [x.name for x in a] == ["Rome/North"] and len(a[0].best_free) == 2
     # a raw "|" in the name (older Lua) still parses, since the name comes last
-    raw = lq.parse_citizen_audit(["CITY|3|6|2.5|FOOD||2|2|Ro|me", "CTILE|F|3,0|4,1,2,0,0,0|4.00|0"])
+    raw = lq.parse_citizen_audit(
+        ["CITY|3|6|2.5|FOOD||2|2|Ro|me", "CTILE|F|3,0|4,1,2,0,0,0|4.00|0"]
+    )
     assert raw[0].name == "Ro|me" and len(raw[0].best_free) == 1
 
 
@@ -419,7 +451,10 @@ def test_narrate_audit_flags():
     rome, ostia = out.split("Ostia")
     assert "focus: food," in rome and "!! focus is not food+production" in rome
     assert "worst unlocked worked: (1,0)" in rome
-    assert "!! SWAP: free (3,0) v=4.0 beats worked (1,0) v=0.0 -> lock_tile(3, 3, 0)" in rome
+    assert (
+        "!! SWAP: free (3,0) v=4.0 beats worked (1,0) v=0.0 -> lock_tile(3, 3, 0)"
+        in rome
+    )
     assert "locked: (2,0) 3F 2P 0G 0S 0C 0Fa v=3.0 LOCKED" in rome
     assert "ignoring gold" in ostia
     assert "SWAP" not in ostia and "focus is not" not in ostia

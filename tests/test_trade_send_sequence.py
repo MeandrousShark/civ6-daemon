@@ -246,7 +246,10 @@ def test_a_stuck_inspect_reply_never_leads_to_a_proposal_or_a_close(tmp_path):
 
 def test_term_keys_cover_gold_resources_favor_and_open_borders_with_durations():
     keys = lq.term_keys(
-        [{"type": "GOLD", "amount": 10, "duration": 30}, {"type": "FAVOR", "amount": 4}],
+        [
+            {"type": "GOLD", "amount": 10, "duration": 30},
+            {"type": "FAVOR", "amount": 4},
+        ],
         [
             WINE,
             {"type": "AGREEMENT", "subtype": "OPEN_BORDERS"},
@@ -273,22 +276,37 @@ def test_keys_match_is_a_multiset_match_with_wildcard_durations():
     assert not lq.keys_match(["A|1", "B|*"], ["B|35"])
     assert lq.keys_match(["US|GOLD|10||30"], ["US|GOLD|10||30"])
     assert not lq.keys_match(["US|GOLD|10||30"], ["US|GOLD|10||10"])
-    assert lq.keys_match(["THEM|AGREEMENT|0|OPEN_BORDERS|*"], ["THEM|AGREEMENT|0|OPEN_BORDERS|10"])
+    assert lq.keys_match(
+        ["THEM|AGREEMENT|0|OPEN_BORDERS|*"], ["THEM|AGREEMENT|0|OPEN_BORDERS|10"]
+    )
     assert not lq.keys_match(["US|GOLD|10||30"], ["US|GOLD|10||30", "US|GOLD|10||30"])
 
 
 def _ev(**kw) -> TradeEvent:
     base = dict(
-        seq=1, frm=3, to=0, session_id=9, statement="INCOMING_DEAL", subtype="NONE",
-        act_raw=2, act="ACCEPTED", resp_raw=-1, resp="?", rtype="?",
+        seq=1,
+        frm=3,
+        to=0,
+        session_id=9,
+        statement="INCOMING_DEAL",
+        subtype="NONE",
+        act_raw=2,
+        act="ACCEPTED",
+        resp_raw=-1,
+        resp="?",
+        rtype="?",
     )
     base.update(kw)
     return TradeEvent(**base)
 
 
 def test_incoming_deal_events_are_filtered_by_player_and_session():
-    evs = [_ev(), _ev(session_id=4, act="REJECTED"), _ev(frm=5, act="REJECTED"),
-           _ev(statement="MAKE_DEAL", act="REJECTED")]
+    evs = [
+        _ev(),
+        _ev(session_id=4, act="REJECTED"),
+        _ev(frm=5, act="REJECTED"),
+        _ev(statement="MAKE_DEAL", act="REJECTED"),
+    ]
     assert tf.incoming_deal_acts(evs, 3, 9) == ["ACCEPTED"]
 
 
@@ -421,7 +439,9 @@ def test_a_read_failure_of_the_incoming_deal_is_not_no_incoming():
 
 def test_accept_false_reads_the_terms_and_never_sends_even_when_they_match():
     lua, lines = _rt(session=9, incoming=INCOMING)
-    lua.execute(lq.build_trade_accept(3, 9, lq.term_keys(GOLD_10, FAVOR_5), accept=False))
+    lua.execute(
+        lq.build_trade_accept(3, 9, lq.term_keys(GOLD_10, FAVOR_5), accept=False)
+    )
     assert "WEGIVE|10 gold" in lines
     assert any(l.startswith("TERMS_DIFFER|") for l in lines)
     assert not any(c.startswith("Send") for c in _calls(lua))
@@ -490,12 +510,16 @@ def _incoming_gold(amount: int, duration: int) -> str:
 def test_a_30_turn_gpt_answer_is_not_accepted_for_a_10_turn_proposal():
     gpt_10 = [{"type": "GOLD", "amount": 10, "duration": 10}]
     lua, lines = _rt(session=9, incoming=_incoming_gold(10, 30))
-    lua.execute(lq.build_trade_accept(3, 9, lq.term_keys(gpt_10, []), check_pending=True))
+    lua.execute(
+        lq.build_trade_accept(3, 9, lq.term_keys(gpt_10, []), check_pending=True)
+    )
     assert any(line.startswith("TERMS_DIFFER|") for line in lines)
     assert not any(c.startswith("Send") for c in _calls(lua))
     # the same duration is accepted
     lua, lines = _rt(session=9, incoming=_incoming_gold(10, 10))
-    lua.execute(lq.build_trade_accept(3, 9, lq.term_keys(gpt_10, []), check_pending=True))
+    lua.execute(
+        lq.build_trade_accept(3, 9, lq.term_keys(gpt_10, []), check_pending=True)
+    )
     assert [c for c in _calls(lua) if c.startswith("Send")] == ["Send|2"]
 
 
@@ -534,7 +558,9 @@ def test_a_built_deal_with_a_different_resource_duration_is_not_sent():
     shape = lq.term_keys([], [WINE])  # expects the default 30 turns
     lua, lines = _rt(session=9, possible="{}")
     lua.execute(
-        lq.build_inspect_trade(3, [], [dict(WINE, duration=10)], session_id=9, expected=shape)
+        lq.build_inspect_trade(
+            3, [], [dict(WINE, duration=10)], session_id=9, expected=shape
+        )
     )
     assert "TERMS|THEM|RESOURCE|1|RESOURCE_WINE|10" in lines
     assert "BUILT_MISMATCH" in lines

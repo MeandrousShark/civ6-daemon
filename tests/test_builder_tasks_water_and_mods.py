@@ -145,13 +145,10 @@ def _run_query() -> list[str]:
         (12, 11): 2,  # OIL on a coastal water tile (offshore rig is locked)
     }
     res_lua = ", ".join(f'["{x},{y}"] = {idx}' for (x, y), idx in resources.items())
-    stub = (
-        _STUB.replace("LAND_LIST", "{" + lands + "}")
-        .replace("RES_TABLE", "{" + res_lua + "}")
+    stub = _STUB.replace("LAND_LIST", "{" + lands + "}").replace(
+        "RES_TABLE", "{" + res_lua + "}"
     )
-    query = lq.build_builder_tasks_query().replace(
-        lq.SENTINEL, "---END---"
-    )
+    query = lq.build_builder_tasks_query().replace(lq.SENTINEL, "---END---")
     return run_lua(stub + query + _TAIL)
 
 

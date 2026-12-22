@@ -91,7 +91,7 @@ print("{SENTINEL}")
 
 
 def parse_space_flags(text: str) -> list[bool | None]:
-    """"1,0,?,0" -> [True, False, None, False]; always 4 entries."""
+    """ "1,0,?,0" -> [True, False, None, False]; always 4 entries."""
     vals = text.split(",")
     out: list[bool | None] = []
     for i in range(4):

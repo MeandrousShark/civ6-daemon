@@ -78,14 +78,24 @@ def test_reactor_helpers():
         "catastrophic 30; queue PROJECT_RECOMMISSION_REACTOR"
     )
     assert "accident tier 2/3 possible now" in lq.reactor_risk_message("X", 25, 2)
-    assert lq.parse_reactors(["REACTOR|x", "junk", "REACTOR|4|9|0|A|B"])[0]["name"] == "A|B"
+    assert (
+        lq.parse_reactors(["REACTOR|x", "junk", "REACTOR|4|9|0|A|B"])[0]["name"]
+        == "A|B"
+    )
 
 
 def _snap(reactors, cities=None):
     return {
-        "turn": 10, "game_id": "g", "overview": {}, "units": [], "cities": cities or [],
-        "threats": [], "civs": [], "distances": {"city_threat": [], "unit_threat": []},
-        "reactors": reactors, "errors": [],
+        "turn": 10,
+        "game_id": "g",
+        "overview": {},
+        "units": [],
+        "cities": cities or [],
+        "threats": [],
+        "civs": [],
+        "distances": {"city_threat": [], "unit_threat": []},
+        "reactors": reactors,
+        "errors": [],
     }
 
 
@@ -103,19 +113,33 @@ def test_snapshot_tripwire_and_reactors_line():
 
 
 def test_tripwire_thresholds_and_recommission_in_progress():
-    assert not [w for w in sn.build_report(_snap([_r("A", 7)]), None, None)["tripwires"]
-                if w["kind"] == "REACTOR_RISK"]
-    assert [w for w in sn.build_report(_snap([_r("A", 5, th=1)]), None, None)["tripwires"]
-            if w["kind"] == "REACTOR_RISK"]
+    assert not [
+        w
+        for w in sn.build_report(_snap([_r("A", 7)]), None, None)["tripwires"]
+        if w["kind"] == "REACTOR_RISK"
+    ]
+    assert [
+        w
+        for w in sn.build_report(_snap([_r("A", 5, th=1)]), None, None)["tripwires"]
+        if w["kind"] == "REACTOR_RISK"
+    ]
     # already recommissioning: still listed in the Reactors line, but no tripwire
-    cities = [{"city_id": 65537, "name": "A", "x": 1, "y": 1,
-               "currently_building": "PROJECT_RECOMMISSION_REACTOR"}]
+    cities = [
+        {
+            "city_id": 65537,
+            "name": "A",
+            "x": 1,
+            "y": 1,
+            "currently_building": "PROJECT_RECOMMISSION_REACTOR",
+        }
+    ]
     rep = sn.build_report(_snap([_r("A", 12, cid=1)], cities), None, None)
     assert not [w for w in rep["tripwires"] if w["kind"] == "REACTOR_RISK"]
     assert "Reactors: A age 12" in sn.render(rep)
     # live reactor rows carry the full city id, not the % 65536 form
-    rep = sn.build_report(_snap([_r("A", 12, cid=458758)],
-                                [dict(cities[0], city_id=458758)]), None, None)
+    rep = sn.build_report(
+        _snap([_r("A", 12, cid=458758)], [dict(cities[0], city_id=458758)]), None, None
+    )
     assert not [w for w in rep["tripwires"] if w["kind"] == "REACTOR_RISK"]
     assert "Reactors:" not in sn.render(sn.build_report(_snap([]), None, None))
 
@@ -137,7 +161,11 @@ class GS:
 
 def test_end_turn_warning():
     async def run(lines):
-        return [e for e in (await _check_empire_warnings(GS(lines), None))[0] if "REACTOR" in e.message]
+        return [
+            e
+            for e in (await _check_empire_warnings(GS(lines), None))[0]
+            if "REACTOR" in e.message
+        ]
 
     ev = asyncio.run(run(["REACTOR|1|9|0|Aquileia", "REACTOR|2|3|0|Rome"]))
     assert len(ev) == 1 and ev[0].priority == 2
@@ -151,14 +179,18 @@ def test_capture_records_reactors_and_survives_failure():
     gs = ts.FakeGS([ts._unit(65536, 5, 5)], [ts._city(1, "Rome", 4, 4)], [], [], [])
     gs.conn.space = ["REACTOR|1|9|0|Aquileia", "---END---"]
     snap = asyncio.run(sn.capture(gs))
-    assert snap["reactors"] == [{"city_id": 1, "age": 9, "threshold": 0, "name": "Aquileia"}]
+    assert snap["reactors"] == [
+        {"city_id": 1, "age": 9, "threshold": 0, "name": "Aquileia"}
+    ]
 
     async def boom(code, timeout=5.0):
         raise RuntimeError("lua down")
 
     gs.conn.execute_write = boom
     snap = asyncio.run(sn.capture(gs))
-    assert snap["reactors"] == [] and any(e.startswith("reactors:") for e in snap["errors"])
+    assert snap["reactors"] == [] and any(
+        e.startswith("reactors:") for e in snap["errors"]
+    )
 
 
 # World Congress warning -------------------------------------------------------
@@ -167,7 +199,12 @@ def test_capture_records_reactors_and_survives_failure():
 def _wc_snap(turns, in_session=False, favor=120):
     s = _snap([])
     s["overview"] = {"research": "TECH_X", "civic": "CIVIC_Y", "era": "Modern"}
-    s["wc"] = {"turns": turns, "in_session": in_session, "favor": favor, "resolutions": 3}
+    s["wc"] = {
+        "turns": turns,
+        "in_session": in_session,
+        "favor": favor,
+        "resolutions": 3,
+    }
     return s
 
 
@@ -210,17 +247,29 @@ def test_wc_absent_or_unknown_is_silent():
 def test_capture_records_wc_and_tolerates_missing_congress():
     import asyncio
 
-    gs = ts.FakeGS([ts._unit(65536, 5, 5)], [ts._city(1, "Rome", 4, 4)], [], [], ["---END---"])
+    gs = ts.FakeGS(
+        [ts._unit(65536, 5, 5)], [ts._city(1, "Rome", 4, 4)], [], [], ["---END---"]
+    )
 
     async def wc():
         return lq.WorldCongressStatus(
-            is_in_session=False, turns_until_next=1, favor=55, max_votes=5,
-            favor_costs=[], resolutions=[], proposals=[],
+            is_in_session=False,
+            turns_until_next=1,
+            favor=55,
+            max_votes=5,
+            favor_costs=[],
+            resolutions=[],
+            proposals=[],
         )
 
     gs.get_world_congress = wc
     snap = asyncio.run(sn.capture(gs))
-    assert snap["wc"] == {"turns": 1, "in_session": False, "favor": 55, "resolutions": 0}
+    assert snap["wc"] == {
+        "turns": 1,
+        "in_session": False,
+        "favor": 55,
+        "resolutions": 0,
+    }
 
     async def unsupported():
         raise ValueError("no world congress in this ruleset")

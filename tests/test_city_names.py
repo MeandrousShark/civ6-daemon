@@ -26,7 +26,14 @@ def test_ids_pass_through():
 
 @pytest.mark.parametrize(
     "ref, want",
-    [("ostia", 65538), ("OSTIA", 65538), ("Ost", 65538), ("rome", 65536), ("roma", 65537), ("an", 65539)],
+    [
+        ("ostia", 65538),
+        ("OSTIA", 65538),
+        ("Ost", 65538),
+        ("rome", 65536),
+        ("roma", 65537),
+        ("an", 65539),
+    ],
 )
 def test_exact_then_unique_prefix(ref, want):
     # "rome" is exact even though "Roma Nova" shares the prefix "rom"
@@ -144,14 +151,17 @@ def test_every_city_tool_accepts_a_name(name):
     # the daemon still turns digit strings into ints and keeps names as text
     base = {"city_id": "5"}
     assert coerce_params(fn, {**base, **_required(fn)})["city_id"] == 5
-    assert coerce_params(fn, {"city_id": "Ostia", **_required(fn)})["city_id"] == "Ostia"
+    assert (
+        coerce_params(fn, {"city_id": "Ostia", **_required(fn)})["city_id"] == "Ostia"
+    )
 
 
 def test_no_other_tool_takes_city_id():
     found = {
         n
         for n, f in vars(server).items()
-        if inspect.iscoroutinefunction(f) and "city_id" in inspect.signature(f).parameters
+        if inspect.iscoroutinefunction(f)
+        and "city_id" in inspect.signature(f).parameters
         and "ctx" in inspect.signature(f).parameters
     }
     assert found == set(TOOLS_WITH_CITY)

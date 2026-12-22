@@ -61,7 +61,11 @@ from civ_mcp.lua.map import (
     parse_stockpile_response,
 )
 from civ_mcp.lua.religion import build_religion_watch_query, parse_religion_watch
-from civ_mcp.lua.units import build_unit_class_query, parse_naval_types, parse_unit_classes
+from civ_mcp.lua.units import (
+    build_unit_class_query,
+    parse_naval_types,
+    parse_unit_classes,
+)
 from civ_mcp.lua.victory import SPACE_PROJECT_LABELS
 from civ_mcp.nukes import banner_lines, classify, event_line, valid, wmd_war_line
 from civ_mcp.scripting.helpers import (
@@ -222,7 +226,11 @@ def parse_map(lines: list[str]) -> dict[str, Any]:
         parts = line.strip().split("|")
         if len(parts) == 4 and parts[0] == "MAP":
             try:
-                return {"w": int(parts[1]), "h": int(parts[2]), "wrap_x": parts[3] != "0"}
+                return {
+                    "w": int(parts[1]),
+                    "h": int(parts[2]),
+                    "wrap_x": parts[3] != "0",
+                }
             except ValueError:
                 break
     return {"w": None, "h": None, "wrap_x": True}
@@ -634,7 +642,9 @@ async def capture(gs: Any) -> dict:
     if any(power_shortfall(c) > 0 for c in city_rows):
         try:
             fuel = fuel_stock(
-                parse_stockpile_response(await gs.conn.execute_write(build_stockpile_query()))
+                parse_stockpile_response(
+                    await gs.conn.execute_write(build_stockpile_query())
+                )
             )
         except Exception as e:
             errors.append(f"fuel: {e}")
@@ -643,7 +653,9 @@ async def capture(gs: Any) -> dict:
     try:
         nukes = parse_nuke_watch(await gs.conn.execute_write(build_nuke_watch_query()))
         if not valid(nukes):
-            errors.append(f"nukes: fallout scan failed ({nukes.get('error') or 'no reply'})")
+            errors.append(
+                f"nukes: fallout scan failed ({nukes.get('error') or 'no reply'})"
+            )
             nukes = None  # never a baseline; the daemon keeps the old one
     except Exception as e:
         errors.append(f"nukes: {e}")
@@ -658,12 +670,16 @@ async def capture(gs: Any) -> dict:
 
     trade: dict | None = None
     try:
-        ts = parse_trade_routes_response(await gs.conn.execute_write(build_trade_routes_query()))
+        ts = parse_trade_routes_response(
+            await gs.conn.execute_write(build_trade_routes_query())
+        )
         trade = {
             "capacity": ts.capacity,
             "active": ts.active_count,
             "idle_traders": [
-                {"unit_id": t.unit_id, "x": t.x, "y": t.y} for t in ts.traders if not t.on_route
+                {"unit_id": t.unit_id, "x": t.x, "y": t.y}
+                for t in ts.traders
+                if not t.on_route
             ],
         }
     except Exception as e:
@@ -686,14 +702,20 @@ async def capture(gs: Any) -> dict:
     except Exception as e:
         errors.append(f"societies: {e}")
 
-    unit_classes: dict[str, list[str]] = {"cavalry": [], "anti_cavalry": [], "builder": []}
+    unit_classes: dict[str, list[str]] = {
+        "cavalry": [],
+        "anti_cavalry": [],
+        "builder": [],
+    }
     naval_types: list[str] = []
     try:
         class_lines = await gs.conn.execute_write(build_unit_class_query())
         unit_classes = parse_unit_classes(class_lines)
         naval_types = parse_naval_types(class_lines)
         if not any(unit_classes.values()):
-            errors.append("unit_classes: no rows (cavalry and builder checks use fallbacks)")
+            errors.append(
+                "unit_classes: no rows (cavalry and builder checks use fallbacks)"
+            )
     except Exception as e:
         errors.append(f"unit_classes: {e}")
 
@@ -1204,8 +1226,7 @@ def _diff(cur: dict, prev: dict) -> list[dict]:
             out.append(
                 {
                     "kind": "RIVAL_MILITARY",
-                    "msg": f"{name} military {om} -> {nm} "
-                    f"(+{(nm - om) * 100 // om}%)",
+                    "msg": f"{name} military {om} -> {nm} (+{(nm - om) * 100 // om}%)",
                     "player_id": pid,
                 }
             )
@@ -1403,14 +1424,23 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
         v = ov.get(key)
         if isinstance(v, str) and v.strip().upper() in ("", "NONE"):
             wires.append(
-                {"kind": kind, "msg": f"no {what} is being researched", "x": None, "y": None}
+                {
+                    "kind": kind,
+                    "msg": f"no {what} is being researched",
+                    "x": None,
+                    "y": None,
+                }
             )
 
     # A session fires inside end_turn, so votes must be queued before it.
     wc = cur.get("wc") or {}
     wc_turns = wc.get("turns")
     if isinstance(wc_turns, int) and (wc.get("in_session") or 0 <= wc_turns <= 1):
-        when = "in 1 turn" if wc_turns == 1 and not wc.get("in_session") else "fires this turn"
+        when = (
+            "in 1 turn"
+            if wc_turns == 1 and not wc.get("in_session")
+            else "fires this turn"
+        )
         wires.append(
             {
                 "kind": "WC_SOON",
@@ -1448,7 +1478,9 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
         )
 
     short_cities = [
-        (amenity_shortfall(c), c) for c in cur.get("cities") or [] if amenity_shortfall(c) > 0
+        (amenity_shortfall(c), c)
+        for c in cur.get("cities") or []
+        if amenity_shortfall(c) > 0
     ]
     if len(short_cities) >= AMENITY_SHORT_CITIES:
         short_cities.sort(key=lambda p: -p[0])
@@ -1489,7 +1521,10 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
         and isinstance(c.get("city_id"), int)
     }
     for r in cur.get("reactors") or []:
-        if reactor_at_risk(r["age"], r["threshold"]) and r["city_id"] % 65536 not in recommissioning:
+        if (
+            reactor_at_risk(r["age"], r["threshold"])
+            and r["city_id"] % 65536 not in recommissioning
+        ):
             wires.append(
                 {
                     "kind": "REACTOR_RISK",
@@ -1543,7 +1578,10 @@ def _tripwires(cur: dict, diff: list[dict], civs: dict[Any, dict]) -> list[dict]
             )
 
     classes = cur.get("unit_classes") or {}
-    cavalry, anti = set(classes.get("cavalry") or []), set(classes.get("anti_cavalry") or [])
+    cavalry, anti = (
+        set(classes.get("cavalry") or []),
+        set(classes.get("anti_cavalry") or []),
+    )
     city_tiles = {(c.get("x"), c.get("y")) for c in cur.get("cities") or []}
     for u in cur.get("units") or []:
         if not (cavalry and anti) or u.get("unit_type") not in cavalry:
@@ -1651,7 +1689,11 @@ def _converted_wires(cur: dict, prev: dict) -> list[dict]:
             {
                 "kind": "OWN_CITY_CONVERTED",
                 "msg": f"{c.get('name', cid)} majority religion {_faith_tag(old)} -> {_faith_tag(now)}"
-                + (f" (ours is {_faith_tag(founded)})" if founded else " (we have no religion)"),
+                + (
+                    f" (ours is {_faith_tag(founded)})"
+                    if founded
+                    else " (we have no religion)"
+                ),
                 "x": c.get("x"),
                 "y": c.get("y"),
                 "city_id": cid,
@@ -1734,7 +1776,9 @@ def _policy_upgrade_wire(cur: dict) -> list[dict]:
     return [
         {
             "kind": "POLICY_UPGRADE",
-            "msg": "; ".join(parts) + more + "; changes are free this turn (set_policies)",
+            "msg": "; ".join(parts)
+            + more
+            + "; changes are free this turn (set_policies)",
             "x": None,
             "y": None,
             "count": len(rows),
@@ -1767,7 +1811,9 @@ def _government_wires(cur: dict, prev: dict | None) -> list[dict]:
             worth = f"; inherent {format_item(g)}"
         else:
             worth = format_tourists(g.get("tourists"))
-        parts.append(f"{g['name']} (tier {g['tier']}: {format_slots(g['slots'])}{worth})")
+        parts.append(
+            f"{g['name']} (tier {g['tier']}: {format_slots(g['slots'])}{worth})"
+        )
     now = f"{current['name']} (tier {current['tier']})" if current else "none"
     return [
         {
@@ -1903,7 +1949,11 @@ def _era_changed_wire(cur: dict, prev: dict) -> list[dict]:
         return []
     items = []
     ded = (cur.get("watch") or {}).get("dedication")
-    if isinstance(ded, dict) and ded.get("allowed", 0) > 0 and ded.get("choices", 0) > 0:
+    if (
+        isinstance(ded, dict)
+        and ded.get("allowed", 0) > 0
+        and ded.get("choices", 0) > 0
+    ):
         items.append("dedication to choose (get_dedications, then choose_dedication)")
     pol = (cur.get("watch") or {}).get("policy") or {}
     empty = [s for s in pol.get("slots") or [] if s.get("empty")]
@@ -1935,7 +1985,11 @@ def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
         if not ut.startswith("UNIT_GREAT_") or ut in GP_AURA_TYPES:
             continue
         p = prev_units.get(u["unit_id"])
-        if p is None or p.get("unit_type") != ut or (p["x"], p["y"]) != (u["x"], u["y"]):
+        if (
+            p is None
+            or p.get("unit_type") != ut
+            or (p["x"], p["y"]) != (u["x"], u["y"])
+        ):
             continue
         if (p.get("moves_remaining") or 0) < (p.get("max_moves") or 0):
             continue  # moved or acted last turn
@@ -1985,7 +2039,11 @@ def _prev_wires(cur: dict, prev: dict) -> list[dict]:
     wires: list[dict] = []
     prev_units = {u["unit_id"]: u for u in prev.get("units") or []}
 
-    new = [u for u in cur.get("units") or [] if u["unit_id"] not in prev_units and _is_mil(u)]
+    new = [
+        u
+        for u in cur.get("units") or []
+        if u["unit_id"] not in prev_units and _is_mil(u)
+    ]
     if new:
         shown = ", ".join(
             f"{u.get('name')} #{u['unit_id']} ({u['x']},{u['y']})" for u in new[:8]
@@ -2148,7 +2206,7 @@ def _society_wires(cur: dict, reported: set[str]) -> list[dict]:
         else:
             msg = (
                 f"Discovered secret society {r['name']}: join with "
-                f"appoint_governor(\"{r.get('governor')}\") if it fits the plan "
+                f'appoint_governor("{r.get("governor")}") if it fits the plan '
                 "(permanent, one only)"
             )
         wires.append({"kind": "SOCIETY_DISCOVERED", "msg": msg, "x": None, "y": None})
@@ -2165,7 +2223,11 @@ def build_report(
     turn = cur.get("turn")
     civs = _civ_map(cur)
     prev_turn = prev.get("turn") if prev is not None else None
-    gap = turn - prev_turn if isinstance(turn, int) and isinstance(prev_turn, int) else None
+    gap = (
+        turn - prev_turn
+        if isinstance(turn, int) and isinstance(prev_turn, int)
+        else None
+    )
     # A blocked end_turn can advance the turn before the retry, so allow a gap of 2.
     have_prev = gap is not None and 1 <= gap <= MAX_PREV_GAP
     diff = _diff(cur, prev) if have_prev and prev is not None else []
@@ -2197,7 +2259,11 @@ def build_report(
         threats.append(row)
 
     events = None
-    if end_turn is not None and turn is not None and 1 <= turn - end_turn[0] <= MAX_PREV_GAP:
+    if (
+        end_turn is not None
+        and turn is not None
+        and 1 <= turn - end_turn[0] <= MAX_PREV_GAP
+    ):
         events = end_turn[1]
 
     wires = _tripwires(cur, diff, civs)
@@ -2217,17 +2283,30 @@ def build_report(
         blasts = classify(prev.get("nukes"), cur.get("nukes"), notes)
         if not valid(cur.get("nukes")) and valid(prev.get("nukes")):
             diff.append(
-                {"kind": "NUKE_WATCH", "msg": "nuke watch unavailable (fallout scan failed)"}
+                {
+                    "kind": "NUKE_WATCH",
+                    "msg": "nuke watch unavailable (fallout scan failed)",
+                }
             )
     strikes = [b for b in blasts if b["class"] == "nuke"]
     for b in blasts:
         if b["class"] == "accident":
             wires.append(
-                {"kind": "REACTOR_ACCIDENT", "msg": event_line(b), "x": b["x"], "y": b["y"]}
+                {
+                    "kind": "REACTOR_ACCIDENT",
+                    "msg": event_line(b),
+                    "x": b["x"],
+                    "y": b["y"],
+                }
             )
         elif b["class"] == "unexplained":
             diff.append(
-                {"kind": "FALLOUT_UNEXPLAINED", "msg": event_line(b), "x": b["x"], "y": b["y"]}
+                {
+                    "kind": "FALLOUT_UNEXPLAINED",
+                    "msg": event_line(b),
+                    "x": b["x"],
+                    "y": b["y"],
+                }
             )
     if strikes:
         banner = banner_lines(strikes, cur.get("nukes"))
@@ -2351,8 +2430,7 @@ def render(report: dict) -> str:
     reactors = report.get("reactors") or []
     if reactors:
         L.append(
-            "Reactors: "
-            + ", ".join(f"{r['name']} age {r['age']}" for r in reactors)
+            "Reactors: " + ", ".join(f"{r['name']} age {r['age']}" for r in reactors)
         )
 
     if report.get("wmd_wars"):
@@ -2394,18 +2472,25 @@ def render(report: dict) -> str:
     L.append("-- Cities --")
     for c in report.get("cities") or []:
         flags = []
-        if c.get("garrison_max_hp") and (c.get("garrison_hp") or 0) < c["garrison_max_hp"]:
+        if (
+            c.get("garrison_max_hp")
+            and (c.get("garrison_hp") or 0) < c["garrison_max_hp"]
+        ):
             flags.append(f"HP {c['garrison_hp']}/{c['garrison_max_hp']}")
         if c.get("wall_max_hp") and (c.get("wall_hp") or 0) < c["wall_max_hp"]:
             flags.append(f"walls {c['wall_hp']}/{c['wall_max_hp']}")
         if c.get("pillaged"):
             flags.append(f"{c['pillaged']} pillaged")
         if (c.get("loyalty_per_turn") or 0) < 0:
-            flags.append(f"loyalty {_f(c.get('loyalty'))} {_f(c.get('loyalty_per_turn'), 1)}/t")
+            flags.append(
+                f"loyalty {_f(c.get('loyalty'))} {_f(c.get('loyalty_per_turn'), 1)}/t"
+            )
         if amenity_shortfall(c) > 0:
             flags.append(f"amenities {c['amenities_have']}/{c['amenities_need']}")
         if power_shortfall(c) > 0:
-            flags.append(f"power {c.get('power_have', 0):g}/{c.get('power_required', 0):g}")
+            flags.append(
+                f"power {c.get('power_have', 0):g}/{c.get('power_required', 0):g}"
+            )
         build = c.get("building")
         idle = build in (None, "", "NONE")
         L.append(
@@ -2414,7 +2499,10 @@ def render(report: dict) -> str:
                 "IDLE"
                 if idle
                 else project_progress_text(
-                    build, c.get("project_progress"), c.get("project_cost"), c.get("turns_left")
+                    build,
+                    c.get("project_progress"),
+                    c.get("project_cost"),
+                    c.get("turns_left"),
                 )
             )
             + f" | food {_f(c.get('food_surplus'), 1)}"

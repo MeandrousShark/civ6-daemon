@@ -70,7 +70,10 @@ class FakeGS:
         self.conn = FakeConn()
         self.gold = 500.0
         self.turn = 7
-        self.production = [FakeOption("BUILDING_LIBRARY", 120), FakeOption("UNIT_SCOUT")]
+        self.production = [
+            FakeOption("BUILDING_LIBRARY", 120),
+            FakeOption("UNIT_SCOUT"),
+        ]
         self.levy_cost: int | None = 200  # None: unreadable
         self.levy_breaks_overview = False  # the post-levy gold read fails
         self.overview_fails = False
@@ -154,7 +157,11 @@ def make_tools(app: FakeApp) -> list[SimpleNamespace]:
         return "ok"
 
     async def purchase_item(
-        ctx, city_id: int, item_type: str, item_name: str, yield_type: str = "YIELD_GOLD"
+        ctx,
+        city_id: int,
+        item_type: str,
+        item_name: str,
+        yield_type: str = "YIELD_GOLD",
     ) -> str:
         calls.append(("purchase_item", city_id, item_name))
         price = 120 if item_name == "BUILDING_LIBRARY" else 80
@@ -291,7 +298,10 @@ def make_snapshot_module(events: list, fail_capture: bool = False) -> SimpleName
         return dict(memory or {})
 
     return SimpleNamespace(
-        capture=capture, build_report=build_report, reported_after=reported_after, render=render,
+        capture=capture,
+        build_report=build_report,
+        reported_after=reported_after,
+        render=render,
         update_hostile_memory=update_hostile_memory,
     )
 
@@ -299,9 +309,7 @@ def make_snapshot_module(events: list, fail_capture: bool = False) -> SimpleName
 def make_dispatcher(tmp_path, **kw) -> tuple[Dispatcher, FakeApp]:
     app = FakeApp()
     kw.setdefault("heartbeat_module", app.heartbeat)
-    disp = Dispatcher(
-        app, make_tools(app), calls_file=tmp_path / "calls.jsonl", **kw
-    )
+    disp = Dispatcher(app, make_tools(app), calls_file=tmp_path / "calls.jsonl", **kw)
     return disp, app
 
 

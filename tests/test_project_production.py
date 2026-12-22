@@ -89,12 +89,20 @@ def _rt(**state):
 def test_dump_sends_one_command_and_reports_state():
     lua, lines = _rt()
     lua.execute(lq.build_project_production(7))
-    assert lines[0] == "OK:SENT|65540|Arretium|PROJECT_LAUNCH_MARS_BASE|500|1500|3|2|777"
+    assert (
+        lines[0] == "OK:SENT|65540|Arretium|PROJECT_LAUNCH_MARS_BASE|500|1500|3|2|777"
+    )
     assert list(lua.eval("REQ").values()) == [9001]
     sent = lq.parse_project_production_sent(lines[0][3:])
     assert sent == {
-        "city_id": 65540, "city": "Arretium", "project": "PROJECT_LAUNCH_MARS_BASE",
-        "progress": 500, "cost": 1500, "charges": 3, "index": 2, "hash": 777,
+        "city_id": 65540,
+        "city": "Arretium",
+        "project": "PROJECT_LAUNCH_MARS_BASE",
+        "progress": 500,
+        "cost": 1500,
+        "charges": 3,
+        "index": 2,
+        "hash": 777,
     }
 
 
@@ -105,7 +113,10 @@ def test_dump_sends_one_command_and_reports_state():
         ({"hash": 0}, "ERR:NO_PROJECT|Arretium is not building a project"),
         ({"charges": 0}, "ERR:NO_CHARGES"),
         ({"moves": 0}, "ERR:NO_MOVES"),
-        ({"can": False}, "ERR:CANNOT_DUMP|LOC_ALREADY_USED. Arretium is building PROJECT_LAUNCH_MARS_BASE (500/1500)"),
+        (
+            {"can": False},
+            "ERR:CANNOT_DUMP|LOC_ALREADY_USED. Arretium is building PROJECT_LAUNCH_MARS_BASE (500/1500)",
+        ),
     ],
 )
 def test_dump_refusals(state, err):
@@ -130,7 +141,10 @@ def test_readback_is_pinned_to_the_project():
     lua.execute("QUEUE_HASH = 555")  # the city moved on to something else
     lua.execute(lq.build_project_production_readback(7, 65540, 2, 777))
     assert lq.parse_project_production_now(lines) == {
-        "progress": 500, "cost": 1500, "current": False, "charges": -1,
+        "progress": 500,
+        "cost": 1500,
+        "current": False,
+        "charges": -1,
     }
 
 
@@ -190,7 +204,9 @@ def test_readback_failure_after_send_does_not_raise(monkeypatch):
 
     gs.conn.execute_write = flaky
     out = asyncio.run(gs.project_production(7))
-    assert out.startswith("PROJECT_PRODUCTION_SENT|Arretium PROJECT_LAUNCH_MARS_BASE: 500/1500")
+    assert out.startswith(
+        "PROJECT_PRODUCTION_SENT|Arretium PROJECT_LAUNCH_MARS_BASE: 500/1500"
+    )
     assert "readback failed (TimeoutError: tuner timed out)" in out
 
 

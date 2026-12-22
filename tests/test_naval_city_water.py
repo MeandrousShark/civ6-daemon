@@ -110,12 +110,12 @@ def _run(
     g = lua.globals()
     g.print = lambda *v: lines.append("\t".join(str(x) for x in v))
     adj_rows = ", ".join(
-        f"[{d}] = {{water = {str(w).lower()}, area = {a}}}" for d, (w, a) in adjacent.items()
+        f"[{d}] = {{water = {str(w).lower()}, area = {a}}}"
+        for d, (w, a) in adjacent.items()
     )
     lua.execute(
         f"AREA_COUNT = {{[{MAIN_OCEAN}] = {MAIN_COUNT}, [{LAKE}] = 1, [{INLAND_SEA}] = 387}}\n"
-        f"ADJ = {{{adj_rows}}}\n"
-        + WORLD_BUILD
+        f"ADJ = {{{adj_rows}}}\n" + WORLD_BUILD
     )
     lua.execute(FAKE)
     city_district = district or ("DISTRICT_HARBOR" if harbor else None)
@@ -170,12 +170,19 @@ def test_a_land_unit_is_not_checked() -> None:
 
 
 def test_the_lake_threshold_is_forty_tiles() -> None:
-    assert lq.naval_water_warning((40, 5, MAIN_COUNT, 5)).startswith("Warning: this city's water is a lake")
+    assert lq.naval_water_warning((40, 5, MAIN_COUNT, 5)).startswith(
+        "Warning: this city's water is a lake"
+    )
     assert lq.naval_water_warning((41, 5, MAIN_COUNT, 5)) == ""
 
 
 def test_parse_reads_the_four_numbers_and_ignores_other_lines() -> None:
-    assert lq.parse_city_naval_water(["noise", "NAVAL|1|12|3|2044|5"]) == (12, 3, 2044, 5)
+    assert lq.parse_city_naval_water(["noise", "NAVAL|1|12|3|2044|5"]) == (
+        12,
+        3,
+        2044,
+        5,
+    )
     assert lq.parse_city_naval_water(["NAVAL|1|x|3|2044|5"]) is None
     assert lq.parse_city_naval_water([]) is None
 
@@ -197,7 +204,9 @@ def test_game_state_adds_the_warning_line_for_a_ship_on_a_lake() -> None:
 
     conn = _Conn(["NAVAL|1|1|12|2044|65536"])
     out = asyncio.run(GameState(conn).naval_city_warning(4, "UNIT_FRIGATE"))  # type: ignore[arg-type]
-    assert out.startswith("\nWarning: this city's water is a lake/inland sea of 1 tiles")
+    assert out.startswith(
+        "\nWarning: this city's water is a lake/inland sea of 1 tiles"
+    )
 
 
 def test_game_state_adds_nothing_for_a_land_unit_or_a_city_on_the_main_ocean() -> None:
@@ -226,7 +235,9 @@ def test_numeric_area_ids_are_counted_over_the_map() -> None:
     lines = _run("UNIT_FRIGATE", {0: (True, LAKE)}, numeric=True)
     water = lq.parse_city_naval_water(lines)
     assert water == (1, LAKE, MAIN_COUNT, MAIN_OCEAN)
-    assert lq.naval_water_warning(water).startswith("Warning: this city's water is a lake")
+    assert lq.naval_water_warning(water).startswith(
+        "Warning: this city's water is a lake"
+    )
 
 
 def test_numeric_area_ids_find_a_separate_inland_sea() -> None:
@@ -240,7 +251,11 @@ def test_numeric_area_ids_on_the_main_ocean_give_no_warning() -> None:
 
 
 def test_a_failing_area_read_reports_an_error_line() -> None:
-    lines = _run("UNIT_FRIGATE", {0: (True, LAKE)}, extra="Map.GetAdjacentPlot = function() error('bad plot|x') end")
+    lines = _run(
+        "UNIT_FRIGATE",
+        {0: (True, LAKE)},
+        extra="Map.GetAdjacentPlot = function() error('bad plot|x') end",
+    )
     assert lines[0].startswith("NAVAL|ERR|")
     assert "|" not in lines[0][len("NAVAL|ERR|") :]
     assert lq.parse_city_naval_water(lines) is None
@@ -259,16 +274,22 @@ def test_a_regular_harbor_on_an_isolated_lake_warns() -> None:
     lines = _run("UNIT_FRIGATE", {}, harbor=True, launch=(True, LAKE))
     water = lq.parse_city_naval_water(lines)
     assert water == (1, LAKE, MAIN_COUNT, MAIN_OCEAN)
-    assert lq.naval_water_warning(water).startswith("Warning: this city's water is a lake")
+    assert lq.naval_water_warning(water).startswith(
+        "Warning: this city's water is a lake"
+    )
 
 
 def test_a_harbor_on_a_lake_warns_even_when_the_city_touches_the_ocean() -> None:
-    lines = _run("UNIT_FRIGATE", {1: (True, MAIN_OCEAN)}, harbor=True, launch=(True, LAKE))
+    lines = _run(
+        "UNIT_FRIGATE", {1: (True, MAIN_OCEAN)}, harbor=True, launch=(True, LAKE)
+    )
     assert lq.parse_city_naval_water(lines) == (1, LAKE, MAIN_COUNT, MAIN_OCEAN)
 
 
 def test_a_harbor_on_the_main_ocean_is_not_judged_by_a_lake_next_to_the_city() -> None:
-    lines = _run("UNIT_FRIGATE", {0: (True, LAKE)}, harbor=True, launch=(True, MAIN_OCEAN))
+    lines = _run(
+        "UNIT_FRIGATE", {0: (True, LAKE)}, harbor=True, launch=(True, MAIN_OCEAN)
+    )
     assert lq.naval_water_warning(lq.parse_city_naval_water(lines)) == ""
 
 
@@ -282,7 +303,9 @@ def test_a_harbor_on_a_separate_sea_warns_that_it_cannot_reach_the_main_ocean() 
 def test_royal_navy_dockyard_and_cothon_on_a_lake_warn() -> None:
     for district in ("DISTRICT_ROYAL_NAVY_DOCKYARD", "DISTRICT_COTHON"):
         lines = _run("UNIT_FRIGATE", {}, district=district, launch=(True, LAKE))
-        assert lq.parse_city_naval_water(lines) == (1, LAKE, MAIN_COUNT, MAIN_OCEAN), district
+        assert lq.parse_city_naval_water(lines) == (1, LAKE, MAIN_COUNT, MAIN_OCEAN), (
+            district
+        )
 
 
 def test_royal_navy_dockyard_and_cothon_on_the_main_ocean_give_no_warning() -> None:
@@ -292,7 +315,12 @@ def test_royal_navy_dockyard_and_cothon_on_the_main_ocean_give_no_warning() -> N
 
 
 def test_a_non_harbor_district_on_a_lake_does_not_change_the_launch_water() -> None:
-    lines = _run("UNIT_FRIGATE", {1: (True, MAIN_OCEAN)}, district="DISTRICT_CAMPUS", launch=(True, LAKE))
+    lines = _run(
+        "UNIT_FRIGATE",
+        {1: (True, MAIN_OCEAN)},
+        district="DISTRICT_CAMPUS",
+        launch=(True, LAKE),
+    )
     assert lq.naval_water_warning(lq.parse_city_naval_water(lines)) == ""
 
 

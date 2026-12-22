@@ -95,31 +95,49 @@ def _buy(item_type, item_name, yield_type="YIELD_GOLD", setup=""):
         # Walls: no PurchaseYield, so gold is refused even though the engine allows it
         ("BUILDING", "BUILDING_WALLS", "YIELD_GOLD", "", WALLS_NO_GOLD),
         (
-            "BUILDING", "BUILDING_WALLS", "YIELD_GOLD", "FAITH_ENABLED[100] = true",
+            "BUILDING",
+            "BUILDING_WALLS",
+            "YIELD_GOLD",
+            "FAITH_ENABLED[100] = true",
             WALLS_NO_GOLD,
         ),
         (
-            "BUILDING", "BUILDING_WALLS", "YIELD_FAITH", "",
+            "BUILDING",
+            "BUILDING_WALLS",
+            "YIELD_FAITH",
+            "",
             "ERR:CANNOT_PURCHASE|BUILDING_WALLS can't be bought with faith "
             "(the game only allows production)",
         ),
         (
-            "UNIT", "UNIT_SCOUT", "YIELD_GOLD", "",
+            "UNIT",
+            "UNIT_SCOUT",
+            "YIELD_GOLD",
+            "",
             "ERR:CANNOT_PURCHASE|UNIT_SCOUT can't be bought with gold "
             "(the game only allows production)",
         ),
         (
-            "PROJECT", "PROJECT_X", "YIELD_GOLD", "",
+            "PROJECT",
+            "PROJECT_X",
+            "YIELD_GOLD",
+            "",
             "ERR:CANNOT_PURCHASE|PROJECT_X can't be bought with gold "
             "(the game only allows production)",
         ),
         (
-            "BUILDING", "BUILDING_LIBRARY", "YIELD_FAITH", "",
+            "BUILDING",
+            "BUILDING_LIBRARY",
+            "YIELD_FAITH",
+            "",
             "ERR:CANNOT_PURCHASE|BUILDING_LIBRARY can't be bought with faith "
             "(the game only allows production)",
         ),
         (
-            "BUILDING", "BUILDING_LIBRARY", "YIELD_GOLD", "STATE.visible = false",
+            "BUILDING",
+            "BUILDING_LIBRARY",
+            "YIELD_GOLD",
+            "STATE.visible = false",
             "ERR:CANNOT_PURCHASE|BUILDING_LIBRARY is not offered for purchase in this city",
         ),
     ],
@@ -135,10 +153,28 @@ def test_refused_purchases(item_type, item_name, yield_type, setup, expected):
     [
         ("BUILDING", "BUILDING_LIBRARY", "YIELD_GOLD", "", "BUILDING_LIBRARY"),
         ("BUILDING", "BUILDING_SHRINE", "YIELD_GOLD", "", "BUILDING_SHRINE"),
-        ("BUILDING", "BUILDING_SHRINE", "YIELD_FAITH", "FAITH_ENABLED[102] = true; STATE.faith = 1000", "BUILDING_SHRINE"),
-        ("BUILDING", "BUILDING_WALLS", "YIELD_FAITH", "FAITH_ENABLED[100] = true; STATE.faith = 1000", "BUILDING_WALLS"),
+        (
+            "BUILDING",
+            "BUILDING_SHRINE",
+            "YIELD_FAITH",
+            "FAITH_ENABLED[102] = true; STATE.faith = 1000",
+            "BUILDING_SHRINE",
+        ),
+        (
+            "BUILDING",
+            "BUILDING_WALLS",
+            "YIELD_FAITH",
+            "FAITH_ENABLED[100] = true; STATE.faith = 1000",
+            "BUILDING_WALLS",
+        ),
         ("UNIT", "UNIT_WARRIOR", "YIELD_GOLD", "", "UNIT_WARRIOR"),
-        ("UNIT", "UNIT_SCOUT", "YIELD_FAITH", "FAITH_ENABLED[201] = true; STATE.faith = 1000", "UNIT_SCOUT"),
+        (
+            "UNIT",
+            "UNIT_SCOUT",
+            "YIELD_FAITH",
+            "FAITH_ENABLED[201] = true; STATE.faith = 1000",
+            "UNIT_SCOUT",
+        ),
         ("DISTRICT", "DISTRICT_CAMPUS", "YIELD_GOLD", "", "DISTRICT_CAMPUS"),
     ],
 )
@@ -151,7 +187,9 @@ def test_offered_purchases_go_through(item_type, item_name, yield_type, setup, s
 
 
 def test_faith_flag_does_not_open_gold_for_walls():
-    lua, lines = _buy("BUILDING", "BUILDING_WALLS", "YIELD_GOLD", "FAITH_ENABLED[100] = true")
+    lua, lines = _buy(
+        "BUILDING", "BUILDING_WALLS", "YIELD_GOLD", "FAITH_ENABLED[100] = true"
+    )
     assert lines[0] == WALLS_NO_GOLD
     assert lua.eval("#REQ") == 0
 

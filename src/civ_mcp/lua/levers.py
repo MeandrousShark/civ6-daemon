@@ -183,7 +183,8 @@ class EmpireLevers:
     mod_errors: list[str] = field(default_factory=list)  # items the mod failed on
 
 
-_LEVERS_LUA = """
+_LEVERS_LUA = (
+    """
 local me = Game.GetLocalPlayer()
 local function clean(s)
     return (tostring(s or ""):gsub("|", "/"):gsub("%[NEWLINE%]", " "):gsub("[\\r\\n]+", " "))
@@ -205,7 +206,9 @@ end
 local cardTypes, govTypes = {}, {}
 section("policy", function(out)
     local pCulture = Players[me]:GetCulture()
-""" + "{FLAGS}" + """
+"""
+    + "{FLAGS}"
+    + """
     local fallback = {[0]="SLOT_ECONOMIC", [1]="SLOT_MILITARY", [2]="SLOT_DIPLOMATIC", [3]="SLOT_WILDCARD", [4]="SLOT_WILDCARD"}
     local numSlots = pCulture:GetNumPolicySlots()
     local slotted = {}
@@ -394,6 +397,7 @@ if ok and cost ~= nil then print("LV|UNLOCK|" .. cost) end
 print("LV|END|1")
 print("{SENTINEL}")
 """
+)
 
 
 def build_levers_query() -> str:
@@ -419,7 +423,9 @@ def _yield_args(m: Modifier) -> list[tuple[str, float]]:
     if len(names) != len(amounts):
         return []
     try:
-        return [(n.removeprefix("YIELD_"), float(a)) for n, a in zip(names, amounts) if n]
+        return [
+            (n.removeprefix("YIELD_"), float(a)) for n, a in zip(names, amounts) if n
+        ]
     except ValueError:
         return []
 
@@ -431,7 +437,9 @@ def _is_percent(m: Modifier) -> bool:
     )
 
 
-def percent_of_total(modifiers: list[Modifier], suzerains: int | None) -> dict[str, float] | None:
+def percent_of_total(
+    modifiers: list[Modifier], suzerains: int | None
+) -> dict[str, float] | None:
     """Fraction each yield's total is raised by; None when it can't be told."""
     out: dict[str, float] = {}
     for m in modifiers:
@@ -550,7 +558,9 @@ _GROUPED = "\\d{1,3}(?:[,.\u00a0\u202f]\\d{3})+(?!\\d)"
 _DIGITS = "\\d(?:[\\d.,\u00a0\u202f]*\\d)?"
 # A signed number, or one next to a percent sign, is a bonus and not a tourism value.
 _PERCENT_VALUE = rf"[+\-%]\s?{_DIGITS}|{_DIGITS}\s*%"
-_OVERALL_LINE = r"Overall\s+Tourism\s+(Boosted|Reduced|Increased by)\s+([+-]?\d+(?:\.\d+)?)"
+_OVERALL_LINE = (
+    r"Overall\s+Tourism\s+(Boosted|Reduced|Increased by)\s+([+-]?\d+(?:\.\d+)?)"
+)
 
 
 def _untagged(text: str) -> str:
@@ -588,12 +598,16 @@ def tooltip_percent(text: str) -> float | None:
 
 def _open_rivals(tourism: Any) -> list[Any]:
     """Met rivals that can still lose tourists to us (some are left at home)."""
-    return [r for r in _get(tourism, "rivals") if _get(r, "met") and _get(r, "domestic") > 0]
+    return [
+        r for r in _get(tourism, "rivals") if _get(r, "met") and _get(r, "domestic") > 0
+    ]
 
 
 def tourists_per_turn(tourism: Any) -> float:
     """Visiting tourists we gain per turn at current tourism."""
-    return sum(_get(r, "current") for r in _open_rivals(tourism)) / _get(tourism, "divisor")
+    return sum(_get(r, "current") for r in _open_rivals(tourism)) / _get(
+        tourism, "divisor"
+    )
 
 
 def base_tourism_gain(tourism: Any, delta: float) -> float:
@@ -614,7 +628,9 @@ def government_penalty(
     """Percent tourism change toward a rival for running government_type."""
     if _get(rival, "government_type") == government_type:
         return 0.0
-    return (intolerance + _get(rival, "intolerance")) * _get(tourism, "conflict_multiplier")
+    return (intolerance + _get(rival, "intolerance")) * _get(
+        tourism, "conflict_multiplier"
+    )
 
 
 def government_tourism_gain(
@@ -645,8 +661,15 @@ def missing_tourism_bonuses(tourism: Any) -> dict[str, list[tuple[str, float]]]:
         ("open borders", "open_borders", "open_borders_bonus"),
         ("trade route", "trade_route", "trade_route_bonus"),
     ):
-        gain = _get(tourism, "base") * _get(tourism, bonus) / 100 / _get(tourism, "divisor")
-        out[kind] = [(_get(r, "name"), gain) for r in _open_rivals(tourism) if not _get(r, have)]
+        gain = (
+            _get(tourism, "base")
+            * _get(tourism, bonus)
+            / 100
+            / _get(tourism, "divisor")
+        )
+        out[kind] = [
+            (_get(r, "name"), gain) for r in _open_rivals(tourism) if not _get(r, have)
+        ]
     return out
 
 
@@ -820,7 +843,9 @@ def _rival(p: list[str], tourism: Tourism) -> TourismRival:
     return rival
 
 
-def _multiplier_without_base(tooltip: str, rival: TourismRival, tourism: Tourism) -> float:
+def _multiplier_without_base(
+    tooltip: str, rival: TourismRival, tourism: Tourism
+) -> float:
     """From the tooltip's percent lines, else from the rules we know."""
     percent = tooltip_percent(tooltip)
     if percent is None:
@@ -880,7 +905,9 @@ def _city(p: list[str], tiers: list[HappinessTier]) -> CityLever:
         gold=float(p[11]),
         food=float(p[12]),
     )
-    ranked = sorted((t for t in tiers if t.min_score is not None), key=lambda t: t.min_score)
+    ranked = sorted(
+        (t for t in tiers if t.min_score is not None), key=lambda t: t.min_score
+    )
     above = [t for t in ranked if t.min_score > surplus]
     if not above:
         return city
@@ -980,7 +1007,9 @@ def parse_levers_response(lines: list[str]) -> EmpireLevers | None:
             card,
             calculated.get(key),
             data_estimate(card.modifiers, out.suzerains, out.yields, num_cities),
-            None if mod_rows is None else percent_of_total(card.modifiers, out.suzerains),
+            None
+            if mod_rows is None
+            else percent_of_total(card.modifiers, out.suzerains),
             card.slot_index is not None,
             out.yields,
         )
@@ -993,7 +1022,9 @@ def parse_levers_response(lines: list[str]) -> EmpireLevers | None:
             gov,
             calculated.get(key),
             None,
-            None if mod_rows is None else percent_of_total(gov.modifiers, out.suzerains),
+            None
+            if mod_rows is None
+            else percent_of_total(gov.modifiers, out.suzerains),
             gov.current,
             out.yields,
         )
@@ -1041,7 +1072,9 @@ def _total(yields: Any, name: str) -> float:
 def _share(estimate: Any, yields: Any) -> float:
     """Summed fraction of each empire total; yields without a total add nothing."""
     return sum(
-        v / _total(yields, k) for k, v in (estimate or {}).items() if _total(yields, k) > 0
+        v / _total(yields, k)
+        for k, v in (estimate or {}).items()
+        if _total(yields, k) > 0
     )
 
 
@@ -1060,7 +1093,9 @@ def clearly_better(new: Any, old: Any, yields: Any) -> bool:
     """True when swapping old for new is a gain without judging unlike yields."""
     new, old = dict(new or {}), dict(old or {})
     # Amenities, tourism and the like have no total: the new card must cover them.
-    if any(v > 0 and _total(yields, k) <= 0 and new.get(k, 0) < v for k, v in old.items()):
+    if any(
+        v > 0 and _total(yields, k) <= 0 and new.get(k, 0) < v for k, v in old.items()
+    ):
         return False
     share = _share(new, yields)
     return share > 0 and share >= SWAP_FACTOR * _share(old, yields)
@@ -1097,7 +1132,9 @@ def policy_advice(levers: Any) -> dict | None:
                     "index": _get(s, "index"),
                     "slot_type": _get(s, "slot_type"),
                     "empty": _get(s, "policy_type") is None,
-                    "holds": _get(held, "name") if held is not None else _get(s, "policy_type"),
+                    "holds": _get(held, "name")
+                    if held is not None
+                    else _get(s, "policy_type"),
                     "holds_estimate": _get(held, "estimate"),
                     "holds_partial": bool(_get(held, "partial")),
                     "holds_upper": bool(_get(held, "upper_bound")),
@@ -1108,7 +1145,9 @@ def policy_advice(levers: Any) -> dict | None:
             continue
         estimate = _get(c, "estimate")
         if not estimate:
-            out["unpriced"].append({"name": _get(c, "name"), "tourists": _get(c, "tourists")})
+            out["unpriced"].append(
+                {"name": _get(c, "name"), "tourists": _get(c, "tourists")}
+            )
             continue
         row = {
             "policy_type": _get(c, "policy_type"),
@@ -1139,7 +1178,8 @@ def policy_advice(levers: Any) -> dict | None:
         free = [f for f in row["fits"] if f["index"] not in claimed]
         # An empty slot of the card's own type first, keeping wildcards open.
         empty = sorted(
-            (f for f in free if f["empty"]), key=lambda f: f["slot_type"] != row["slot_type"]
+            (f for f in free if f["empty"]),
+            key=lambda f: f["slot_type"] != row["slot_type"],
         )
         # A partial estimate may hide a cost, or most of the held card's value.
         weaker = sorted(
@@ -1175,7 +1215,9 @@ def format_gain(estimate: Any, upper_bound: bool = False, partial: bool = False)
     values = dict(estimate or {})
     order = [k for k in YIELD_LABELS if k in values]
     order += sorted(k for k in values if k not in YIELD_LABELS)
-    text = ", ".join(f"{values[k]:+.0f} {YIELD_LABELS.get(k, k.lower())}" for k in order)
+    text = ", ".join(
+        f"{values[k]:+.0f} {YIELD_LABELS.get(k, k.lower())}" for k in order
+    )
     if not text:
         return "unpriced"
     return ("up to " if upper_bound else "") + text + (" (partial)" if partial else "")
@@ -1184,7 +1226,9 @@ def format_gain(estimate: Any, upper_bound: bool = False, partial: bool = False)
 def format_item(item: Any) -> str:
     """format_gain for a card or government row."""
     text = format_gain(
-        _get(item, "estimate"), bool(_get(item, "upper_bound")), bool(_get(item, "partial"))
+        _get(item, "estimate"),
+        bool(_get(item, "upper_bound")),
+        bool(_get(item, "partial")),
     )
     return text + format_tourists(_get(item, "tourists"))
 

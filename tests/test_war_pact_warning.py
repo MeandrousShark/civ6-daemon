@@ -49,7 +49,11 @@ def _pacts(target: int) -> list[str]:
 
 def test_query_lists_third_party_pacts_and_ours() -> None:
     got = parse_defensive_pacts(_pacts(3))
-    assert sorted(got) == [(0, "player 0", True), (2, "Rome", False), (4, "Egypt/X", False)]
+    assert sorted(got) == [
+        (0, "player 0", True),
+        (2, "Rome", False),
+        (4, "Egypt/X", False),
+    ]
 
 
 def test_query_is_empty_for_a_civ_without_pacts() -> None:
@@ -94,7 +98,10 @@ def test_war_with_third_party_pacts_warns_but_still_declares(monkeypatch) -> Non
     conn = _Conn(["PACT|2|Rome|OTHER", "PACT|4|Egypt/X|OTHER"])
     out = _declare(conn, monkeypatch)
     assert out.startswith("DECLARED|war")
-    assert "Warning: player 3 has defensive pacts with Rome, Egypt/X; they may join this war." in out
+    assert (
+        "Warning: player 3 has defensive pacts with Rome, Egypt/X; they may join this war."
+        in out
+    )
     assert any("RequestSession" in c or "DECLARE" in c for c in conn.calls)
 
 

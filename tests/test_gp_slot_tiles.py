@@ -118,7 +118,12 @@ def _note(cities_setup: str, gp_class: str) -> str:
     lua.execute(FAKE)
     lua.execute(cities_setup)
     lua.execute(f'uInfo = {{UnitType = "{unit_type}"}}; me = 0')
-    lua.execute("function runSlotSnippet()\n" + _gp_class_lua() + _slot_tiles_lua() + "\nreturn slotNote\nend")
+    lua.execute(
+        "function runSlotSnippet()\n"
+        + _gp_class_lua()
+        + _slot_tiles_lua()
+        + "\nreturn slotNote\nend"
+    )
     return lua.eval("runSlotSnippet()")
 
 
@@ -171,7 +176,9 @@ def test_non_great_person_unit_resolves_to_no_class():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(FAKE)
     lua.execute('uInfo = {UnitType = "UNIT_WARRIOR"}')
-    lua.execute("function resolveClass()\n" + _gp_class_lua() + "\nreturn gpClassName\nend")
+    lua.execute(
+        "function resolveClass()\n" + _gp_class_lua() + "\nreturn gpClassName\nend"
+    )
     assert lua.eval("resolveClass()") == ""
 
 
@@ -179,13 +186,16 @@ def test_class_resolves_from_the_class_table():
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lua.execute(FAKE)
     lua.execute('uInfo = {UnitType = "UNIT_GREAT_ARTIST"}')
-    lua.execute("function resolveClass()\n" + _gp_class_lua() + "\nreturn gpClassName\nend")
+    lua.execute(
+        "function resolveClass()\n" + _gp_class_lua() + "\nreturn gpClassName\nend"
+    )
     assert lua.eval("resolveClass()") == "GREAT_PERSON_CLASS_ARTIST"
 
 
 def test_listing_is_capped():
     cities = ", ".join(
-        f'city("C{i}", {{BUILDING_MUSEUM_ART = true}}, {i}, 1, {{[7] = true}})' for i in range(8)
+        f'city("C{i}", {{BUILDING_MUSEUM_ART = true}}, {i}, 1, {{[7] = true}})'
+        for i in range(8)
     )
     note = _note(f"CITIES = {{{cities}}}", "GREAT_PERSON_CLASS_ARTIST")
     assert note.count("(C") == 6

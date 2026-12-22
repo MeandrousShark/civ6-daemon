@@ -32,7 +32,9 @@ def test_distance():
     civ = FakeCiv(["7", "---END---"])
     assert helpers.distance(civ, 1, 2, 3, 4) == 7
     code, ctx, ro = civ.lua_calls[0]
-    assert "Map.GetPlotDistance(1, 2, 3, 4)" in code and code.rstrip().endswith('print("---END---")')
+    assert "Map.GetPlotDistance(1, 2, 3, 4)" in code and code.rstrip().endswith(
+        'print("---END---")'
+    )
     assert ctx == "gamecore" and ro
     with pytest.raises(Abort):
         helpers.distance(FakeCiv(["---END---"]), 0, 0, 1, 1)
@@ -56,7 +58,10 @@ def test_in_hot_zone_paths():
     civ = FakeCiv(["---END---"])
     assert helpers.in_hot_zone({"hot_zones": []}, 1, 1, civ) is False
     assert civ.lua_calls == []
-    assert helpers.in_hot_zone(REPORT, 10, 11, FakeCiv(["HIT|10|11", "HOTZONE_OK"])) is True
+    assert (
+        helpers.in_hot_zone(REPORT, 10, 11, FakeCiv(["HIT|10|11", "HOTZONE_OK"]))
+        is True
+    )
     assert helpers.in_hot_zone(REPORT, 10, 11, FakeCiv(["HOTZONE_OK"])) is False
     # No completion marker: fail closed with the box test.
     assert helpers.in_hot_zone(REPORT, 10, 11, FakeCiv([])) is True
@@ -75,7 +80,9 @@ def test_siege_ring_gaps():
     assert helpers.siege_ring_gaps(civ, 5, 5) == [(5, 6), (6, 6)]
     code, ctx, ro = civ.lua_calls[0]
     assert ctx == "ingame" and ro
-    assert "GetAdjacentPlot(5, 5, d)" in code and code.rstrip().endswith('print("---END---")')
+    assert "GetAdjacentPlot(5, 5, d)" in code and code.rstrip().endswith(
+        'print("---END---")'
+    )
 
 
 def test_siege_ring_query_asks_the_engine_siege_flag_of_the_city_district():
@@ -88,7 +95,13 @@ def test_siege_ring_query_asks_the_engine_siege_flag_of_the_city_district():
 def test_parse_siege_verdict():
     assert helpers.parse_siege_verdict(["GAP|1|2", "SIEGE|1", "---END---"]) is True
     assert helpers.parse_siege_verdict(["SIEGE|0", "---END---"]) is False
-    for lines in (["SIEGE|?", "---END---"], ["---END---"], ["SIEGE|1|x"], ["siege|1"], []):
+    for lines in (
+        ["SIEGE|?", "---END---"],
+        ["---END---"],
+        ["SIEGE|1|x"],
+        ["siege|1"],
+        [],
+    ):
         assert helpers.parse_siege_verdict(lines) is None, lines
 
 
@@ -103,7 +116,10 @@ def test_move_and_verify():
     civ = FakeCiv(tool_result="Moving to (3,4)")
     assert helpers.move_and_verify(civ, 65536, 3, 4) == "Moving to (3,4)"
     assert civ.tool_calls == [
-        ("unit_action", {"unit_id": 65536, "action": "move", "target_x": 3, "target_y": 4})
+        (
+            "unit_action",
+            {"unit_id": 65536, "action": "move", "target_x": 3, "target_y": 4},
+        )
     ]
     with pytest.raises(Abort):
         helpers.move_and_verify(FakeCiv(tool_result="Error: blocked"), 1, 1, 1)
@@ -135,7 +151,12 @@ def test_siege_ring_gaps_skips_impassable_in_lua():
 
 
 def test_cavalry_exposed():
-    rep = {"tripwires": [{"kind": "CAVALRY_EXPOSED", "unit_id": 1}, {"kind": "WOUNDED_EXPOSED"}]}
+    rep = {
+        "tripwires": [
+            {"kind": "CAVALRY_EXPOSED", "unit_id": 1},
+            {"kind": "WOUNDED_EXPOSED"},
+        ]
+    }
     assert helpers.cavalry_exposed(rep) == [rep["tripwires"][0]]
     assert helpers.cavalry_exposed({}) == []
 
@@ -145,25 +166,59 @@ def test_idle_builders_from_snapshot_report_and_objects():
 
     snap = {
         "units": [
-            {"unit_id": 1, "unit_type": "UNIT_BUILDER", "build_charges": 2, "moves_remaining": 2},
-            {"unit_id": 2, "unit_type": "UNIT_BUILDER", "build_charges": 2, "moves_remaining": 0},
-            {"unit_id": 3, "unit_type": "UNIT_BUILDER", "build_charges": 0, "moves_remaining": 2},
-            {"unit_id": 4, "unit_type": "UNIT_MILITARY_ENGINEER", "build_charges": 1, "moves_remaining": 1},
-            {"unit_id": 5, "unit_type": "UNIT_GREAT_ENGINEER", "build_charges": 2, "moves_remaining": 2},
-            {"unit_id": 6, "unit_type": "UNIT_WARRIOR", "build_charges": 0, "moves_remaining": 2},
+            {
+                "unit_id": 1,
+                "unit_type": "UNIT_BUILDER",
+                "build_charges": 2,
+                "moves_remaining": 2,
+            },
+            {
+                "unit_id": 2,
+                "unit_type": "UNIT_BUILDER",
+                "build_charges": 2,
+                "moves_remaining": 0,
+            },
+            {
+                "unit_id": 3,
+                "unit_type": "UNIT_BUILDER",
+                "build_charges": 0,
+                "moves_remaining": 2,
+            },
+            {
+                "unit_id": 4,
+                "unit_type": "UNIT_MILITARY_ENGINEER",
+                "build_charges": 1,
+                "moves_remaining": 1,
+            },
+            {
+                "unit_id": 5,
+                "unit_type": "UNIT_GREAT_ENGINEER",
+                "build_charges": 2,
+                "moves_remaining": 2,
+            },
+            {
+                "unit_id": 6,
+                "unit_type": "UNIT_WARRIOR",
+                "build_charges": 0,
+                "moves_remaining": 2,
+            },
         ]
     }
     assert [u["unit_id"] for u in helpers.idle_builders(snap)] == [1, 4]
     # a snapshot's own class data adds modded builder types
     snap["unit_classes"] = {"builder": ["UNIT_GREAT_ENGINEER"]}
     assert [u["unit_id"] for u in helpers.idle_builders(snap)] == [1, 4, 5]
-    assert helpers.idle_builders(snap, builder_types=["UNIT_BUILDER"])[0]["unit_id"] == 1
+    assert (
+        helpers.idle_builders(snap, builder_types=["UNIT_BUILDER"])[0]["unit_id"] == 1
+    )
     # report rows use charges/moves
     rep_units = [
         {"unit_id": 7, "unit_type": "UNIT_BUILDER", "charges": 3, "moves": 2},
         {"unit_id": 8, "unit_type": "UNIT_BUILDER", "charges": 3, "moves": 0},
     ]
     assert [u["unit_id"] for u in helpers.idle_builders(rep_units)] == [7]
-    obj = SimpleNamespace(unit_id=9, unit_type="UNIT_BUILDER", build_charges=1, moves_remaining=1.0)
+    obj = SimpleNamespace(
+        unit_id=9, unit_type="UNIT_BUILDER", build_charges=1, moves_remaining=1.0
+    )
     assert helpers.idle_builders([obj]) == [obj]
     assert helpers.idle_builders({}) == [] and helpers.idle_builders(None) == []

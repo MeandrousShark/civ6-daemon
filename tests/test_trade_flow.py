@@ -31,8 +31,17 @@ def _gs(conn):
 
 def _event(**kw) -> TradeEvent:
     base = dict(
-        seq=1, frm=3, to=0, session_id=9, statement="MAKE_DEAL", subtype="NONE",
-        act_raw=-1, act="?", resp_raw=0, resp="PENDING", rtype="ACKNOWLEDGE",
+        seq=1,
+        frm=3,
+        to=0,
+        session_id=9,
+        statement="MAKE_DEAL",
+        subtype="NONE",
+        act_raw=-1,
+        act="?",
+        resp_raw=0,
+        resp="PENDING",
+        rtype="ACKNOWLEDGE",
     )
     base.update(kw)
     return TradeEvent(**base)
@@ -88,7 +97,9 @@ def test_stale_session_is_closed_and_waited_for_before_requesting(no_sleep):
     conn.response = [response_event("REJECTED", "AI_REFUSE_DEAL", PROPOSED)]
     asyncio.run(_gs(conn).propose_trade(3, GOLD_10_RES, []))
     session_checks = [
-        i for i, w in enumerate(conn.writes) if "SESSION_OPEN|" in w and "SESSION_CLOSED" in w
+        i
+        for i, w in enumerate(conn.writes)
+        if "SESSION_OPEN|" in w and "SESSION_CLOSED" in w
     ]
     request_at = next(i for i, w in enumerate(conn.writes) if 'print("REQUESTED")' in w)
     assert len([i for i in session_checks if i < request_at]) == 3
@@ -109,7 +120,9 @@ def test_stale_session_that_never_closes_blocks_the_request(no_sleep):
 # ---------------------------------------------------------------------------
 
 
-def test_equalize_failed_on_a_request_reports_rejected_without_reading_incoming(no_sleep):
+def test_equalize_failed_on_a_request_reports_rejected_without_reading_incoming(
+    no_sleep,
+):
     conn = TradeConn()
     conn.response = [response_event("EQUALIZE_FAILED")]
     out = asyncio.run(_gs(conn).test_trade(3, GOLD_10_RES, [WINE]))
@@ -145,7 +158,9 @@ def test_adjusted_probe_with_no_terms_is_unclear_not_rejected(no_sleep):
 
 def test_an_answer_from_another_session_does_not_decide_the_trade(no_sleep):
     conn = TradeConn()
-    stray = response_event("REJECTED", "AI_REFUSE_DEAL", PROPOSED).replace("|0|9|", "|0|77|")
+    stray = response_event("REJECTED", "AI_REFUSE_DEAL", PROPOSED).replace(
+        "|0|9|", "|0|77|"
+    )
     conn.response = [stray]
     out = asyncio.run(_gs(conn).propose_trade(3, GOLD_10_RES, []))
     assert out.startswith("Error:") and "did not answer" in out
@@ -153,7 +168,9 @@ def test_an_answer_from_another_session_does_not_decide_the_trade(no_sleep):
 
 def test_a_foreign_session_at_prepare_is_refused_and_not_closed(no_sleep):
     conn = TradeConn()
-    conn.error_on = {"prepare": "ERR:AI_SESSION|An open session with this player was not started by us"}
+    conn.error_on = {
+        "prepare": "ERR:AI_SESSION|An open session with this player was not started by us"
+    }
     out = asyncio.run(_gs(conn).propose_trade(3, GOLD_10_RES, []))
     assert out.startswith("Error: AI_SESSION")
     assert "request" not in conn.steps
@@ -273,7 +290,9 @@ def _stuck_log(tmp_path):
 
 def _append_stuck(csv, turn=70):
     with open(csv, "a") as fh:
-        fh.write(f"{turn}, 1, 0, -1, MAKE_DEAL, NONE, 00000000, Requesting Session (B)\n")
+        fh.write(
+            f"{turn}, 1, 0, -1, MAKE_DEAL, NONE, 00000000, Requesting Session (B)\n"
+        )
         fh.write(f"{turn}, 1, 0, 1, MAKE_DEAL, NONE, INITIAL, Adding to pending\n")
 
 
@@ -284,7 +303,9 @@ def _armed_gs(conn, csv):
     return gs
 
 
-def test_csv_row_alone_warns_but_never_blocks_when_the_engine_says_no(tmp_path, no_sleep):
+def test_csv_row_alone_warns_but_never_blocks_when_the_engine_says_no(
+    tmp_path, no_sleep
+):
     csv = _stuck_log(tmp_path)
     conn = TradeConn()
     gs = _armed_gs(conn, csv)
@@ -295,7 +316,9 @@ def test_csv_row_alone_warns_but_never_blocks_when_the_engine_says_no(tmp_path, 
     assert "unprocessed MAKE_DEAL request from player 1" in risk.text
 
 
-def test_csv_row_never_blocks_even_when_the_engine_flag_is_unavailable(tmp_path, no_sleep):
+def test_csv_row_never_blocks_even_when_the_engine_flag_is_unavailable(
+    tmp_path, no_sleep
+):
     csv = _stuck_log(tmp_path)
     conn = TradeConn()
     conn.queue_reply = ["DQ|0|70|?|0|g1"]
@@ -314,12 +337,16 @@ def test_truncated_log_is_remarked_not_replayed(tmp_path, no_sleep):
     conn.queue_reply = ["DQ|0|70|?|0|g1"]
     gs = _armed_gs(conn, csv)
     _append_stuck(csv)
-    csv.write_text("Game Turn, From, To, Initiator, Type, SubType, Message\n")  # rotated
+    csv.write_text(
+        "Game Turn, From, To, Initiator, Type, SubType, Message\n"
+    )  # rotated
     risk = asyncio.run(gs.diplomacy_queue_risk())
     assert risk is None
 
 
-def test_stale_csv_rows_are_ignored_after_a_reload_or_without_arming(tmp_path, no_sleep):
+def test_stale_csv_rows_are_ignored_after_a_reload_or_without_arming(
+    tmp_path, no_sleep
+):
     csv = _stuck_log(tmp_path)
     conn = TradeConn()
     conn.queue_reply = ["DQ|0|70|?|0|g1"]
@@ -367,7 +394,9 @@ def test_end_turn_gate_refuses_on_the_engine_queue_flag(no_sleep):
     conn = TradeConn()
     conn.queue_reply = ["DQ|0|70|1|0|g1"]
     out = asyncio.run(_end_turn_gate(_gs(conn)))
-    assert out is not None and out.startswith("Cannot end turn: an AI diplomacy request is queued")
+    assert out is not None and out.startswith(
+        "Cannot end turn: an AI diplomacy request is queued"
+    )
     assert "preflight" not in conn.gate_steps
 
 
@@ -379,7 +408,9 @@ def test_end_turn_gate_passes_when_nothing_is_queued(no_sleep):
     assert conn.gate_steps == ["queue", "preflight"]
 
 
-def test_end_turn_gate_does_not_refuse_on_stale_csv_after_a_same_turn_reload(tmp_path, no_sleep):
+def test_end_turn_gate_does_not_refuse_on_stale_csv_after_a_same_turn_reload(
+    tmp_path, no_sleep
+):
     from civ_mcp.end_turn import _end_turn_gate
 
     csv = _stuck_log(tmp_path)
@@ -400,7 +431,9 @@ def test_end_turn_gate_reruns_preflight_after_the_queue_poll(no_sleep):
     conn = TradeConn()
     # the queue is seen first, then it opens as a session while we poll
     conn.queue_replies = [["DQ|0|70|1|0|g1"], ["DQ|0|70|0|1|g1"]]
-    conn.preflight_replies = [["ENDTURN_BLOCKED|a diplomacy session with Egypt is open"]] * 2
+    conn.preflight_replies = [
+        ["ENDTURN_BLOCKED|a diplomacy session with Egypt is open"]
+    ] * 2
     out = asyncio.run(_end_turn_gate(_gs(conn)))
     assert out is not None and "session with Egypt is open" in out
     assert conn.gate_steps.index("queue") < conn.gate_steps.index("preflight")
@@ -420,7 +453,9 @@ def test_gate_is_called_by_end_turn_after_the_session_sweep():
     from civ_mcp import end_turn
 
     src = inspect.getsource(end_turn.execute_end_turn)
-    assert src.index("_close_diplomacy_before_end_turn(gs)") < src.index("_end_turn_gate(gs)")
+    assert src.index("_close_diplomacy_before_end_turn(gs)") < src.index(
+        "_end_turn_gate(gs)"
+    )
     assert src.index("_end_turn_gate(gs)") < src.index("execute_write(lua)")
 
 
@@ -440,7 +475,10 @@ def test_acknowledge_needs_the_ai_ack_not_its_greeting():
 def test_classify_response():
     c = lambda evs, sent: tf.classify_response(evs, 3, sent, 9)  # noqa: E731
     assert c([], EQUALIZE) is None
-    assert c([_event(act="ADJUSTED", resp_raw=EQUALIZE, rtype="POSITIVE")], EQUALIZE) == "ADJUSTED"
+    assert (
+        c([_event(act="ADJUSTED", resp_raw=EQUALIZE, rtype="POSITIVE")], EQUALIZE)
+        == "ADJUSTED"
+    )
     assert c([_event(act="EQUALIZE_FAILED", resp_raw=EQUALIZE)], EQUALIZE) == "FAILED"
     # an answer to some other action is ignored unless it is an explicit accept/refuse
     assert c([_event(act="ADJUSTED", resp_raw=99)], EQUALIZE) is None
@@ -456,7 +494,9 @@ def test_deal_confirmed_needs_the_ai_echo_of_our_session():
     echo = _event(subtype="HUMAN_ACCEPT_DEAL")
     assert tf.deal_confirmed([echo], 3, 9)
     assert not tf.deal_confirmed([echo], 3, 10)
-    assert not tf.deal_confirmed([_event(frm=0, to=3, subtype="HUMAN_ACCEPT_DEAL")], 3, 9)
+    assert not tf.deal_confirmed(
+        [_event(frm=0, to=3, subtype="HUMAN_ACCEPT_DEAL")], 3, 9
+    )
     assert not tf.deal_confirmed([_event(subtype="AI_ACCEPT_DEAL")], 3, 9)
 
 
@@ -466,8 +506,16 @@ def _snap(gold=500, gpt=30.0, favor=45, ob=0, wine=0):
 
 def test_expectation_is_signed_from_our_side():
     exp = tf.expectation(
-        [GOLD_10, {"type": "GOLD", "amount": 4, "duration": 30}, {**WINE, "name": "RESOURCE_TEA"}],
-        [WINE, {"type": "AGREEMENT", "subtype": "OPEN_BORDERS"}, {"type": "FAVOR", "amount": 5}],
+        [
+            GOLD_10,
+            {"type": "GOLD", "amount": 4, "duration": 30},
+            {**WINE, "name": "RESOURCE_TEA"},
+        ],
+        [
+            WINE,
+            {"type": "AGREEMENT", "subtype": "OPEN_BORDERS"},
+            {"type": "FAVOR", "amount": 5},
+        ],
     )
     assert (exp.gold, exp.gpt, exp.favor, exp.open_borders) == (-10, -4, 5, True)
     assert exp.resources_in == {"RESOURCE_WINE": 1}
@@ -526,8 +574,12 @@ IRON = {"type": "RESOURCE", "name": "RESOURCE_IRON", "amount": 10}
 def test_a_one_unit_resource_delta_does_not_confirm_a_request_for_ten():
     exp = tf.expectation([], [IRON])
     before = TradeSnapshot(500, 30.0, 45, 0, {"RESOURCE_IRON": 0})
-    assert not tf.state_enacted(before, TradeSnapshot(500, 30.0, 45, 0, {"RESOURCE_IRON": 1}), exp)
-    assert tf.state_enacted(before, TradeSnapshot(500, 30.0, 45, 0, {"RESOURCE_IRON": 10}), exp)
+    assert not tf.state_enacted(
+        before, TradeSnapshot(500, 30.0, 45, 0, {"RESOURCE_IRON": 1}), exp
+    )
+    assert tf.state_enacted(
+        before, TradeSnapshot(500, 30.0, 45, 0, {"RESOURCE_IRON": 10}), exp
+    )
     favor = tf.expectation([], [{"type": "FAVOR", "amount": 10}])
     assert not tf.state_enacted(_snap(), _snap(favor=46), favor)
 
@@ -542,7 +594,10 @@ def test_accepted_terms_are_read_from_the_accept_reply():
         ]
     )
     assert offer == [{"type": "GOLD", "amount": 7, "duration": 0}]
-    assert request[0]["name"] == "RESOURCE_WINE" and request[1]["subtype"] == "OPEN_BORDERS"
+    assert (
+        request[0]["name"] == "RESOURCE_WINE"
+        and request[1]["subtype"] == "OPEN_BORDERS"
+    )
 
 
 ADJUSTED_ACCEPT = [
@@ -592,7 +647,9 @@ def test_accept_is_refused_when_the_session_was_replaced(no_sleep):
 
 def test_send_step_error_for_a_replaced_session_is_reported(no_sleep):
     conn = TradeConn()
-    conn.error_on = {"propose": "ERR:SESSION_CHANGED|The session we opened was replaced"}
+    conn.error_on = {
+        "propose": "ERR:SESSION_CHANGED|The session we opened was replaced"
+    }
     out = asyncio.run(_gs(conn).propose_trade(3, GOLD_10_RES, []))
     assert out.startswith("Error: SESSION_CHANGED")
 
@@ -650,7 +707,9 @@ def test_reclose_never_goes_through_an_unchecked_close(no_sleep):
     conn.response = [response_event("REJECTED", "AI_REFUSE_DEAL", PROPOSED)]
     conn.open_polls_after_send = 8  # a lost CloseSession, so a reclose happens
     asyncio.run(_gs(conn).propose_trade(3, GOLD_10_RES, []))
-    closes = [w for w in conn.writes if "OK:SESSION_CLOSED" in w and "CloseSession" in w]
+    closes = [
+        w for w in conn.writes if "OK:SESSION_CLOSED" in w and "CloseSession" in w
+    ]
     assert closes
     assert all("GetSessionInfo" in w and "NOT_OWN_SESSION" in w for w in closes)
 

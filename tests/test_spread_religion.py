@@ -43,7 +43,9 @@ UnitManager = {
 """
 
 
-def _run(unit_type: str, charges: int, allow_last: bool = False) -> tuple[list[str], int]:
+def _run(
+    unit_type: str, charges: int, allow_last: bool = False
+) -> tuple[list[str], int]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
@@ -63,7 +65,10 @@ def test_apostle_keeps_its_last_charge_by_default() -> None:
 
 def test_apostle_last_charge_is_spent_with_allow_last() -> None:
     lines, requests = _run("UNIT_APOSTLE", 1, allow_last=True)
-    assert lines[0] == "OK:RELIGION_SPREAD|Apostle spread religion at 3,4 (charges remaining: 0)"
+    assert (
+        lines[0]
+        == "OK:RELIGION_SPREAD|Apostle spread religion at 3,4 (charges remaining: 0)"
+    )
     assert requests == 1
 
 
@@ -125,7 +130,9 @@ def test_unit_action_forwards_allow_last(monkeypatch) -> None:
     calls: list[tuple[int, bool]] = []
 
     class _Game:
-        async def spread_religion(self, unit_index: int, allow_last: bool = False) -> str:
+        async def spread_religion(
+            self, unit_index: int, allow_last: bool = False
+        ) -> str:
             calls.append((unit_index, allow_last))
             return "ok"
 

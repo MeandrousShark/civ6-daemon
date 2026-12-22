@@ -153,21 +153,27 @@ def test_embassy_rejected_when_nothing_changed(events, monkeypatch):
 
 
 def test_friendship_accepted_when_friend_flag_reads_true(events, monkeypatch):
-    send = _send_lines(_pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia")
+    send = _send_lines(
+        _pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia"
+    )
     conn = _Conn(events, send, _state(friend="1"))
     out = _run(conn, "DECLARE_FRIENDSHIP", monkeypatch)
     assert out == "ACCEPTED|Russia accepted your friendship declaration"
 
 
 def test_friendship_rejected_when_friend_flag_is_false(events, monkeypatch):
-    send = _send_lines(_pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia")
+    send = _send_lines(
+        _pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia"
+    )
     conn = _Conn(events, send, _state(friend="0"))
     out = _run(conn, "DECLARE_FRIENDSHIP", monkeypatch)
     assert out == "REJECTED|Russia declined the friendship declaration"
 
 
 def test_friendship_unconfirmed_when_flag_unreadable(events, monkeypatch):
-    send = _send_lines(_pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia")
+    send = _send_lines(
+        _pre(friend="0"), "OK:SENT|Friendship declaration sent to Russia"
+    )
     conn = _Conn(events, send, _state(friend="?"))
     out = _run(conn, "DECLARE_FRIENDSHIP", monkeypatch)
     assert out.startswith("UNCONFIRMED|")
@@ -223,9 +229,7 @@ def test_denounce_is_not_read_back(events, monkeypatch):
 
 
 def _st(gold, dele=None, emb=None, friend=None):
-    return parse_diplo_state(
-        [f"STATE|{gold}|{dele}|{emb}|{friend}|Russia"], "STATE"
-    )
+    return parse_diplo_state([f"STATE|{gold}|{dele}|{emb}|{friend}|Russia"], "STATE")
 
 
 def test_verdict_unconfirmed_when_pre_gold_unreadable_and_flag_unchanged():
@@ -318,7 +322,12 @@ def test_state_read_runs_against_fake_engine_and_parses(monkeypatch):
     assert lines == ["STATE|120|1|0|1|Russia/X", "---END---"]
     state = parse_diplo_state(lines)
     assert state is not None
-    assert (state.gold, state.delegation, state.embassy, state.friend) == (120, True, False, True)
+    assert (state.gold, state.delegation, state.embassy, state.friend) == (
+        120,
+        True,
+        False,
+        True,
+    )
     assert state.name == "Russia/X"
 
 

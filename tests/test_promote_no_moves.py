@@ -67,7 +67,9 @@ UnitManager = {
 """
 
 
-def _promote(*, moves: int, offered: str = "{}", has: str = "{}") -> tuple[list[str], int]:
+def _promote(
+    *, moves: int, offered: str = "{}", has: str = "{}"
+) -> tuple[list[str], int]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
@@ -80,7 +82,9 @@ def _promote(*, moves: int, offered: str = "{}", has: str = "{}") -> tuple[list[
 def test_promote_with_no_moves_says_to_promote_next_turn_and_sends_nothing() -> None:
     lines, sent = _promote(moves=0)
     assert sent == 0
-    assert lines[0].startswith("ERR:NO_MOVES|PROMOTION_LONG_RANGE is not offered while the unit has no moves left")
+    assert lines[0].startswith(
+        "ERR:NO_MOVES|PROMOTION_LONG_RANGE is not offered while the unit has no moves left"
+    )
     assert lines[0].endswith("promote it next turn.")
 
 
@@ -115,7 +119,11 @@ class FakeConn:
 
 
 def test_promote_unit_refusal_for_no_moves_makes_no_second_call() -> None:
-    conn = FakeConn(["ERR:NO_MOVES|PROMOTION_LONG_RANGE is not offered while the unit has no moves left this turn."])
+    conn = FakeConn(
+        [
+            "ERR:NO_MOVES|PROMOTION_LONG_RANGE is not offered while the unit has no moves left this turn."
+        ]
+    )
     out = asyncio.run(GameState(conn).promote_unit(17694746, "PROMOTION_LONG_RANGE"))  # type: ignore[arg-type]
     assert out.startswith("Error: NO_MOVES|PROMOTION_LONG_RANGE is not offered")
     assert len(conn.writes) == 1
@@ -130,7 +138,9 @@ def _listing(*, moves: int | None, xp: int, offered: str = "{}") -> list[str]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
-    lua.execute(f"MOVES = {moves if moves is not None else 0}; OFFERED = {offered}; HAS = {{}}; XP = {xp}")
+    lua.execute(
+        f"MOVES = {moves if moves is not None else 0}; OFFERED = {offered}; HAS = {{}}; XP = {xp}"
+    )
     src = FAKE
     if moves is None:
         # A unit build without GetMovesRemaining: the listing must not guess
@@ -151,7 +161,9 @@ def test_listing_at_the_threshold_with_no_moves_is_marked() -> None:
     assert "Promote next turn." in text
 
 
-def test_listing_at_the_threshold_with_moves_and_nothing_offered_keeps_the_old_text() -> None:
+def test_listing_at_the_threshold_with_moves_and_nothing_offered_keeps_the_old_text() -> (
+    None
+):
     lines = _listing(moves=2, xp=90)
     assert "MOVES|2" in lines
     status = lq.parse_unit_promotions_response(lines)

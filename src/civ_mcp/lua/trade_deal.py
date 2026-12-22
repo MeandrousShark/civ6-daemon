@@ -210,7 +210,9 @@ def _lua_deal_item(from_var: str, item: dict) -> str:
     elif t == "AGREEMENT":
         # "OPEN_BORDERS", "JOINT_WAR", "ALLIANCE"
         subtype = lua_ident(item["subtype"], "agreement subtype")
-        explicit = lua_int(item["duration"], "duration") if item.get("duration") else "nil"
+        explicit = (
+            lua_int(item["duration"], "duration") if item.get("duration") else "nil"
+        )
         return (
             f"do local ai = deal:AddItemOfType(DealItemTypes.AGREEMENTS, {from_var}) "
             f"if ai then ai:SetSubType(DealAgreementTypes.{subtype}) "
@@ -393,10 +395,12 @@ def _build_deal_chunk(
 ) -> str:
     offer_lua = " ".join(_lua_deal_item("me", item) for item in offer_items)
     request_lua = " ".join(_lua_deal_item("target", item) for item in request_items)
-    snap_lua = _lua_snapshot(deal_resource_names(offer_items, request_items)) if snapshot else ""
-    items_lua = (
-        'print("PROPOSED_ITEMS") dumpItems(deal)' if list_items else ""
+    snap_lua = (
+        _lua_snapshot(deal_resource_names(offer_items, request_items))
+        if snapshot
+        else ""
     )
+    items_lua = 'print("PROPOSED_ITEMS") dumpItems(deal)' if list_items else ""
     expect = "nil" if session_id is None else str(lua_int(session_id, "session id"))
     owner = _LUA_OWN_SESSION
     # The deal screen never sends while a deal is still pending (it is not
@@ -493,8 +497,15 @@ def build_inspect_trade(
     still pending in the game.
     """
     return _build_deal_chunk(
-        other_player_id, offer_items, request_items, "INSPECT", False, True,
-        session_id, check_pending, expected,
+        other_player_id,
+        offer_items,
+        request_items,
+        "INSPECT",
+        False,
+        True,
+        session_id,
+        check_pending,
+        expected,
     )
 
 
@@ -514,8 +525,15 @@ def build_propose_trade(
     Prints CIV, SNAP lines (state before the deal) and ``SENT|action|seq``.
     """
     return _build_deal_chunk(
-        other_player_id, offer_items, request_items, "PROPOSED", False, True,
-        session_id, check_pending, expected,
+        other_player_id,
+        offer_items,
+        request_items,
+        "PROPOSED",
+        False,
+        True,
+        session_id,
+        check_pending,
+        expected,
     )
 
 
@@ -653,7 +671,9 @@ if pendingDeal then print("PENDING_DEAL") print("{SENTINEL}") return end"""
         else f"""print("TERMS_DIFFER|adjusted answer is a counter") print("{SENTINEL}") do return end
 """
     )
-    terms_guard = adjusted_guard + f"""local want = {{}}
+    terms_guard = (
+        adjusted_guard
+        + f"""local want = {{}}
 for k in string.gmatch("{_safe_keys(expected)}", "[^;]+") do want[k] = (want[k] or 0) + 1 end
 local same = true
 for _, k in ipairs(keys) do
@@ -668,6 +688,7 @@ local okEq, equalDeals = pcall(function() return DealManager.AreWorkingDealsEqua
 if not (okEq and equalDeals) then
     print("TERMS_DIFFER|working deals not equal") print("{SENTINEL}") return
 end"""
+    )
     return f"""
 local me = Game.GetLocalPlayer()
 local target = {lua_int(other_player_id, "player id")}

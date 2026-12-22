@@ -16,10 +16,26 @@ ROWS: dict[str, dict] = {
     "UNIT_BUILDER": {"FormationClass": CIVILIAN},
     "UNIT_TRADER": {"FormationClass": CIVILIAN},
     "UNIT_WARRIOR": {"FormationClass": LAND},
-    "UNIT_MISSIONARY": {"FormationClass": CIVILIAN, "ReligiousStrength": 100, "SpreadCharges": 3},
-    "UNIT_APOSTLE": {"FormationClass": CIVILIAN, "ReligiousStrength": 110, "SpreadCharges": 3},
-    "UNIT_INQUISITOR": {"FormationClass": CIVILIAN, "ReligiousStrength": 75, "SpreadCharges": 3},
-    "UNIT_GURU": {"FormationClass": CIVILIAN, "ReligiousStrength": 90, "ReligiousHealCharges": 3},
+    "UNIT_MISSIONARY": {
+        "FormationClass": CIVILIAN,
+        "ReligiousStrength": 100,
+        "SpreadCharges": 3,
+    },
+    "UNIT_APOSTLE": {
+        "FormationClass": CIVILIAN,
+        "ReligiousStrength": 110,
+        "SpreadCharges": 3,
+    },
+    "UNIT_INQUISITOR": {
+        "FormationClass": CIVILIAN,
+        "ReligiousStrength": 75,
+        "SpreadCharges": 3,
+    },
+    "UNIT_GURU": {
+        "FormationClass": CIVILIAN,
+        "ReligiousStrength": 90,
+        "ReligiousHealCharges": 3,
+    },
 }
 
 
@@ -33,7 +49,9 @@ def _prelude(rows: dict[str, dict], mover: str, others: list[tuple[int, str]]) -
     idx = {name: i for i, name in enumerate(names)}
     info_lua = ", ".join(
         "[{i}] = {{".format(i=i)
-        + ", ".join(f"{k} = {_lua_value(v)}" for k, v in {"UnitType": n, **rows[n]}.items())
+        + ", ".join(
+            f"{k} = {_lua_value(v)}" for k, v in {"UnitType": n, **rows[n]}.items()
+        )
         + "}"
         for i, n in enumerate(names)
     )
@@ -76,7 +94,9 @@ Map = {{
 """
 
 
-def _run(rows: dict[str, dict], mover: str, others: list[tuple[int, str]]) -> tuple[list[str], list[str]]:
+def _run(
+    rows: dict[str, dict], mover: str, others: list[tuple[int, str]]
+) -> tuple[list[str], list[str]]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
@@ -88,13 +108,20 @@ def _run(rows: dict[str, dict], mover: str, others: list[tuple[int, str]]) -> tu
     return lines, [req[i] for i in range(1, len(req) + 1)]
 
 
-def _assert_allowed(mover: str, others: list[tuple[int, str]], rows: dict[str, dict] = ROWS) -> None:
+def _assert_allowed(
+    mover: str, others: list[tuple[int, str]], rows: dict[str, dict] = ROWS
+) -> None:
     lines, requests = _run(rows, mover, others)
     assert requests == ["mv"], lines
     assert "OK:MOVING_TO|6,4|from:5,4" in lines
 
 
-def _assert_blocked(mover: str, others: list[tuple[int, str]], blocker: str, rows: dict[str, dict] = ROWS) -> None:
+def _assert_blocked(
+    mover: str,
+    others: list[tuple[int, str]],
+    blocker: str,
+    rows: dict[str, dict] = ROWS,
+) -> None:
     lines, requests = _run(rows, mover, others)
     assert requests == [], lines
     assert (
@@ -103,14 +130,18 @@ def _assert_blocked(mover: str, others: list[tuple[int, str]], blocker: str, row
     )
 
 
-@pytest.mark.parametrize("mover", ["UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU"])
+@pytest.mark.parametrize(
+    "mover", ["UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU"]
+)
 def test_religious_unit_shares_a_tile_with_a_friendly_builder(mover: str) -> None:
     _assert_allowed(mover, [(0, "UNIT_BUILDER")])
 
 
 @pytest.mark.parametrize("mover", ["UNIT_BUILDER", "UNIT_TRADER"])
 @pytest.mark.parametrize("blocker", ["UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_GURU"])
-def test_non_religious_civilian_shares_a_tile_with_a_friendly_religious_unit(mover: str, blocker: str) -> None:
+def test_non_religious_civilian_shares_a_tile_with_a_friendly_religious_unit(
+    mover: str, blocker: str
+) -> None:
     _assert_allowed(mover, [(0, blocker)])
 
 
@@ -127,12 +158,20 @@ def test_military_unit_shares_a_tile_with_a_friendly_missionary() -> None:
         ("UNIT_INQUISITOR", "UNIT_APOSTLE"),
     ],
 )
-def test_religious_unit_is_blocked_by_a_friendly_religious_unit(mover: str, blocker: str) -> None:
+def test_religious_unit_is_blocked_by_a_friendly_religious_unit(
+    mover: str, blocker: str
+) -> None:
     _assert_blocked(mover, [(0, blocker)], blocker)
 
 
-def test_religious_unit_is_blocked_by_a_religious_unit_when_a_civilian_also_stands_there() -> None:
-    _assert_blocked("UNIT_MISSIONARY", [(0, "UNIT_BUILDER"), (0, "UNIT_MISSIONARY")], "UNIT_MISSIONARY")
+def test_religious_unit_is_blocked_by_a_religious_unit_when_a_civilian_also_stands_there() -> (
+    None
+):
+    _assert_blocked(
+        "UNIT_MISSIONARY",
+        [(0, "UNIT_BUILDER"), (0, "UNIT_MISSIONARY")],
+        "UNIT_MISSIONARY",
+    )
 
 
 def test_builder_still_blocked_by_a_friendly_builder() -> None:
@@ -156,9 +195,13 @@ def test_guru_is_religious_by_name_even_without_religious_columns() -> None:
     _assert_allowed("UNIT_GURU", [(0, "UNIT_BUILDER")], rows)
 
 
-@pytest.mark.parametrize("column", ["SpreadCharges", "ReligiousHealCharges", "ReligiousStrength"])
+@pytest.mark.parametrize(
+    "column", ["SpreadCharges", "ReligiousHealCharges", "ReligiousStrength"]
+)
 def test_any_one_religious_column_marks_a_unit_religious(column: str) -> None:
     rows = {**ROWS, "UNIT_TEST_RELIGIOUS": {"FormationClass": CIVILIAN, column: 2}}
     _assert_allowed("UNIT_TEST_RELIGIOUS", [(0, "UNIT_BUILDER")], rows)
     _assert_allowed("UNIT_BUILDER", [(0, "UNIT_TEST_RELIGIOUS")], rows)
-    _assert_blocked("UNIT_TEST_RELIGIOUS", [(0, "UNIT_MISSIONARY")], "UNIT_MISSIONARY", rows)
+    _assert_blocked(
+        "UNIT_TEST_RELIGIOUS", [(0, "UNIT_MISSIONARY")], "UNIT_MISSIONARY", rows
+    )

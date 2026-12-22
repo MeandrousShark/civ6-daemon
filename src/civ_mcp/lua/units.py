@@ -176,7 +176,8 @@ end
 
 def build_units_query() -> str:
     """InGame context: lists all units with upgrade and builder improvement info."""
-    return """
+    return (
+        """
 local id = Game.GetLocalPlayer()
 local me = id
 {LIVE_UNIT}
@@ -448,7 +449,10 @@ for i, u in Players[id]:GetUnits():Members() do
     end
 end
 print("{SENTINEL}")
-""".replace("{LIVE_UNIT}", _LUA_LIVE_UNIT).replace("{LIVE_RANGE}", _LUA_LIVE_RANGE).replace("{SENTINEL}", SENTINEL)
+""".replace("{LIVE_UNIT}", _LUA_LIVE_UNIT)
+        .replace("{LIVE_RANGE}", _LUA_LIVE_RANGE)
+        .replace("{SENTINEL}", SENTINEL)
+    )
 
 
 def build_move_unit(
@@ -638,7 +642,7 @@ if not {leave_lua} then
     end)
 end
 if guardMsg then
-    {_bail_lua('guardMsg')}
+    {_bail_lua("guardMsg")}
 end
 local fromX, fromY = unit:GetX(), unit:GetY()
 local params = {{}}
@@ -922,7 +926,9 @@ def build_clan_camp_command(unit_index: int, disperse: bool) -> str:
     ``OK:CLAN_SENT|unit|x|y|gold`` (parse_clan_sent); the outcome is read back with build_clan_camp_readback.
     """
     command = (
-        "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE" if disperse else "UNITCOMMAND_TREAT_WITH_CLAN_RAID"
+        "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE"
+        if disperse
+        else "UNITCOMMAND_TREAT_WITH_CLAN_RAID"
     )
     verb = "disperse" if disperse else "raid"
     mode_off = _bail(
@@ -1321,7 +1327,9 @@ class DistrictState(NamedTuple):
     pillaged: frozenset[str]
 
 
-def parse_district_state(lines: list[str], prefix: str = "STATE") -> DistrictState | None:
+def parse_district_state(
+    lines: list[str], prefix: str = "STATE"
+) -> DistrictState | None:
     """Parse the lines printed by civmcpPrintDistrictState under ``prefix``; None if none came."""
     garrison = outer = None
     pillaged: set[str] = set()
@@ -1343,7 +1351,9 @@ def parse_district_state(lines: list[str], prefix: str = "STATE") -> DistrictSta
     return DistrictState(garrison, outer or (0, 0), frozenset(pillaged))
 
 
-def _attack_preview_exit(kind: str, target_x: int, target_y: int, suffix: str = "") -> str:
+def _attack_preview_exit(
+    kind: str, target_x: int, target_y: int, suffix: str = ""
+) -> str:
     """Lua: a preview stops here, after every check, before the operation is requested.
 
     ``suffix`` is an extra Lua expression appended to the preview line.
@@ -2405,7 +2415,7 @@ def parse_city_combat_estimate(lines: list[str]) -> CityCombatEstimate | None:
 
 
 def _parse_combat_sim(field: str) -> CombatSim | None:
-    """"attCS,defCS,dmgToDef,dmgToAtt" from the engine sim, or None."""
+    """ "attCS,defCS,dmgToDef,dmgToAtt" from the engine sim, or None."""
     try:
         a_cs, d_cs, dmg_d, dmg_a = (round(float(v)) for v in field.split(","))
     except ValueError:
@@ -3566,7 +3576,9 @@ end
 if #cands == 0 then {_bail(f"ERR:NO_TARGET|No other unit of ours at ({tx},{ty})")} end
 """
     else:
-        raise ValueError("form_corps/form_army need target_x/target_y or target_unit_id")
+        raise ValueError(
+            "form_corps/form_army need target_x/target_y or target_unit_id"
+        )
     return f"""
 {_lua_get_unit(unit_index)}
 {_LUA_REASONS}
@@ -3896,7 +3908,11 @@ print("{SENTINEL}")
 
 def parse_unit_classes(lines: list[str]) -> dict[str, list[str]]:
     """UCLASS lines -> {"cavalry": [...], "anti_cavalry": [...], "builder": [...]}."""
-    out: dict[str, set[str]] = {"cavalry": set(), "anti_cavalry": set(), "builder": set()}
+    out: dict[str, set[str]] = {
+        "cavalry": set(),
+        "anti_cavalry": set(),
+        "builder": set(),
+    }
     for line in lines:
         p = line.strip().split("|")
         if len(p) != 3 or p[0] != "UCLASS":
@@ -4018,7 +4034,8 @@ def build_pathing_estimates_query(pairs: list[tuple[int, int, int]]) -> str:
     or unknown unit), then PESTEND|count.
     """
     rows = ", ".join(
-        f"{{{lua_int(u, 'unit_index')}, {lua_int(x, 'x')}, {lua_int(y, 'y')}}}" for u, x, y in pairs
+        f"{{{lua_int(u, 'unit_index')}, {lua_int(x, 'x')}, {lua_int(y, 'y')}}}"
+        for u, x, y in pairs
     )
     return f"""
 local me = Game.GetLocalPlayer()
@@ -4067,7 +4084,12 @@ def parse_pathing_estimates(lines: list[str]) -> list[dict]:
         p = line.split("|")
         if p[0] == "PEST" and len(p) >= 5:
             rows.append(
-                {"unit_index": int(p[1]), "x": int(p[2]), "y": int(p[3]), "turns": int(p[4])}
+                {
+                    "unit_index": int(p[1]),
+                    "x": int(p[2]),
+                    "y": int(p[3]),
+                    "turns": int(p[4]),
+                }
             )
         elif p[0] == "PESTEND" and len(p) >= 2:
             end = int(p[1])
@@ -4639,7 +4661,9 @@ def build_placement_check_query(cands: list[tuple[int, int, list[str]]]) -> str:
     rows = []
     for x, y, imps in cands:
         names = ",".join(
-            f'"{n}"' for n in imps if n.startswith("IMPROVEMENT_") and n.replace("_", "").isalnum()
+            f'"{n}"'
+            for n in imps
+            if n.startswith("IMPROVEMENT_") and n.replace("_", "").isalnum()
         )
         rows.append(f"{{x={int(x)},y={int(y)},imps={{{names}}}}}")
     return f"""

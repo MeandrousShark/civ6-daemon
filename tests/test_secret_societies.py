@@ -62,7 +62,9 @@ Players = {[0] = {GetGovernors = function() return pGovs end}}
 """
 
 
-def _run(query: str, *, on=True, aware=(), member=-1, has=None, aware_err=False) -> list[str]:
+def _run(
+    query: str, *, on=True, aware=(), member=-1, has=None, aware_err=False
+) -> list[str]:
     lupa = pytest.importorskip("lupa.lua51")
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
@@ -95,7 +97,9 @@ def test_mode_off_prints_nothing_and_governors_unchanged():
     st = lq.parse_governors_response(gl)
     assert st.societies == []
     assert _avail(on=False) == [
-        "GOVERNOR_MAGNUS", "GOVERNOR_OWLS_OF_MINERVA", "GOVERNOR_HERMETIC_ORDER",
+        "GOVERNOR_MAGNUS",
+        "GOVERNOR_OWLS_OF_MINERVA",
+        "GOVERNOR_HERMETIC_ORDER",
     ]
 
 
@@ -128,7 +132,9 @@ def test_undiscovered_society_governors_are_not_available():
     assert _avail() == ["GOVERNOR_MAGNUS"]
     assert _avail(aware=[1]) == ["GOVERNOR_MAGNUS", "GOVERNOR_HERMETIC_ORDER"]
     assert _avail(aware=[0, 1]) == [
-        "GOVERNOR_MAGNUS", "GOVERNOR_OWLS_OF_MINERVA", "GOVERNOR_HERMETIC_ORDER",
+        "GOVERNOR_MAGNUS",
+        "GOVERNOR_OWLS_OF_MINERVA",
+        "GOVERNOR_HERMETIC_ORDER",
     ]
 
 
@@ -142,7 +148,9 @@ def test_member_hides_other_society_governors():
 
 
 def _gov_status(societies):
-    return m.GovernorStatus(points_available=1, points_spent=0, can_appoint=True, societies=societies)
+    return m.GovernorStatus(
+        points_available=1, points_spent=0, can_appoint=True, societies=societies
+    )
 
 
 def _s(name, gov, aware, member=False, desc=""):
@@ -151,7 +159,12 @@ def _s(name, gov, aware, member=False, desc=""):
 
 def test_narrate_join_and_undiscovered():
     out = nr.narrate_governors(
-        _gov_status([_s("Owls", "GOVERNOR_OWLS", True, desc="Wise"), _s("Hermetic", "GOVERNOR_H", False)])
+        _gov_status(
+            [
+                _s("Owls", "GOVERNOR_OWLS", True, desc="Wise"),
+                _s("Hermetic", "GOVERNOR_H", False),
+            ]
+        )
     )
     assert "Secret Societies:" in out
     assert (
@@ -165,7 +178,12 @@ def test_narrate_join_and_undiscovered():
 
 def test_narrate_member():
     out = nr.narrate_governors(
-        _gov_status([_s("Owls", "GOVERNOR_OWLS", True), _s("Hermetic", "GOVERNOR_H", True, member=True)])
+        _gov_status(
+            [
+                _s("Owls", "GOVERNOR_OWLS", True),
+                _s("Hermetic", "GOVERNOR_H", True, member=True),
+            ]
+        )
     )
     assert "MEMBER of Hermetic" in out
     assert "Owls - discovered, can't join (already in Hermetic)" in out
@@ -181,18 +199,35 @@ def test_narrate_without_societies_has_no_section():
 
 
 def _row(name, aware, member=False):
-    return {"type": "T_" + name, "governor": "GOV_" + name.upper(), "name": name,
-            "aware": aware, "member": member}
+    return {
+        "type": "T_" + name,
+        "governor": "GOV_" + name.upper(),
+        "name": name,
+        "aware": aware,
+        "member": member,
+    }
 
 
 def _cur(societies):
-    return {"turn": 6, "game_id": "g", "overview": {}, "cities": [], "units": [],
-            "threats": [], "civs": [], "distances": {}, "societies": societies}
+    return {
+        "turn": 6,
+        "game_id": "g",
+        "overview": {},
+        "cities": [],
+        "units": [],
+        "threats": [],
+        "civs": [],
+        "distances": {},
+        "societies": societies,
+    }
 
 
 def _wires(cur, prev):
-    return [w for w in sn.build_report(cur, prev, None)["tripwires"]
-            if w["kind"] == "SOCIETY_DISCOVERED"]
+    return [
+        w
+        for w in sn.build_report(cur, prev, None)["tripwires"]
+        if w["kind"] == "SOCIETY_DISCOVERED"
+    ]
 
 
 def test_discovery_fires_once():
@@ -220,7 +255,9 @@ def test_already_member_message():
     before = dict(_cur([_row("Owls", False), _row("Hermetic", True, True)]), turn=5)
     after = _cur([_row("Owls", True), _row("Hermetic", True, True)])
     ws = _wires(after, before)
-    assert [w["msg"] for w in ws] == ["Discovered Owls (already in Hermetic, can't join)"]
+    assert [w["msg"] for w in ws] == [
+        "Discovered Owls (already in Hermetic, can't join)"
+    ]
 
 
 def test_mid_turn_discovery_fires_once_per_report():
@@ -262,16 +299,22 @@ def test_reported_societies_roundtrip(tmp_path):
 
 def test_snapshot_op_reports_mid_turn_discovery_once(tmp_path):
     store = sn.SnapshotStore(tmp_path / "snaps")
-    store.save_pre_end_turn("rome_42", dict(_cur([_row("Owls", True), _row("Hermetic", True)]), turn=5))
+    store.save_pre_end_turn(
+        "rome_42", dict(_cur([_row("Owls", True), _row("Hermetic", True)]), turn=5)
+    )
     store.save_reported_societies("rome_42", {"T_Hermetic"})
     cur = dict(_cur([_row("Owls", True), _row("Hermetic", True)]), turn=6)
 
     async def capture(gs):
         return cur
 
-    mod = SimpleNamespace(capture=capture, build_report=sn.build_report,
-                          reported_after=sn.reported_after, render=sn.render,
-                          update_hostile_memory=sn.update_hostile_memory)
+    mod = SimpleNamespace(
+        capture=capture,
+        build_report=sn.build_report,
+        reported_after=sn.reported_after,
+        render=sn.render,
+        update_hostile_memory=sn.update_hostile_memory,
+    )
     disp, _ = make_dispatcher(tmp_path, store=store, snapshot_module=mod)
 
     def fired():
@@ -286,10 +329,14 @@ def test_snapshot_op_reports_mid_turn_discovery_once(tmp_path):
 
 
 def test_report_and_render_summary():
-    rep = sn.build_report(_cur([_row("Owls", True), _row("Hermetic", False)]), None, None)
+    rep = sn.build_report(
+        _cur([_row("Owls", True), _row("Hermetic", False)]), None, None
+    )
     assert rep["societies"][0]["name"] == "Owls"
     assert "Societies: discovered Owls; none joined" in sn.render(rep)
-    rep = sn.build_report(_cur([_row("Owls", True), _row("Hermetic", True, True)]), None, None)
+    rep = sn.build_report(
+        _cur([_row("Owls", True), _row("Hermetic", True, True)]), None, None
+    )
     assert "Societies: member Hermetic" in sn.render(rep)
     rep = sn.build_report(_cur(None), None, None)
     assert "Societies" not in sn.render(rep)
@@ -311,7 +358,13 @@ class _Conn:
                 raise SOC_REPLY
             return SOC_REPLY
         if "NWME|" in code:
-            return ["NWME|0", "NWMAP|10|8|0", "NWCIV|0|1|0|0|Rome", "NWREV|ff", "NWDONE"]
+            return [
+                "NWME|0",
+                "NWMAP|10|8|0",
+                "NWCIV|0|1|0|0|Rome",
+                "NWREV|ff",
+                "NWDONE",
+            ]
         return []
 
 
@@ -323,9 +376,19 @@ class _GS:
 
     async def get_game_overview(self):
         return m.GameOverview(
-            turn=10, player_id=0, civ_name="Rome", leader_name="T", gold=1.0,
-            gold_per_turn=1.0, science_yield=1.0, culture_yield=1.0, faith=1.0,
-            current_research="X", current_civic="Y", num_cities=1, num_units=0,
+            turn=10,
+            player_id=0,
+            civ_name="Rome",
+            leader_name="T",
+            gold=1.0,
+            gold_per_turn=1.0,
+            science_yield=1.0,
+            culture_yield=1.0,
+            faith=1.0,
+            current_research="X",
+            current_civic="Y",
+            num_cities=1,
+            num_units=0,
         )
 
     async def get_units(self):
@@ -351,13 +414,27 @@ def _capture(reply):
 
 
 def test_capture_stores_societies():
-    snap = _capture([
-        "SOCIETY|T_OWLS|GOV_OWLS|Owls|1|0|d",
-        "SOCIETY|T_HERM|GOV_HERM|Hermetic|0|0|d",
-    ])
+    snap = _capture(
+        [
+            "SOCIETY|T_OWLS|GOV_OWLS|Owls|1|0|d",
+            "SOCIETY|T_HERM|GOV_HERM|Hermetic|0|0|d",
+        ]
+    )
     assert snap["societies"] == [
-        {"type": "T_OWLS", "governor": "GOV_OWLS", "name": "Owls", "aware": True, "member": False},
-        {"type": "T_HERM", "governor": "GOV_HERM", "name": "Hermetic", "aware": False, "member": False},
+        {
+            "type": "T_OWLS",
+            "governor": "GOV_OWLS",
+            "name": "Owls",
+            "aware": True,
+            "member": False,
+        },
+        {
+            "type": "T_HERM",
+            "governor": "GOV_HERM",
+            "name": "Hermetic",
+            "aware": False,
+            "member": False,
+        },
     ]
 
 

@@ -103,7 +103,9 @@ def test_lua_lists_each_ever_alive_major_once_and_no_city_states():
 @needs_lua
 def test_fallback_without_player_manager_uses_live_majors():
     # No PlayerManager: every living or dead major found in Players counts.
-    lines = [line for line in _run("\nPlayerManager = nil\n") if line.startswith("ORIGCAP|")]
+    lines = [
+        line for line in _run("\nPlayerManager = nil\n") if line.startswith("ORIGCAP|")
+    ]
     assert [line.split("|")[1] for line in lines] == ["0", "2", "3", "4"]
 
 

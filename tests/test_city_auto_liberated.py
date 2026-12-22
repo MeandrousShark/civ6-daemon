@@ -74,8 +74,12 @@ Players = {
 )
 
 
-def _run(prelude: str, action: str = "liberate_founder", city_id: int | None = CHINGUETTI_ID):
-    body = lq.build_resolve_city_capture(action, city_id).replace(lq.SENTINEL, "---END---")
+def _run(
+    prelude: str, action: str = "liberate_founder", city_id: int | None = CHINGUETTI_ID
+):
+    body = lq.build_resolve_city_capture(action, city_id).replace(
+        lq.SENTINEL, "---END---"
+    )
     return run_generated(prelude, body)
 
 
@@ -115,7 +119,10 @@ def test_other_suzerain_is_named_and_no_suzerain_reads_none():
 )
 def test_no_auto_liberation_keeps_the_no_pending_error(city_id):
     lines = _run(_prelude(), city_id=city_id)
-    assert lines == ["ERR:NO_PENDING_CITY|No rebelled or captured city pending decision", "---END---"]
+    assert lines == [
+        "ERR:NO_PENDING_CITY|No rebelled or captured city pending decision",
+        "---END---",
+    ]
 
 
 @needs_lua

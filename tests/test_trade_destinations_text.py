@@ -9,11 +9,19 @@ from civ_mcp.narrate import narrate_trade_destinations
 def test_domestic_header_says_yields_go_to_origin_city():
     dests = [
         lq.TradeDestination(
-            city_name="Ostia", owner_name="Domestic", x=3, y=4, is_domestic=True,
+            city_name="Ostia",
+            owner_name="Domestic",
+            x=3,
+            y=4,
+            is_domestic=True,
             origin_yields="Food:2 Prod:1",
         ),
         lq.TradeDestination(
-            city_name="Sydney", owner_name="Australia", x=9, y=9, is_domestic=False,
+            city_name="Sydney",
+            owner_name="Australia",
+            x=9,
+            y=9,
+            is_domestic=False,
         ),
     ]
     out = narrate_trade_destinations(dests)

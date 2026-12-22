@@ -10,7 +10,10 @@ import civ_mcp.lua as lq
 @pytest.mark.parametrize(
     "text, expected",
     [
-        ("0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING", {0: "POLICY_AGOGE", 1: "POLICY_URBAN_PLANNING"}),
+        (
+            "0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING",
+            {0: "POLICY_AGOGE", 1: "POLICY_URBAN_PLANNING"},
+        ),
         ('{"0": "POLICY_AGOGE"}', {0: "POLICY_AGOGE"}),
         ('{"0":"POLICY_AGOGE","2":"NONE"}', {0: "POLICY_AGOGE", 2: "NONE"}),
         ("  2=NONE , 3 = POLICY_DISCIPLINE  ", {2: "NONE", 3: "POLICY_DISCIPLINE"}),
@@ -38,6 +41,8 @@ def test_rejected_forms_name_the_problem(text, message):
 
 
 def test_json_form_builds_the_same_lua_as_the_comma_form():
-    from_json = lq.build_set_policies(lq.parse_policy_assignments('{"0": "POLICY_AGOGE"}'))
+    from_json = lq.build_set_policies(
+        lq.parse_policy_assignments('{"0": "POLICY_AGOGE"}')
+    )
     from_comma = lq.build_set_policies(lq.parse_policy_assignments("0=POLICY_AGOGE"))
     assert from_json == from_comma

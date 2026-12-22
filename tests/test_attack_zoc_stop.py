@@ -81,7 +81,9 @@ def test_engine_zoc_list_that_misses_the_approach_tile_allows_it() -> None:
 def test_enemy_city_center_or_encampment_exerts_zoc() -> None:
     lines, requests = _run(district=5)
     assert requests == []
-    assert any(l.startswith("ERR:NOT_REACHABLE|") and "zone of control" in l for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|") and "zone of control" in l for l in lines
+    )
 
 
 def test_district_without_zoc_does_not() -> None:

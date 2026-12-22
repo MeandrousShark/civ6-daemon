@@ -43,13 +43,17 @@ def _parsed():
 def test_narration_keeps_them_out_of_builder_work():
     out = narrate_builder_tasks(*_parsed())
     assert "(1 tasks, 1 idle builders)" in out
-    assert "ARCHAEOLOGIST TARGETS (antiquity sites/shipwrecks, not builder work):" in out
+    assert (
+        "ARCHAEOLOGIST TARGETS (antiquity sites/shipwrecks, not builder work):" in out
+    )
     assert "(1,0) ANTIQUITY_SITE [Aquileia]" in out
 
 
 def test_standing_orders_skip_them(tmp_path):
     tasks, builders = _parsed()
-    civ = FakeCiv(tasks=[t.__dict__ for t in tasks], builders=[b.__dict__ for b in builders])
+    civ = FakeCiv(
+        tasks=[t.__dict__ for t in tasks], builders=[b.__dict__ for b in builders]
+    )
     orders.apply_standing_orders(civ, _plan(tmp_path), report=_report())
     moves = [c[1] for c in civ.calls if c[0] == "unit_action"]
     assert moves == [{"unit_id": 10, "action": "move", "target_x": 3, "target_y": 3}]

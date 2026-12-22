@@ -164,7 +164,10 @@ def test_a_target_that_is_not_adjacent_is_refused_with_the_list() -> None:
 def test_an_engine_refusal_names_the_reasons_and_the_valid_tiles() -> None:
     lines, requests = _run(target=(5, 5), valid=((6, 4),))
     assert requests == []
-    assert "ERR:CANNOT_IMPROVE|IMPROVEMENT_SKI_RESORT cannot go on (5,5) from (5,4): LOC_NOT_VALID. Valid adjacent tiles: (6,4)" in lines
+    assert (
+        "ERR:CANNOT_IMPROVE|IMPROVEMENT_SKI_RESORT cannot go on (5,5) from (5,4): LOC_NOT_VALID. Valid adjacent tiles: (6,4)"
+        in lines
+    )
 
 
 def test_the_game_decides_about_a_target_in_foreign_land() -> None:
@@ -173,7 +176,6 @@ def test_the_game_decides_about_a_target_in_foreign_land() -> None:
     lines, requests = _run(target=(6, 4), owners={"6,4": 2}, valid=((5, 5),))
     assert requests == []
     assert _has(lines, "ERR:CANNOT_IMPROVE|IMPROVEMENT_SKI_RESORT cannot go on (6,4)")
-
 
 
 def test_no_moves_left_is_refused_before_the_order() -> None:
@@ -197,7 +199,9 @@ def test_a_mine_on_the_builder_tile_still_builds_there() -> None:
     assert "OK:IMPROVING|IMPROVEMENT_MINE|5,4" in lines
 
 
-def test_without_the_expansion_table_the_ski_resort_is_an_ordinary_improvement() -> None:
+def test_without_the_expansion_table_the_ski_resort_is_an_ordinary_improvement() -> (
+    None
+):
     # Base game has no Improvements_XP2 rows: the NOT_AT_TARGET rule applies as before
     lines, requests = _run(target=(6, 4), xp2=False)
     assert requests == []

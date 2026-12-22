@@ -573,7 +573,13 @@ def test_unreleased_close_results_warn(caplog):
     from civ_mcp.game_state import log_diplomacy_view_close
 
     with caplog.at_level("INFO", logger="civ_mcp.game_state"):
-        for r in ("SESSION_CHECK_FAILED|x", "UNKNOWN", "NOT_CLOSED|x", "IDLE", "CLOSED|x"):
+        for r in (
+            "SESSION_CHECK_FAILED|x",
+            "UNKNOWN",
+            "NOT_CLOSED|x",
+            "IDLE",
+            "CLOSED|x",
+        ):
             log_diplomacy_view_close(r, "test")
     warned = [rec.getMessage() for rec in caplog.records if rec.levelname == "WARNING"]
     assert len(warned) == 3
@@ -623,7 +629,11 @@ class SessionConn(FakeConn):
         self.recloses = 0
 
     async def execute_write(self, lua, timeout=5.0):
-        if "SESSION_OPEN|" in lua and "SESSION_CLOSED" in lua and "CloseSession" not in lua:
+        if (
+            "SESSION_OPEN|" in lua
+            and "SESSION_CLOSED" in lua
+            and "CloseSession" not in lua
+        ):
             self.checks += 1
             if self.checks <= self.open_polls:
                 return ["SESSION_OPEN|3"]

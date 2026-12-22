@@ -103,12 +103,16 @@ def deal_confirmed(events: list[TradeEvent], player: int, session_id: int) -> bo
 _REFUSING_ACTS = ("REJECTED", "REJECTED_PERMANENT", "EQUALIZE_FAILED")
 
 
-def incoming_deal_acts(events: list[TradeEvent], player: int, session_id: int) -> list[str]:
+def incoming_deal_acts(
+    events: list[TradeEvent], player: int, session_id: int
+) -> list[str]:
     """The AI's deal actions (DiplomacyIncomingDeal) recorded for our session."""
     return [
         e.act
         for e in events
-        if e.frm == player and e.statement == "INCOMING_DEAL" and e.session_id == session_id
+        if e.frm == player
+        and e.statement == "INCOMING_DEAL"
+        and e.session_id == session_id
     ]
 
 
@@ -144,7 +148,11 @@ class Expectation:
 
     def checkable(self) -> bool:
         return bool(
-            self.gold or self.gpt or self.favor or self.open_borders or self.resources_in
+            self.gold
+            or self.gpt
+            or self.favor
+            or self.open_borders
+            or self.resources_in
         )
 
 
@@ -175,7 +183,9 @@ def expectation(offer: list[dict], request: list[dict]) -> Expectation:
 GOLD_TOLERANCE = 1
 
 
-def state_enacted(before: TradeSnapshot, after: TradeSnapshot, exp: Expectation) -> bool:
+def state_enacted(
+    before: TradeSnapshot, after: TradeSnapshot, exp: Expectation
+) -> bool:
     """True when every checkable part of the deal shows up in our state.
 
     Direction and size must match: giving 10 gold needs the balance to drop by
@@ -228,7 +238,11 @@ def _describe(item: dict) -> str:
     amount = int(item.get("amount", 0) or 0)
     duration = int(item.get("duration", 0) or 0)
     if kind == "GOLD":
-        return f"{amount} gold/turn ({duration} turns)" if duration > 0 else f"{amount} gold"
+        return (
+            f"{amount} gold/turn ({duration} turns)"
+            if duration > 0
+            else f"{amount} gold"
+        )
     if kind == "RESOURCE":
         return f"{int(item.get('amount', 1) or 1)}x {item['name']}"
     if kind == "FAVOR":
@@ -357,7 +371,9 @@ async def _open_session(gs: GameState, player: int, flow: _Flow) -> str:
     # Rows the game logs from here on may be evidence about this trade.
     gs.arm_diplomacy_watch(gen)
     if not await gs._wait_session_closed(player, own_only=True):
-        raise TradeFlowError("an earlier diplomacy session with that player would not close")
+        raise TradeFlowError(
+            "an earlier diplomacy session with that player would not close"
+        )
 
     lines = await gs.conn.execute_write(lq.build_trade_request_session(player))
     _raise_on_error(lines)
@@ -426,7 +442,9 @@ async def _wrap_up(
     if stuck:
         return await _stuck_warning(gs, player, stuck)
     try:
-        lines = await gs.conn.execute_write(lq.build_close_own_session(player, session_id))
+        lines = await gs.conn.execute_write(
+            lq.build_close_own_session(player, session_id)
+        )
         if any(line.startswith("NOT_OWN_SESSION|") for line in lines):
             log.warning("Session with player %d is not ours; left open", player)
     except Exception:
@@ -567,9 +585,7 @@ async def _wait_enacted(
     return False
 
 
-async def _send_step(
-    gs: GameState, build: Callable[[], str], what: str
-) -> list[str]:
+async def _send_step(gs: GameState, build: Callable[[], str], what: str) -> list[str]:
     """Run a send or accept chunk, waiting while the game has a deal pending.
 
     The deal screen hides Propose/Accept while DealManager.HasPendingDeal is
@@ -591,7 +607,9 @@ async def _send_step(
 
 def _counter_result(name: str, lines: list[str]) -> str:
     we_give = [line.split("|", 1)[1] for line in lines if line.startswith("WEGIVE|")]
-    they_give = [line.split("|", 1)[1] for line in lines if line.startswith("THEYGIVE|")]
+    they_give = [
+        line.split("|", 1)[1] for line in lines if line.startswith("THEYGIVE|")
+    ]
     terms = _terms(we_give, they_give)
     if not terms:
         return (
@@ -633,11 +651,13 @@ async def _accept_answer(
     if any(line.startswith("INCOMING_READ_ERROR|") for line in accept_lines):
         raise TradeFlowError(
             "the AI's answer could not be read from the game; nothing was accepted "
-            "or proposed. " + next(l for l in accept_lines if l.startswith("INCOMING_READ_ERROR|"))
+            "or proposed. "
+            + next(l for l in accept_lines if l.startswith("INCOMING_READ_ERROR|"))
         )
     if any(line.startswith("ERR:") for line in accept_lines):
         raise TradeFlowError(
-            next(l for l in accept_lines if l.startswith("ERR:")) + "; nothing was accepted"
+            next(l for l in accept_lines if l.startswith("ERR:"))
+            + "; nothing was accepted"
         )
     if any(line.startswith("SESSION_CHANGED|") for line in accept_lines):
         raise TradeFlowError(
@@ -657,10 +677,18 @@ async def _accept_answer(
             "the game's reply to the acceptance step was empty or not recognized "
             f"({accept_lines[:3]!r}); nothing was accepted or proposed"
         )
-    we_give = [line.split("|", 1)[1] for line in accept_lines if line.startswith("WEGIVE|")]
-    they_give = [line.split("|", 1)[1] for line in accept_lines if line.startswith("THEYGIVE|")]
+    we_give = [
+        line.split("|", 1)[1] for line in accept_lines if line.startswith("WEGIVE|")
+    ]
+    they_give = [
+        line.split("|", 1)[1] for line in accept_lines if line.startswith("THEYGIVE|")
+    ]
     accept_seq = int(
-        next(line.split("|")[1] for line in accept_lines if line.startswith("ACCEPT_SENT|"))
+        next(
+            line.split("|")[1]
+            for line in accept_lines
+            if line.startswith("ACCEPT_SENT|")
+        )
     )
     # Verify against the terms we actually accepted, from a baseline taken
     # just before accepting.
@@ -694,7 +722,9 @@ async def _send_built(
         )
     built = lq.parse_terms(lines)
     if not built:
-        raise TradeFlowError("the game did not report the deal it built; nothing was accepted")
+        raise TradeFlowError(
+            "the game did not report the deal it built; nothing was accepted"
+        )
     return lines, built
 
 
@@ -716,7 +746,9 @@ async def _propose(
     # Statement 1: INSPECT, as the deal screen auto-proposes to an AI. Only an
     # answer that is processed (its event recorded) lets us go on.
     lines, built = await _send_built(
-        gs, lambda: lq.build_inspect_trade(player, offer, request, session_id, True, shape), shape
+        gs,
+        lambda: lq.build_inspect_trade(player, offer, request, session_id, True, shape),
+        shape,
     )
     sent = lq.parse_sent(lines)
     if sent is None:

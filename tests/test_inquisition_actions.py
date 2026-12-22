@@ -107,7 +107,10 @@ def test_launch_inquisition_refused_by_the_engine() -> None:
 class _Conn:
     async def execute_write(self, lua, timeout=5.0):
         if "HERESY_REMOVAL" in lua:
-            return ["OK:HERESY_REMOVAL|Unit|Delhi|Christianity:5,Judaism:2|3|4", "---END---"]
+            return [
+                "OK:HERESY_REMOVAL|Unit|Delhi|Christianity:5,Judaism:2|3|4",
+                "---END---",
+            ]
         return ["CITYREL|Delhi|Christianity:5", "---END---"]
 
 

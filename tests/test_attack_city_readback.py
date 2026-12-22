@@ -21,8 +21,16 @@ MELEE_LINE = (
     "OK:MELEE_ATTACK|target:CITY_CENTER (TARSUS) at (6,4)|enemy HP:150 -> ?/200"
     "|your HP:100 -> ? CS:45|from:5,4|city_owner:2"
 )
-SAME_GARRISON = ["ATTACKER|100/100|4,4", "CITY_OWNER|2", "CITY_DEF|wall:0/0|garrison:150/200"]
-HIT_GARRISON = ["ATTACKER|100/100|4,4", "CITY_OWNER|2", "CITY_DEF|wall:0/0|garrison:120/200"]
+SAME_GARRISON = [
+    "ATTACKER|100/100|4,4",
+    "CITY_OWNER|2",
+    "CITY_DEF|wall:0/0|garrison:150/200",
+]
+HIT_GARRISON = [
+    "ATTACKER|100/100|4,4",
+    "CITY_OWNER|2",
+    "CITY_DEF|wall:0/0|garrison:120/200",
+]
 
 
 class FakeConn:
@@ -83,7 +91,11 @@ def test_melee_capture_of_empty_city_reports_captured_not_killed(no_sleep) -> No
 
 
 def test_melee_city_with_no_change_is_not_reported_as_killed(no_sleep) -> None:
-    still_home = ["ATTACKER|100/100|5,4", "CITY_OWNER|2", "CITY_DEF|wall:0/0|garrison:150/200"]
+    still_home = [
+        "ATTACKER|100/100|5,4",
+        "CITY_OWNER|2",
+        "CITY_DEF|wall:0/0|garrison:150/200",
+    ]
     out = asyncio.run(_gs(FakeConn(MELEE_LINE, [still_home])).attack_unit(1, 6, 4))
     assert "Target eliminated" not in out
     assert "(killed)" not in out
@@ -91,9 +103,7 @@ def test_melee_city_with_no_change_is_not_reported_as_killed(no_sleep) -> None:
 
 
 def test_city_attack_resolves_on_garrison_change_only() -> None:
-    assert not _attack_resolved(
-        SAME_GARRISON, 0, 150, 100, (4, 4), city_target=True
-    )
+    assert not _attack_resolved(SAME_GARRISON, 0, 150, 100, (4, 4), city_target=True)
     assert _attack_resolved(HIT_GARRISON, 0, 150, 100, (4, 4), city_target=True)
 
 

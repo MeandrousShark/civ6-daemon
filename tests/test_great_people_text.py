@@ -60,7 +60,9 @@ def _run() -> list[str]:
 
 def test_ability_is_the_games_text_without_markup():
     gp = {g.individual_name: g for g in lq.parse_great_people_response(_run())}
-    assert gp["Euclid"].ability == "+4 Science in the Campus. Library / free (2 charges)"
+    assert (
+        gp["Euclid"].ability == "+4 Science in the Campus. Library / free (2 charges)"
+    )
     assert gp["Sun Tzu"].ability == "Passive: +5 Combat Strength nearby"
     assert gp["Hypatia"].ability == "Triggers the Eureka for Astronomy."
     assert gp["Euclid"].individual_id == 10 and gp["Euclid"].gold_cost == 300

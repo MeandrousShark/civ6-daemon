@@ -76,6 +76,11 @@ def test_non_regional_district_has_no_coverage_and_no_error() -> None:
 
 def test_parser_reads_the_cover_field_and_tolerates_its_absence() -> None:
     (p,) = lq.parse_district_advisor_response(["DPLOT|26,30|3|science=3|Plains|2/3/6"])
-    assert (p.terrain_desc, p.covers, p.our_cities, p.regional_range) == ("Plains", 2, 3, 6)
+    assert (p.terrain_desc, p.covers, p.our_cities, p.regional_range) == (
+        "Plains",
+        2,
+        3,
+        6,
+    )
     (q,) = lq.parse_district_advisor_response(["DPLOT|26,30|3|science=3|Plains"])
     assert (q.terrain_desc, q.regional_range) == ("Plains", 0)

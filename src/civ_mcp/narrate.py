@@ -101,7 +101,11 @@ def narrate_overview(ov: lq.GameOverview) -> str:
         elif ov.era_score < ov.era_dark_threshold:
             deficit = ov.era_dark_threshold - ov.era_score
             # Early in an era the deficit is normal; only warn once the end is near.
-            soonest = ov.era_min_turns_left if ov.era_min_turns_left is not None else ov.era_turns_left
+            soonest = (
+                ov.era_min_turns_left
+                if ov.era_min_turns_left is not None
+                else ov.era_turns_left
+            )
             if 0 < soonest <= 10:
                 score_status = f" !! {deficit} short of avoiding Dark Age"
             else:
@@ -135,7 +139,11 @@ def narrate_spies(
         if n < cap:
             cap_line += f" ({cap - n} slot{'s' if cap - n != 1 else ''} open: build or buy a spy)"
     if not spies:
-        return cap_line + "\nNo spy units on the map." if cap_line else "No spies available yet."
+        return (
+            cap_line + "\nNo spy units on the map."
+            if cap_line
+            else "No spies available yet."
+        )
     lines = [cap_line] if cap_line else []
     lines.append(f"Spies ({len(spies)}):")
     for s in spies:
@@ -334,7 +342,10 @@ def _append_unworkable(lines: list[str], tasks: list[lq.BuilderTask]) -> None:
     sections = (
         ("flooded", "FLOODED (needs Flood Barrier, can't repair):"),
         ("submerged", "SUBMERGED (lost to the sea, can't be improved):"),
-        ("archaeology", "ARCHAEOLOGIST TARGETS (antiquity sites/shipwrecks, not builder work):"),
+        (
+            "archaeology",
+            "ARCHAEOLOGIST TARGETS (antiquity sites/shipwrecks, not builder work):",
+        ),
     )
     for pri, header in sections:
         group = [t for t in tasks if t.priority == pri]
@@ -557,9 +568,7 @@ def narrate_combat_estimate(est: lq.CombatEstimate) -> str:
         lines.append(sim_line)
     if est.expected_damage_to_defender >= est.defender_hp:
         lines.append("  -> LIKELY KILL")
-    elif (
-        not est.is_ranged and est.expected_damage_to_attacker >= est.attacker_hp
-    ):
+    elif not est.is_ranged and est.expected_damage_to_attacker >= est.attacker_hp:
         lines.append("  -> WARNING: attacker likely dies!")
     return "\n".join(lines)
 
@@ -586,11 +595,15 @@ def narrate_city_combat_estimate(est: lq.CityCombatEstimate) -> str:
         "  The attack fights the city, not the garrison unit; no per-unit engine sim (base CS, promotions not counted).",
     ]
     cs = est.attacker_cs
-    wall_frac: float | None = 0.0  # share of the damage that lands on the walls; None when unknown
+    wall_frac: float | None = (
+        0.0  # share of the damage that lands on the walls; None when unknown
+    )
     if not walls_up:
         lines.append("  no walls up: damage goes to the garrison")
     elif est.is_air:
-        lines.append("  walls up: the wall/garrison split of an air strike is not modeled")
+        lines.append(
+            "  walls up: the wall/garrison split of an air strike is not modeled"
+        )
         wall_frac = None
     elif est.is_siege:
         lines.append("  walls up: siege deals full damage to walls")
@@ -600,7 +613,9 @@ def narrate_city_combat_estimate(est: lq.CityCombatEstimate) -> str:
         wall_frac = 0.5
         cs = max(1, cs - 17)
     elif est.tower_adjacent:
-        lines.append("  walls up: siege tower adjacent, melee bypasses the walls and hits the garrison")
+        lines.append(
+            "  walls up: siege tower adjacent, melee bypasses the walls and hits the garrison"
+        )
     elif est.ram_adjacent:
         lines.append("  walls up: ram adjacent, melee deals full damage to walls")
         wall_frac = 1.0
@@ -1378,8 +1393,10 @@ def _policy_change_line(gov: lq.GovernmentStatus) -> str | None:
         return None
     if free:
         why = (
-            "civic completed" if _civic_established(ch)
-            else "government changed" if ch.get("gov_changed")
+            "civic completed"
+            if _civic_established(ch)
+            else "government changed"
+            if ch.get("gov_changed")
             else "no unlock cost"
         )
         if ch.get("change_made"):
@@ -1441,14 +1458,18 @@ def narrate_policies(gov: lq.GovernmentStatus) -> str:
                     tags = _obsolete_tag(p.obsolete_by) + _exclusive_tag(
                         p.exclusive_to, gov.government_type
                     )
-                    lines.append(f"    {p.name} ({p.policy_type}){tags}: {p.description}")
+                    lines.append(
+                        f"    {p.name} ({p.policy_type}){tags}: {p.description}"
+                    )
     if locked:
         lines.append("\nUnlocked but not slottable now:")
         for p in locked:
             tags = _obsolete_tag(p.obsolete_by) + _exclusive_tag(
                 p.exclusive_to, gov.government_type
             )
-            lines.append(f"  {p.name} ({p.policy_type}){tags or ' [not slottable now]'}")
+            lines.append(
+                f"  {p.name} ({p.policy_type}){tags or ' [not slottable now]'}"
+            )
 
     lines.append(
         "\nUse set_policies with slot assignments, e.g. '0=POLICY_AGOGE,1=POLICY_URBAN_PLANNING'"
@@ -1529,7 +1550,9 @@ def _narrate_societies(societies: list[lq.SecretSociety]) -> list[str]:
             if s.description:
                 lines.append(f"    {s.description}")
         elif s.aware:
-            lines.append(f"  {s.name} - discovered, can't join (already in {member.name})")
+            lines.append(
+                f"  {s.name} - discovered, can't join (already in {member.name})"
+            )
     if member is not None:
         lines.append("  Other societies can no longer be joined.")
     hidden = [s.name for s in societies if not s.aware and not s.member]
@@ -1809,7 +1832,9 @@ def narrate_citizen_audit(audits: list[lq.CitizenAudit]) -> str:
         lock = " LOCKED" if t.locked else ""
         return f"({t.x},{t.y}) {' '.join(bits)} v={t.value:.1f}{lock}"
 
-    lines = ["=== CITIZEN AUDIT (tile value = (food-2) + prod + 0.5 gold + sci + 0.75 cul + 0.5 faith) ==="]
+    lines = [
+        "=== CITIZEN AUDIT (tile value = (food-2) + prod + 0.5 gold + sci + 0.75 cul + 0.5 faith) ==="
+    ]
     for a in audits:
         focus = ",".join(n.lower() for n in a.favored) or "none"
         if a.disfavored:
@@ -1822,7 +1847,11 @@ def narrate_citizen_audit(audits: list[lq.CitizenAudit]) -> str:
             lines.append(f"  worst unlocked worked: {tile(t)}")
         for t in a.best_free:
             lines.append(f"  best free:    {tile(t)}")
-        if a.worst_worked and a.best_free and a.best_free[0].value > a.worst_worked[0].value:
+        if (
+            a.worst_worked
+            and a.best_free
+            and a.best_free[0].value > a.worst_worked[0].value
+        ):
             w, f = a.worst_worked[0], a.best_free[0]
             lines.append(
                 f"  !! SWAP: free ({f.x},{f.y}) v={f.value:.1f} beats worked "
@@ -2097,21 +2126,36 @@ def _wc_rival_line(status: lq.WorldCongressStatus) -> str | None:
     if not status.rival_favor:
         return None
     if len(status.favor_costs) < 2:
-        rivals = "; ".join(f"{name} {favor} favor" for name, favor in status.rival_favor)
+        rivals = "; ".join(
+            f"{name} {favor} favor" for name, favor in status.rival_favor
+        )
         return (
             f"Rivals: {rivals}. No vote cost table, so max votes and the count "
             "to beat them are unknown."
         )
-    maxes = [(name, favor, _wc_max_votes(status, favor)) for name, favor in status.rival_favor]
+    maxes = [
+        (name, favor, _wc_max_votes(status, favor))
+        for name, favor in status.rival_favor
+    ]
     top = max(m for _, _, m in maxes)
-    rivals = "; ".join(f"{name} {favor} favor -> max {m} votes" for name, favor, m in maxes)
+    rivals = "; ".join(
+        f"{name} {favor} favor -> max {m} votes" for name, favor, m in maxes
+    )
     line = f"Rivals: {rivals}. "
     beat = _wc_vote_cost(status, top + 1)
     if beat is not None:
-        return line + f"To beat any single rival on a resolution: {top + 1} votes ({beat} favor)"
+        return (
+            line
+            + f"To beat any single rival on a resolution: {top + 1} votes ({beat} favor)"
+        )
     if top >= status.max_votes:
-        return line + "No vote count beats the strongest rival (they can afford the full cap)."
-    return line + f"No vote count beats the strongest rival (no vote above {top} is sold)."
+        return (
+            line
+            + "No vote count beats the strongest rival (they can afford the full cap)."
+        )
+    return (
+        line + f"No vote count beats the strongest rival (no vote above {top} is sold)."
+    )
 
 
 def _narrate_special_proposals(proposals: list[lq.CongressProposal]) -> list[str]:
@@ -2230,7 +2274,9 @@ def narrate_world_congress(status: lq.WorldCongressStatus) -> str:
                     else:
                         tgt_strs.append(t)
                 lines.append(f"  Targets: {', '.join(tgt_strs)}")
-            first = r.possible_targets[0].split(":", 1)[0] if r.possible_targets else "0"
+            first = (
+                r.possible_targets[0].split(":", 1)[0] if r.possible_targets else "0"
+            )
             lines.append(
                 f'  -> queue_wc_votes(votes=\'[{{"hash": {r.resolution_hash}, "option": 1or2, "target": {first}, "votes": 1}}]\')'
             )
@@ -2299,7 +2345,9 @@ def _space_summary(p: lq.VictoryPlayerProgress) -> str:
     parts = [proj, f"{p.spaceports} spaceport(s)", f"{p.techs_researched} techs"]
     exo_launched = bool(p.space_done and len(p.space_done) > 3 and p.space_done[3])
     if exo_launched or p.science_vp > 0:
-        parts.append(f"Exoplanet ship {p.science_vp:g}/{p.science_vp_needed:g} light years")
+        parts.append(
+            f"Exoplanet ship {p.science_vp:g}/{p.science_vp_needed:g} light years"
+        )
     return " | ".join(parts)
 
 
@@ -2469,7 +2517,9 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
     # --- Culture Victory ---
     if all_enabled or "VICTORY_CULTURE" in ev:
         lines.append("")
-        lines.append("CULTURE (your total visiting tourists > every other civ's domestic tourists)")
+        lines.append(
+            "CULTURE (your total visiting tourists > every other civ's domestic tourists)"
+        )
         figs = _culture_figures(vp)
         if figs is None:
             lines.append("  Culture totals unavailable this turn.")
@@ -2507,7 +2557,11 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                 else:
                     status = "ahead on count"
                 from_them = vp.our_tourists_from.get(c.name)
-                extra = f"; tourists from them: {from_them}" if from_them is not None else ""
+                extra = (
+                    f"; tourists from them: {from_them}"
+                    if from_them is not None
+                    else ""
+                )
                 lines.append(
                     f"  vs {c.name}: {ours.visiting}/{c.staycationers} visiting vs domestic "
                     f"({status}){extra}"
@@ -2674,7 +2728,10 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                 if gap <= 0:
                     score, text = 95, "CULTURALLY DOMINANT over all civs!" + countdown
                 elif gap <= 10:
-                    score, text = 70, f"Close to cultural victory (gap: {gap}){countdown}"
+                    score, text = (
+                        70,
+                        f"Close to cultural victory (gap: {gap}){countdown}",
+                    )
                 elif gap <= 30:
                     score, text = 40, f"Tourism growing (gap: {gap}){countdown}"
                 else:
@@ -2683,7 +2740,9 @@ def narrate_victory_progress(vp: lq.VictoryProgress) -> str:
                 assessments.append(("Culture", score, text))
             else:
                 ours = next((c for c in vp.culture_totals if c.is_us), None)
-                floor = _culture_countdown_score(ours.turns_until_victory) if ours else 0
+                floor = (
+                    _culture_countdown_score(ours.turns_until_victory) if ours else 0
+                )
                 assessments.append(("Culture", max(20, floor), "No tourism data"))
 
         # Religion: check if we founded one

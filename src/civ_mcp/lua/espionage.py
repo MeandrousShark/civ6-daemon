@@ -41,6 +41,7 @@ _DISTRICT_OPS: dict[str, str] = {
     "BREACH_DAM": "DISTRICT_DAM",
 }
 
+
 def _pick_district_lua(dist: str, city: str, unit: str, op_hash: int) -> str:
     """Lua: pickX, pickY = the first district of this type in the city the unit can target.
 
@@ -58,6 +59,7 @@ if pickIdx and {city} then
         end
     end
 end"""
+
 
 _RANK_NAMES = {1: "Recruit", 2: "Agent", 3: "Special Agent", 4: "Senior Agent"}
 

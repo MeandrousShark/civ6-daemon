@@ -98,8 +98,15 @@ def test_project_sites_query():
     lua.execute(lq.build_project_sites_query())
     data = lq.parse_project_sites(lines)
     rome, ostia = data["sites"]
-    assert (rome["city"], rome["project"], rome["x"], rome["y"]) == ("Rome", "PROJECT_LAUNCH_MARS_BASE", 10, 10)
-    assert rome["occupants"] == [{"unit_id": 100, "mine": True, "builder": True, "charges": 3, "moves": 2.0}]
+    assert (rome["city"], rome["project"], rome["x"], rome["y"]) == (
+        "Rome",
+        "PROJECT_LAUNCH_MARS_BASE",
+        10,
+        10,
+    )
+    assert rome["occupants"] == [
+        {"unit_id": 100, "mine": True, "builder": True, "charges": 3, "moves": 2.0}
+    ]
     # settler, foreign builder, water and foreign-owned tiles are out; the tank's tile is fine
     assert rome["free_adjacent"] == [[9, 10], [9, 11]]
     assert rome["distances"] == {"100": 0, "101": 10}
@@ -117,7 +124,10 @@ class ProjCiv:
         self.data = {"sites": sites, "builders": builders, "royal_society": True}
         self.after = after
         self.paths = paths or {}
-        self.dump_result = dump_result or "PROJECT_PRODUCTION|Rome X: 500/1500 -> 950/1500 (+450), all charges spent"
+        self.dump_result = (
+            dump_result
+            or "PROJECT_PRODUCTION|Rome X: 500/1500 -> 950/1500 (+450), all charges spent"
+        )
         self.calls: list[tuple[str, dict]] = []
         self.queries: list[tuple[str, dict]] = []
         self.aborted: list[dict] = []
@@ -147,37 +157,73 @@ class ProjCiv:
 
 def _site(**kw):
     s = {
-        "city_id": 1, "city": "Rome", "project": "PROJECT_X", "progress": 500, "cost": 1500,
-        "x": 10, "y": 10, "note": "", "occupants": [], "free_adjacent": [[9, 10]], "distances": {},
+        "city_id": 1,
+        "city": "Rome",
+        "project": "PROJECT_X",
+        "progress": 500,
+        "cost": 1500,
+        "x": 10,
+        "y": 10,
+        "note": "",
+        "occupants": [],
+        "free_adjacent": [[9, 10]],
+        "distances": {},
     }
     s.update(kw)
     return s
 
 
 def _b(uid, x, y, moves=2.0, charges=3, max_moves=2.0):
-    return {"unit_id": uid, "x": x, "y": y, "charges": charges, "moves": moves, "max_moves": max_moves}
+    return {
+        "unit_id": uid,
+        "x": x,
+        "y": y,
+        "charges": charges,
+        "moves": moves,
+        "max_moves": max_moves,
+    }
 
 
 def _occ(uid, mine=True, builder=True, charges=3, moves=2.0):
-    return {"unit_id": uid, "mine": mine, "builder": builder, "charges": charges, "moves": moves}
+    return {
+        "unit_id": uid,
+        "mine": mine,
+        "builder": builder,
+        "charges": charges,
+        "moves": moves,
+    }
 
 
 def test_builder_on_tile_dumps():
     civ = ProjCiv([_site(occupants=[_occ(100)])], [_b(100, 10, 10)])
     lines, used = projects.dump_projects(civ)
     assert used == {100}
-    assert civ.calls == [("unit_action", {"unit_id": 100, "action": "project_production"})]
+    assert civ.calls == [
+        ("unit_action", {"unit_id": 100, "action": "project_production"})
+    ]
     assert lines == ["DUMPED Rome PROJECT_X 500/1500 -> 950/1500: builder 100"]
 
 
 def test_dump_refusal_is_not_dumped():
-    civ = ProjCiv([_site(occupants=[_occ(100)])], [_b(100, 10, 10)], dump_result="Error: CANNOT_DUMP|once per city")
+    civ = ProjCiv(
+        [_site(occupants=[_occ(100)])],
+        [_b(100, 10, 10)],
+        dump_result="Error: CANNOT_DUMP|once per city",
+    )
     lines, _ = projects.dump_projects(civ)
-    assert lines == ["NOT DUMPED Rome PROJECT_X 500/1500: builder 100 (Error: CANNOT_DUMP|once per city)"]
+    assert lines == [
+        "NOT DUMPED Rome PROJECT_X 500/1500: builder 100 (Error: CANNOT_DUMP|once per city)"
+    ]
     long = "Error: CANNOT_DUMP|" + "reason " * 40 + "END"
     civ = ProjCiv([_site(occupants=[_occ(100)])], [_b(100, 10, 10)], dump_result=long)
-    assert projects.dump_projects(civ)[0] == [f"NOT DUMPED Rome PROJECT_X 500/1500: builder 100 ({long})"]
-    civ = ProjCiv([_site(occupants=[_occ(100)])], [_b(100, 10, 10)], dump_result="PROJECT_PRODUCTION_UNCONFIRMED|x")
+    assert projects.dump_projects(civ)[0] == [
+        f"NOT DUMPED Rome PROJECT_X 500/1500: builder 100 ({long})"
+    ]
+    civ = ProjCiv(
+        [_site(occupants=[_occ(100)])],
+        [_b(100, 10, 10)],
+        dump_result="PROJECT_PRODUCTION_UNCONFIRMED|x",
+    )
     assert projects.dump_projects(civ)[0][0].startswith("NOT DUMPED")
 
 
@@ -185,25 +231,52 @@ def test_nearest_reachable_builder_marches_then_dumps_on_arrival():
     sites = [_site(distances={"101": 2, "102": 1})]
     after = {"sites": [_site(occupants=[_occ(101, moves=1.0)])], "builders": []}
     # 102 is nearer but can't get there in time; 101 arrives this turn
-    civ = ProjCiv(sites, [_b(101, 12, 10), _b(102, 11, 11)], paths={101: 0, 102: 4}, after=after)
+    civ = ProjCiv(
+        sites, [_b(101, 12, 10), _b(102, 11, 11)], paths={101: 0, 102: 4}, after=after
+    )
     lines, used = projects.dump_projects(civ)
     assert used == {101}
-    assert civ.calls[0] == ("unit_action", {"unit_id": 101, "action": "move", "target_x": 10, "target_y": 10})
-    assert civ.calls[1] == ("unit_action", {"unit_id": 101, "action": "project_production"})
-    assert lines[0] == "MARCHING Rome PROJECT_X 500/1500: builder 101 -> the district, this turn"
+    assert civ.calls[0] == (
+        "unit_action",
+        {"unit_id": 101, "action": "move", "target_x": 10, "target_y": 10},
+    )
+    assert civ.calls[1] == (
+        "unit_action",
+        {"unit_id": 101, "action": "project_production"},
+    )
+    assert (
+        lines[0]
+        == "MARCHING Rome PROJECT_X 500/1500: builder 101 -> the district, this turn"
+    )
     assert lines[1].startswith("DUMPED")
 
 
 def test_occupied_district_sends_builder_next_to_it():
-    sites = [_site(occupants=[_occ(55, builder=False, charges=0)], distances={"101": 3})]
+    sites = [
+        _site(occupants=[_occ(55, builder=False, charges=0)], distances={"101": 3})
+    ]
     civ = ProjCiv(sites, [_b(101, 13, 10)], paths={101: 1})
     lines, _ = projects.dump_projects(civ, max_turns=2)
-    assert civ.calls == [("unit_action", {"unit_id": 101, "action": "move", "target_x": 9, "target_y": 10})]
+    assert civ.calls == [
+        (
+            "unit_action",
+            {"unit_id": 101, "action": "move", "target_x": 9, "target_y": 10},
+        )
+    ]
     assert "free tile (9,10) next to it, ~2 turn(s)" in lines[0]
 
 
 def test_none_in_range_no_district_and_excluded():
-    sites = [_site(distances={"101": 9}), _site(city_id=2, city="Ostia", x=None, y=None, note="no completed DISTRICT_SPACEPORT")]
+    sites = [
+        _site(distances={"101": 9}),
+        _site(
+            city_id=2,
+            city="Ostia",
+            x=None,
+            y=None,
+            note="no completed DISTRICT_SPACEPORT",
+        ),
+    ]
     civ = ProjCiv(sites, [_b(101, 19, 10), _b(102, 10, 11)], paths={101: 5, 102: 0})
     lines, used = projects.dump_projects(civ, exclude=[102])
     assert used == set() and civ.calls == []
@@ -214,7 +287,10 @@ def test_none_in_range_no_district_and_excluded():
 
 
 def test_dry_run_sends_nothing():
-    sites = [_site(distances={"101": 2}), _site(city_id=2, city="Ostia", occupants=[_occ(100)], x=20, y=20)]
+    sites = [
+        _site(distances={"101": 2}),
+        _site(city_id=2, city="Ostia", occupants=[_occ(100)], x=20, y=20),
+    ]
     civ = ProjCiv(sites, [_b(101, 12, 10), _b(100, 20, 20)], paths={101: 1})
     lines, _ = projects.dump_projects(civ, dry_run=True)
     assert civ.calls == []
@@ -263,16 +339,27 @@ def test_orders_leave_user_units_alone_and_drop_dead_ones(tmp_path):
         user_units=[7, 8, 99],
         unit_orders={"7": {"type": "march", "x": 1, "y": 1}, "9": {"type": "fortify"}},
     )
-    task = {"priority": "high", "x": 3, "y": 3, "improvement": "IMPROVEMENT_FARM", "nearest_builder_id": 8}
+    task = {
+        "priority": "high",
+        "x": 3,
+        "y": 3,
+        "improvement": "IMPROVEMENT_FARM",
+        "nearest_builder_id": 8,
+    }
     civ = OrdersCiv(
-        [], [], tasks=[task], builders=[{"unit_id": 8, "x": 0, "y": 0, "moves": 2, "charges": 3}],
+        [],
+        [],
+        tasks=[task],
+        builders=[{"unit_id": 8, "x": 0, "y": 0, "moves": 2, "charges": 3}],
         unit_ids=[7, 8, 9],
     )
-    rep = _report(units=[
-        {"unit_id": 7, "x": 0, "y": 0, "moves": 2},
-        {"unit_id": 8, "x": 0, "y": 0, "moves": 2},
-        {"unit_id": 9, "x": 0, "y": 0, "moves": 2},
-    ])
+    rep = _report(
+        units=[
+            {"unit_id": 7, "x": 0, "y": 0, "moves": 2},
+            {"unit_id": 8, "x": 0, "y": 0, "moves": 2},
+            {"unit_id": 9, "x": 0, "y": 0, "moves": 2},
+        ]
+    )
     lines = orders.apply_standing_orders(civ, plan, report=rep)
     assert [c[1]["unit_id"] for c in civ.calls] == [9]
     assert "DROP user unit 99: no longer exists" in lines
@@ -284,9 +371,16 @@ def test_orders_leave_user_units_alone_and_drop_dead_ones(tmp_path):
 
 def test_orders_send_builders_to_projects_first(tmp_path):
     plan = _plan(tmp_path, builders_to_projects=True)
-    task = {"priority": "high", "x": 3, "y": 3, "improvement": "IMPROVEMENT_FARM", "nearest_builder_id": 100}
+    task = {
+        "priority": "high",
+        "x": 3,
+        "y": 3,
+        "improvement": "IMPROVEMENT_FARM",
+        "nearest_builder_id": 100,
+    }
     civ = OrdersCiv(
-        [_site(occupants=[_occ(100)])], [_b(100, 10, 10)],
+        [_site(occupants=[_occ(100)])],
+        [_b(100, 10, 10)],
         tasks=[task],
         builders=[{"unit_id": 100, "x": 10, "y": 10, "moves": 2, "charges": 3}],
     )
@@ -396,7 +490,9 @@ def test_plan_user_units_add_creates_missing_plan(state_dir, monkeypatch, capsys
 
 
 def test_dump_projects_cli_parser():
-    args = cli.build_parser().parse_args(["dump-projects", "--dry-run", "--max-turns", "3"])
+    args = cli.build_parser().parse_args(
+        ["dump-projects", "--dry-run", "--max-turns", "3"]
+    )
     assert args.dry_run and args.max_turns == 3 and args.fn is cli.cmd_dump_projects
 
 
@@ -411,7 +507,11 @@ class PathCiv(ProjCiv):
     def q(self, method, **params):
         if method == "get_pathing_estimate":
             self.queries.append((method, params))
-            return {"turns": self.paths.get((params["unit_index"], params["target_x"], params["target_y"]), -1)}
+            return {
+                "turns": self.paths.get(
+                    (params["unit_index"], params["target_x"], params["target_y"]), -1
+                )
+            }
         return super().q(method, **params)
 
 
@@ -442,8 +542,22 @@ def test_every_builder_in_hex_range_is_considered_and_far_ones_skipped():
 
 def test_staging_tiles_share_one_reservation_set():
     occ = [_occ(77, builder=False, charges=0)]
-    a = _site(city_id=1, city="Rome", occupants=occ, free_adjacent=[[9, 10], [9, 11]], distances={"1": 2})
-    b = _site(city_id=2, city="Veii", x=8, y=10, occupants=occ, free_adjacent=[[9, 10]], distances={"2": 2})
+    a = _site(
+        city_id=1,
+        city="Rome",
+        occupants=occ,
+        free_adjacent=[[9, 10], [9, 11]],
+        distances={"1": 2},
+    )
+    b = _site(
+        city_id=2,
+        city="Veii",
+        x=8,
+        y=10,
+        occupants=occ,
+        free_adjacent=[[9, 10]],
+        distances={"2": 2},
+    )
     paths = {(2, 9, 10): 0, (1, 9, 10): 1, (1, 9, 11): 1}
     civ = PathCiv([a, b], [_b(1, 12, 10), _b(2, 7, 10)], paths=paths)
     lines, _ = projects.dump_projects(civ, dry_run=True)
@@ -452,7 +566,9 @@ def test_staging_tiles_share_one_reservation_set():
 
 
 def test_builder_on_a_district_stays_with_that_city():
-    rome = _site(city_id=1, city="Rome", occupants=[_occ(1, moves=0.0)], distances={"1": 0})
+    rome = _site(
+        city_id=1, city="Rome", occupants=[_occ(1, moves=0.0)], distances={"1": 0}
+    )
     ostia = _site(city_id=2, city="Ostia", x=11, y=10, distances={"1": 1})
     civ = PathCiv([rome, ostia], [_b(1, 10, 10, moves=0.0)], paths={(1, 11, 10): 0})
     lines, used = projects.dump_projects(civ)
@@ -466,7 +582,9 @@ def test_dump_only_from_fresh_occupancy_and_once_per_builder():
     civ = ProjCiv(sites, [_b(101, 11, 10)], paths={101: 0}, after=after)
     lines, _ = projects.dump_projects(civ)
     assert [c[1]["action"] for c in civ.calls] == ["move"]
-    assert lines == ["MARCHING Rome PROJECT_X 500/1500: builder 101 -> the district, this turn"]
+    assert lines == [
+        "MARCHING Rome PROJECT_X 500/1500: builder 101 -> the district, this turn"
+    ]
 
 
 def test_no_royal_society_does_nothing():
@@ -489,18 +607,26 @@ def test_orders_skip_projects_without_royal_society(tmp_path):
 
 def test_blocked_move_is_blocked_not_marching():
     civ = ProjCiv([_site(distances={"101": 2})], [_b(101, 12, 10)], paths={101: 0})
-    civ.tool = lambda name, **p: (civ.calls.append((name, p)), "MOVING_TO|10,10|from:12,10|now_at:12,10|BLOCKED (zoc)")[1]
+    civ.tool = lambda name, **p: (
+        civ.calls.append((name, p)),
+        "MOVING_TO|10,10|from:12,10|now_at:12,10|BLOCKED (zoc)",
+    )[1]
     lines, _ = projects.dump_projects(civ)
-    assert lines[0].startswith("BLOCKED Rome PROJECT_X 500/1500: builder 101 could not move")
+    assert lines[0].startswith(
+        "BLOCKED Rome PROJECT_X 500/1500: builder 101 could not move"
+    )
     assert len(civ.calls) == 1
 
 
 def test_finished_project_prints_finished():
     civ = ProjCiv(
-        [_site(occupants=[_occ(100)])], [_b(100, 10, 10)],
+        [_site(occupants=[_occ(100)])],
+        [_b(100, 10, 10)],
         dump_result="PROJECT_PRODUCTION|Rome X: 1400/1500 -> X finished (left the queue), all charges spent",
     )
-    assert projects.dump_projects(civ)[0] == ["FINISHED Rome PROJECT_X 500/1500: builder 100 completed the project"]
+    assert projects.dump_projects(civ)[0] == [
+        "FINISHED Rome PROJECT_X 500/1500: builder 100 completed the project"
+    ]
 
 
 ROYAL = r"""
@@ -533,9 +659,9 @@ def test_dump_lua_refuses_without_royal_society():
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(FAKE)
     lua.execute(
-        'GameInfo.Buildings = {BUILDING_GOV_SCIENCE = {Index = 42}}\n'
-        'local c = CityManager.GetCity()\n'
-        'c.GetBuildings = function() return {HasBuilding = function() return false end} end'
+        "GameInfo.Buildings = {BUILDING_GOV_SCIENCE = {Index = 42}}\n"
+        "local c = CityManager.GetCity()\n"
+        "c.GetBuildings = function() return {HasBuilding = function() return false end} end"
     )
     lua.execute(lq.build_project_production(7))
     assert lines[0].startswith("ERR:NO_ROYAL_SOCIETY|")
@@ -571,13 +697,19 @@ def test_prune_user_units_read_vs_unknown(tmp_path):
 def test_orders_prune_only_after_confirmed_unit_read(tmp_path):
     plan = _plan(tmp_path, user_units=[7])
     # the snapshot says no units (e.g. a cut-off read), but nothing confirms it
-    lines = orders.apply_standing_orders(OrdersCiv([], []), plan, report=_report(units=[]))
+    lines = orders.apply_standing_orders(
+        OrdersCiv([], []), plan, report=_report(units=[])
+    )
     assert plan.user_units == [7] and not any("DROP" in ln for ln in lines)
-    lines = orders.apply_standing_orders(OrdersCiv([], [], unit_ids=[]), plan, report=_report())
+    lines = orders.apply_standing_orders(
+        OrdersCiv([], [], unit_ids=[]), plan, report=_report()
+    )
     assert "DROP user unit 7: no longer exists" in lines and plan.user_units == []
 
 
-def test_civ_skip_keeps_user_units_when_unit_read_unconfirmed(state_dir, monkeypatch, capsys):
+def test_civ_skip_keeps_user_units_when_unit_read_unconfirmed(
+    state_dir, monkeypatch, capsys
+):
     _saved_plan([7, 99])
     civ = SkipCiv([], confirmed=False)
     monkeypatch.setattr(cli, "_civ", lambda: civ)
@@ -717,11 +849,15 @@ def test_quarter_moves_print_exactly_and_one_railroad_hex_passes_prefilter():
     b = _b(1, 11, 10, moves=0.25, max_moves=2.0)
     assert projects._may_reach(b, 1, 1)  # one railroad hex on 0.25 moves
     assert not projects._may_reach(b, 2, 1)
-    assert not projects._may_reach(_b(1, 11, 10, moves=0.2, max_moves=2.0), 1, 1)  # the old rounding
+    assert not projects._may_reach(
+        _b(1, 11, 10, moves=0.2, max_moves=2.0), 1, 1
+    )  # the old rounding
 
 
 def test_one_railroad_hex_is_planned_with_max_turns_1():
-    civ = PathCiv([_site(distances={"1": 1})], [_b(1, 11, 10, moves=0.25)], paths={(1, 10, 10): 0})
+    civ = PathCiv(
+        [_site(distances={"1": 1})], [_b(1, 11, 10, moves=0.25)], paths={(1, 10, 10): 0}
+    )
     lines, used = projects.dump_projects(civ, max_turns=1, dry_run=True)
     assert used == {1} and lines[0].startswith("PLAN MARCH Rome")
 
@@ -740,11 +876,18 @@ def test_sites_query_reports_builder_on_staging_tile():
 
 def test_staged_builder_stays_instead_of_moving_sideways():
     occ = [_occ(77, builder=False, charges=0)]
-    site = _site(occupants=occ, free_adjacent=[[9, 11]], staged=[{"unit_id": 5, "x": 9, "y": 10}], distances={"5": 1})
+    site = _site(
+        occupants=occ,
+        free_adjacent=[[9, 11]],
+        staged=[{"unit_id": 5, "x": 9, "y": 10}],
+        distances={"5": 1},
+    )
     civ = PathCiv([site], [_b(5, 9, 10, moves=0.0)], paths={(5, 9, 11): 0})
     lines, used = projects.dump_projects(civ)
     assert used == {5} and civ.calls == []
-    assert lines == ["WAITING Rome PROJECT_X 500/1500: builder 5 staged on (9,10) next to the district until it clears"]
+    assert lines == [
+        "WAITING Rome PROJECT_X 500/1500: builder 5 staged on (9,10) next to the district until it clears"
+    ]
     assert not any(m == "get_pathing_estimate" for m, _ in civ.queries)
 
 
@@ -767,14 +910,27 @@ class BatchCiv(PathCiv):
             out = []
             for item in params["pairs"].split(","):
                 u, x, y = (int(v) for v in item.split(":"))
-                out.append({"unit_index": u, "x": x, "y": y, "turns": self.paths.get((u, x, y), -1)})
+                out.append(
+                    {
+                        "unit_index": u,
+                        "x": x,
+                        "y": y,
+                        "turns": self.paths.get((u, x, y), -1),
+                    }
+                )
             return out
         return super().q(method, **params)
 
 
 def _many():
     sites = [
-        _site(city_id=i, city=f"C{i}", x=10 * i, y=10, distances={str(u): 1 for u in range(1, 9)})
+        _site(
+            city_id=i,
+            city=f"C{i}",
+            x=10 * i,
+            y=10,
+            distances={str(u): 1 for u in range(1, 9)},
+        )
         for i in range(1, 5)
     ]
     builders = [_b(u, 0, 0) for u in range(1, 9)]
@@ -787,7 +943,10 @@ def test_pathing_estimates_batched_into_one_call():
     civ = BatchCiv(sites, builders, paths=paths)
     lines, used = projects.dump_projects(civ, dry_run=True)
     kinds = [m for m, _ in civ.queries]
-    assert kinds.count("get_pathing_estimates") == 1 and "get_pathing_estimate" not in kinds
+    assert (
+        kinds.count("get_pathing_estimates") == 1
+        and "get_pathing_estimate" not in kinds
+    )
     assert len(civ.queries[1][1]["pairs"].split(",")) == 32
     # same plan as the per-pair fallback
     fb = BatchCiv(sites, builders, paths=paths, batch_fails=True)
@@ -815,7 +974,9 @@ UnitManager = {
     GetReachableMovement = function(u) return {1, 2} end,
 }
 """)
-    lua.execute(lq.build_pathing_estimates_query([(1, 2, 0), (1, 5, 0), (2, 3, 0), (9, 1, 0)]))
+    lua.execute(
+        lq.build_pathing_estimates_query([(1, 2, 0), (1, 5, 0), (2, 3, 0), (9, 1, 0)])
+    )
     rows = lq.parse_pathing_estimates(lines)
     assert [r["turns"] for r in rows] == [0, 2, -2, -1]
     with pytest.raises(ValueError):

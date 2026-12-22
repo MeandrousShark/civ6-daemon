@@ -52,7 +52,9 @@ def resolve_city_ref(
             f"city name {ref!r} matches several cities; use the id. "
             + _listing(cities, set(exact), label)
         )
-    pref = [(cid, name) for cid, name in cities if name.strip().casefold().startswith(key)]
+    pref = [
+        (cid, name) for cid, name in cities if name.strip().casefold().startswith(key)
+    ]
     if len(pref) == 1:
         return pref[0][0]
     if len(pref) > 1:
@@ -63,9 +65,7 @@ def resolve_city_ref(
     raise ValueError(f"no city named {ref!r}. {_listing(cities, label=label)}")
 
 
-def resolve_city_in(
-    ref: int | str, cities: list[tuple[int, str]], label: str
-) -> int:
+def resolve_city_in(ref: int | str, cities: list[tuple[int, str]], label: str) -> int:
     """City id for ``ref`` among ``cities`` (id, name) listed under ``label``.
 
     A numeric id must be one of the listed ids, so a number that belongs to
@@ -76,4 +76,6 @@ def resolve_city_in(
         return resolve_city_ref(str(ref), cities, label)
     if any(listed == cid for listed, _ in cities):
         return cid
-    raise ValueError(f"no city with id {cid} in {label}. " + _listing(cities, label=label))
+    raise ValueError(
+        f"no city with id {cid} in {label}. " + _listing(cities, label=label)
+    )

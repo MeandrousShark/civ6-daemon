@@ -13,8 +13,15 @@ def _w(path: Path, rows):
 
 
 def _row(end, turn, tool, dur_ms, session="s1", game="g1"):
-    return {"ts": end, "turn": turn, "type": "tool_call", "tool": tool,
-            "duration_ms": dur_ms, "session": session, "game": game}
+    return {
+        "ts": end,
+        "turn": turn,
+        "type": "tool_call",
+        "tool": tool,
+        "duration_ms": dur_ms,
+        "session": session,
+        "game": game,
+    }
 
 
 def _logs(tmp_path):
@@ -26,7 +33,14 @@ def _logs(tmp_path):
         _row(T0 + 8.05 + 1, 1, "unit_action", 1000),
         # gap over 600s is ignored
         _row(T0 + 2000, 1, "end_turn", 4000),
-        {"ts": T0 + 2001, "turn": 1, "type": "error", "tool": "x", "game": "g1", "session": "s1"},
+        {
+            "ts": T0 + 2001,
+            "turn": 1,
+            "type": "error",
+            "tool": "x",
+            "game": "g1",
+            "session": "s1",
+        },
         _row(T0 + 2010, 2, "get_units", 1000),
     ]
     _w(tmp_path / "log_g1_s1.jsonl", rows)
@@ -51,22 +65,52 @@ def test_last_n(tmp_path):
     _logs(tmp_path)
     d = stats.compute(tmp_path, last=1)
     assert [t["turn"] for t in d["turns"]] == [2]
-    assert d["totals"]["calls"] == 1 and [x["tool"] for x in d["top_tools"]] == ["get_units"]
+    assert d["totals"]["calls"] == 1 and [x["tool"] for x in d["top_tools"]] == [
+        "get_units"
+    ]
 
 
 def test_script_gaps_from_calls_file(tmp_path):
     rows = [
         _row(T0 + 10, 3, "get_units", 1000),
         _row(T0 + 14, 3, "unit_action", 1000),  # gap 3s, same script run
-        _row(T0 + 15, 3, "unit_action", 500),   # gap 0.5s inside run
-        _row(T0 + 30, 3, "unit_action", 500),   # gap 14.5s, manual CLI call
+        _row(T0 + 15, 3, "unit_action", 500),  # gap 0.5s inside run
+        _row(T0 + 30, 3, "unit_action", 500),  # gap 14.5s, manual CLI call
     ]
     _w(tmp_path / "log_g1_s1.jsonl", rows)
     calls = [
-        {"ts": T0 + 10, "op": "tool", "name": "get_units", "ms": 1000, "via": "script:r1", "turn": 3},
-        {"ts": T0 + 14, "op": "tool", "name": "unit_action", "ms": 1000, "via": "script:r1", "turn": 3},
-        {"ts": T0 + 15, "op": "tool", "name": "unit_action", "ms": 500, "via": "script:r1", "turn": 3},
-        {"ts": T0 + 30, "op": "tool", "name": "unit_action", "ms": 500, "via": "cli", "turn": 3},
+        {
+            "ts": T0 + 10,
+            "op": "tool",
+            "name": "get_units",
+            "ms": 1000,
+            "via": "script:r1",
+            "turn": 3,
+        },
+        {
+            "ts": T0 + 14,
+            "op": "tool",
+            "name": "unit_action",
+            "ms": 1000,
+            "via": "script:r1",
+            "turn": 3,
+        },
+        {
+            "ts": T0 + 15,
+            "op": "tool",
+            "name": "unit_action",
+            "ms": 500,
+            "via": "script:r1",
+            "turn": 3,
+        },
+        {
+            "ts": T0 + 30,
+            "op": "tool",
+            "name": "unit_action",
+            "ms": 500,
+            "via": "cli",
+            "turn": 3,
+        },
     ]
     cp = tmp_path / "calls.jsonl"
     _w(cp, calls)
@@ -80,12 +124,25 @@ def test_script_gaps_from_calls_file(tmp_path):
 def test_benchmarks(tmp_path):
     rows = []
     for turn, cities in ((10, 1), (50, 3), (70, 4), (75, 6)):
-        rows.append({"pid": 0, "is_agent": True, "turn": turn, "cities": cities,
-                     "game": "g1", "timestamp": f"2026-01-01T00:00:{turn:02d}"})
-        rows.append({"pid": 1, "is_agent": False, "turn": turn, "cities": 99, "game": "g1"})
+        rows.append(
+            {
+                "pid": 0,
+                "is_agent": True,
+                "turn": turn,
+                "cities": cities,
+                "game": "g1",
+                "timestamp": f"2026-01-01T00:00:{turn:02d}",
+            }
+        )
+        rows.append(
+            {"pid": 1, "is_agent": False, "turn": turn, "cities": 99, "game": "g1"}
+        )
     # a later session rewrote turn 70
     _w(tmp_path / "diary_g1_s1.jsonl", rows)
-    _w(tmp_path / "diary_g1_s1_cities.jsonl", [{"is_agent": True, "turn": 100, "cities": 50, "game": "g1"}])
+    _w(
+        tmp_path / "diary_g1_s1_cities.jsonl",
+        [{"is_agent": True, "turn": 100, "cities": 50, "game": "g1"}],
+    )
     _w(tmp_path / "log_g1_s1.jsonl", [_row(T0, 75, "get_units", 100)])
     d = stats.compute(tmp_path)
     b = {x["turn"]: x for x in d["benchmarks"]}
@@ -126,11 +183,27 @@ def test_params_via_preferred_and_run_counts_follow_last(tmp_path):
 def test_match_by_timestamp_alone_when_names_differ(tmp_path):
     _w(tmp_path / "log_g1_s1.jsonl", [_row(T0 + 10, 1, "q.get_units", 100)])
     cp = tmp_path / "calls.jsonl"
-    _w(cp, [{"ts": T0 + 10.01, "op": "query", "name": "weird", "via": "script:r9", "turn": 1}])
+    _w(
+        cp,
+        [
+            {
+                "ts": T0 + 10.01,
+                "op": "query",
+                "name": "weird",
+                "via": "script:r9",
+                "turn": 1,
+            }
+        ],
+    )
     assert stats.compute(tmp_path, calls_path=cp)["totals"]["script_calls"] == 1
     # two candidates in the window and no name match: ambiguous, not matched
-    _w(cp, [{"ts": T0 + 10.01, "op": "q", "name": "a", "via": "script:r9", "turn": 1},
-            {"ts": T0 + 10.02, "op": "q", "name": "b", "via": "cli", "turn": 1}])
+    _w(
+        cp,
+        [
+            {"ts": T0 + 10.01, "op": "q", "name": "a", "via": "script:r9", "turn": 1},
+            {"ts": T0 + 10.02, "op": "q", "name": "b", "via": "cli", "turn": 1},
+        ],
+    )
     assert stats.compute(tmp_path, calls_path=cp)["totals"]["script_calls"] == 0
 
 
@@ -141,7 +214,18 @@ def test_env_dir_beats_default_location(tmp_path, monkeypatch):
     _w(logs / "scripting" / "calls.jsonl", [])
     env = tmp_path / "envdir"
     env.mkdir()
-    _w(env / "calls.jsonl", [{"ts": T0 + 10, "op": "tool", "name": "get_units", "via": "script:e", "turn": 1}])
+    _w(
+        env / "calls.jsonl",
+        [
+            {
+                "ts": T0 + 10,
+                "op": "tool",
+                "name": "get_units",
+                "via": "script:e",
+                "turn": 1,
+            }
+        ],
+    )
     monkeypatch.setenv("CIV_SCRIPTING_DIR", str(env))
     assert stats.compute(logs)["totals"]["script_calls"] == 1
     monkeypatch.delenv("CIV_SCRIPTING_DIR")
@@ -151,14 +235,20 @@ def test_env_dir_beats_default_location(tmp_path, monkeypatch):
 def test_turn_split_across_sessions_is_one_row(tmp_path):
     # A daemon restart mid-turn starts a new session; the gap between sessions
     # isn't model time, but both halves belong to the same turn.
-    _w(tmp_path / "log_g1_s1.jsonl", [
-        _row(T0 + 1, 5, "get_units", 1000),
-        _row(T0 + 4, 5, "get_cities", 1000),
-    ])
-    _w(tmp_path / "log_g1_s2.jsonl", [
-        _row(T0 + 100, 5, "get_units", 1000, session="s2"),
-        _row(T0 + 103, 5, "unit_action", 1000, session="s2"),
-    ])
+    _w(
+        tmp_path / "log_g1_s1.jsonl",
+        [
+            _row(T0 + 1, 5, "get_units", 1000),
+            _row(T0 + 4, 5, "get_cities", 1000),
+        ],
+    )
+    _w(
+        tmp_path / "log_g1_s2.jsonl",
+        [
+            _row(T0 + 100, 5, "get_units", 1000, session="s2"),
+            _row(T0 + 103, 5, "unit_action", 1000, session="s2"),
+        ],
+    )
     d = stats.compute(tmp_path)
     assert [t["turn"] for t in d["turns"]] == [5]
     t = d["turns"][0]

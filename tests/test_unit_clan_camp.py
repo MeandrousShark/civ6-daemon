@@ -65,7 +65,9 @@ def _run(
     return lines, [req[i] for i in range(1, len(req) + 1)]
 
 
-def test_disperse_on_a_camp_orders_the_disperse_command_and_reads_the_gold_before() -> None:
+def test_disperse_on_a_camp_orders_the_disperse_command_and_reads_the_gold_before() -> (
+    None
+):
     lines, requests = _run(disperse=True, gold=500)
     assert requests == [111]
     assert "OK:CLAN_SENT|UNIT_WARRIOR|40|10|500.00" in lines
@@ -94,7 +96,9 @@ def test_unit_on_a_tile_with_no_improvement_is_refused_without_an_order() -> Non
 def test_mode_off_is_refused_without_an_order() -> None:
     lines, requests = _run(mode_on=False)
     assert requests == []
-    assert any(l.startswith("ERR:MODE_OFF|Barbarian Clans mode is not active") for l in lines)
+    assert any(
+        l.startswith("ERR:MODE_OFF|Barbarian Clans mode is not active") for l in lines
+    )
 
 
 def test_zero_moves_is_refused_and_the_message_names_the_moves() -> None:
@@ -123,14 +127,22 @@ def test_game_refusal_with_moves_left_names_the_moves_too() -> None:
 
 def test_state_line_parses_to_the_camp_flag_and_gold() -> None:
     assert lq.parse_clan_state(["CLAN_STATE|1|530.00"]) == {"camp": True, "gold": 530.0}
-    assert lq.parse_clan_state(["CLAN_STATE|0|512.00"]) == {"camp": False, "gold": 512.0}
+    assert lq.parse_clan_state(["CLAN_STATE|0|512.00"]) == {
+        "camp": False,
+        "gold": 512.0,
+    }
     assert lq.parse_clan_state([]) is None
 
 
 class _ClanConn:
     """Returns the command's reply, then the readbacks in order (the default repeats once they run out)."""
 
-    def __init__(self, reply: list[str], readbacks: list[list[str]], default: list[str] | None = None) -> None:
+    def __init__(
+        self,
+        reply: list[str],
+        readbacks: list[list[str]],
+        default: list[str] | None = None,
+    ) -> None:
         self.reply = reply
         self.readbacks = list(readbacks)
         self.default = default or ["CLAN_STATE|1|500.00"]
@@ -151,21 +163,29 @@ SENT = ["OK:CLAN_SENT|UNIT_WARRIOR|40|10|500.00"]
 def test_disperse_with_the_camp_gone_is_reported_as_dispersed() -> None:
     conn = _ClanConn(SENT, [["CLAN_STATE|0|512.00"]])
     result = asyncio.run(GameState(conn).treat_clan_camp(7, disperse=True))  # type: ignore[arg-type]
-    assert result == "UNIT_WARRIOR at (40,10). CAMP DISPERSED. Gold 500.00 -> 512.00 (+12.00)."
+    assert (
+        result
+        == "UNIT_WARRIOR at (40,10). CAMP DISPERSED. Gold 500.00 -> 512.00 (+12.00)."
+    )
     assert "UNITCOMMAND_TREAT_WITH_CLAN_DISPERSE" in conn.writes[0]
 
 
 def test_disperse_with_the_camp_still_there_is_not_called_dispersed() -> None:
     conn = _ClanConn(SENT, [])
     result = asyncio.run(GameState(conn).treat_clan_camp(7, disperse=True))  # type: ignore[arg-type]
-    assert result.startswith("UNIT_WARRIOR at (40,10). ACCEPTED BUT THE CAMP IS STILL THERE after ~1s")
+    assert result.startswith(
+        "UNIT_WARRIOR at (40,10). ACCEPTED BUT THE CAMP IS STILL THERE after ~1s"
+    )
     assert "CAMP DISPERSED." not in result
 
 
 def test_raid_that_moves_the_gold_is_reported_with_the_change() -> None:
     conn = _ClanConn(SENT, [["CLAN_STATE|1|530.00"]])
     result = asyncio.run(GameState(conn).treat_clan_camp(7, disperse=False))  # type: ignore[arg-type]
-    assert result == "UNIT_WARRIOR at (40,10). RAIDED, camp still there. Gold 500.00 -> 530.00 (+30.00)."
+    assert (
+        result
+        == "UNIT_WARRIOR at (40,10). RAIDED, camp still there. Gold 500.00 -> 530.00 (+30.00)."
+    )
     assert "UNITCOMMAND_TREAT_WITH_CLAN_RAID" in conn.writes[0]
 
 
@@ -178,7 +198,9 @@ def test_raid_without_a_gold_change_says_so() -> None:
     )
 
 
-def test_unit_action_routes_the_two_camp_actions_to_disperse_and_raid(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unit_action_routes_the_two_camp_actions_to_disperse_and_raid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from civ_mcp import server
 
     calls: list[tuple[int, bool]] = []
@@ -205,7 +227,9 @@ def test_unit_action_routes_the_two_camp_actions_to_disperse_and_raid(monkeypatc
 
 def test_refused_order_passes_the_reason_through_and_reads_nothing_back() -> None:
     conn = _ClanConn(
-        ["ERR:NOT_ON_CAMP|UNIT_WARRIOR at (40,10) is not on a barbarian camp. Move it onto the camp first."],
+        [
+            "ERR:NOT_ON_CAMP|UNIT_WARRIOR at (40,10) is not on a barbarian camp. Move it onto the camp first."
+        ],
         [],
     )
     result = asyncio.run(GameState(conn).treat_clan_camp(7, disperse=True))  # type: ignore[arg-type]

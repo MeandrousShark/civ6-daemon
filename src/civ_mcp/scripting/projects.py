@@ -20,7 +20,9 @@ from typing import Any, Iterable
 # DLC/Expansion2/Data/Expansion2_Routes.xml:8): no unit covers more tiles per move.
 MIN_ROUTE_COST = 0.25
 _AFTER_RE = re.compile(r"->\s*(\d+)/(\d+)")
-NO_ROYAL_SOCIETY = "SKIP: no Royal Society (BUILDING_GOV_SCIENCE), builders can't dump into projects"
+NO_ROYAL_SOCIETY = (
+    "SKIP: no Royal Society (BUILDING_GOV_SCIENCE), builders can't dump into projects"
+)
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -100,7 +102,12 @@ def _estimates(
     for uid, t in order:
         if (uid, t) not in out:
             out[(uid, t)] = _arrival_turns(
-                civ.q("get_pathing_estimate", unit_index=uid % 65536, target_x=t[0], target_y=t[1])
+                civ.q(
+                    "get_pathing_estimate",
+                    unit_index=uid % 65536,
+                    target_x=t[0],
+                    target_y=t[1],
+                )
             )
     return out
 
@@ -138,7 +145,9 @@ def dump_projects(
     used: set[int] = set()
     if _get(data, "royal_society") is not True:
         if _get(data, "royal_society") is None:
-            return ["SKIP: could not confirm the Royal Society (BUILDING_GOV_SCIENCE)"], used
+            return [
+                "SKIP: could not confirm the Royal Society (BUILDING_GOV_SCIENCE)"
+            ], used
         return [NO_ROYAL_SOCIETY], used
     sites = list(_get(data, "sites") or [])
     if not sites:
@@ -153,7 +162,9 @@ def dump_projects(
     for site in sites:
         cid = int(_get(site, "city_id"))
         if _get(site, "x") is None:
-            status[cid] = f"{pre}SKIP {_label(site)}: {_get(site, 'note') or 'no district tile'}"
+            status[cid] = (
+                f"{pre}SKIP {_label(site)}: {_get(site, 'note') or 'no district tile'}"
+            )
             continue
         tile = (int(_get(site, "x")), int(_get(site, "y")))
         taken.add(tile)
@@ -163,9 +174,13 @@ def dump_projects(
             used.add(uid)
             assigned[cid] = uid
             if (_get(on, "moves") or 0) <= 0:
-                status[cid] = f"{pre}WAITING {_label(site)}: builder {uid} on the district, no moves left"
+                status[cid] = (
+                    f"{pre}WAITING {_label(site)}: builder {uid} on the district, no moves left"
+                )
             elif dry_run:
-                status[cid] = f"PLAN DUMP {_label(site)}: builder {uid} is on the district"
+                status[cid] = (
+                    f"PLAN DUMP {_label(site)}: builder {uid} is on the district"
+                )
             else:
                 status[cid] = ""
             continue
@@ -179,14 +194,18 @@ def dump_projects(
         tile = (int(_get(site, "x")), int(_get(site, "y")))
         staging = _blocked(site, skip)
         targets = (
-            [(int(x), int(y)) for x, y in _get(site, "free_adjacent") or []] if staging else [tile]
+            [(int(x), int(y)) for x, y in _get(site, "free_adjacent") or []]
+            if staging
+            else [tile]
         )
         if staging:
             # Our builder already on a staging tile of this city stays there
             for st in _get(site, "staged") or []:
                 uid = int(_get(st, "unit_id"))
                 if uid not in skip and uid not in used:
-                    cands.append((0, 1, cid, uid, (int(_get(st, "x")), int(_get(st, "y")))))
+                    cands.append(
+                        (0, 1, cid, uid, (int(_get(st, "x")), int(_get(st, "y"))))
+                    )
         dist = {int(k): int(v) for k, v in (_get(site, "distances") or {}).items()}
         for uid, b in builders.items():
             if uid in used or uid in skip or (_get(b, "moves") or 0) <= 0:
@@ -229,24 +248,35 @@ def dump_projects(
                 "next to the district until it clears"
             )
         elif turns == 0:
-            status[cid] = f"{pre}WAITING {_label(site)}: builder {uid} already on {where}"
+            status[cid] = (
+                f"{pre}WAITING {_label(site)}: builder {uid} already on {where}"
+            )
         elif dry_run:
-            status[cid] = f"PLAN MARCH {_label(site)}: builder {uid} -> {where}, {_eta(turns)}"
+            status[cid] = (
+                f"PLAN MARCH {_label(site)}: builder {uid} -> {where}, {_eta(turns)}"
+            )
         else:
-            res = civ.tool("unit_action", unit_id=uid, action="move", target_x=t[0], target_y=t[1])
+            res = civ.tool(
+                "unit_action", unit_id=uid, action="move", target_x=t[0], target_y=t[1]
+            )
             head = _head(res)
             if head.startswith("Error"):
                 status[cid] = f"FAIL {_label(site)}: builder {uid} move to {t} ({head})"
             elif "|BLOCKED" in str(res):
-                status[cid] = f"BLOCKED {_label(site)}: builder {uid} could not move to {t} ({head})"
+                status[cid] = (
+                    f"BLOCKED {_label(site)}: builder {uid} could not move to {t} ({head})"
+                )
             else:
                 moved.append((cid, uid))
-                status[cid] = f"MARCHING {_label(site)}: builder {uid} -> {where}, {_eta(turns)}"
+                status[cid] = (
+                    f"MARCHING {_label(site)}: builder {uid} -> {where}, {_eta(turns)}"
+                )
 
     for site in open_sites:
         cid = int(_get(site, "city_id"))
         status.setdefault(
-            cid, f"{pre}NONE {_label(site)}: no builder with charges within {max_turns} turn(s)"
+            cid,
+            f"{pre}NONE {_label(site)}: no builder with charges within {max_turns} turn(s)",
         )
 
     dumps: list[str] = []
@@ -266,5 +296,9 @@ def dump_projects(
             dumped.add(uid)
             dumps.append(_dump(civ, by_id.get(cid, site), uid))
 
-    lines = [status[int(_get(s, "city_id"))] for s in sites if status.get(int(_get(s, "city_id")))]
+    lines = [
+        status[int(_get(s, "city_id"))]
+        for s in sites
+        if status.get(int(_get(s, "city_id")))
+    ]
     return lines + dumps, used

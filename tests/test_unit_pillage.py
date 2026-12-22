@@ -83,7 +83,9 @@ def _run(
 def test_pillage_orders_the_operation_and_reports_the_readings_from_before() -> None:
     lines, requests = _run()
     assert requests == ["pil"]
-    sent = lq.parse_pillage_sent(next(l for l in lines if l.startswith("OK:PILLAGE_SENT|"))[3:])
+    sent = lq.parse_pillage_sent(
+        next(l for l in lines if l.startswith("OK:PILLAGE_SENT|"))[3:]
+    )
     assert sent == {
         "unit": "UNIT_TANK",
         "target": "IMPROVEMENT_FARM",
@@ -103,7 +105,10 @@ def test_pillage_orders_the_operation_and_reports_the_readings_from_before() -> 
 def test_district_tile_names_the_district_as_the_target() -> None:
     lines, requests = _run(improvement=-1, district=9)
     assert requests == ["pil"]
-    assert any(l.startswith("OK:PILLAGE_SENT|UNIT_TANK|DISTRICT_HOLY_SITE|40|10|") for l in lines)
+    assert any(
+        l.startswith("OK:PILLAGE_SENT|UNIT_TANK|DISTRICT_HOLY_SITE|40|10|")
+        for l in lines
+    )
 
 
 def test_empty_tile_is_refused_without_an_order() -> None:
@@ -124,13 +129,17 @@ def test_game_refusal_is_passed_on_with_the_target_named() -> None:
     lines, requests = _run(can_pillage=False)
     assert requests == []
     assert any(
-        l.startswith("ERR:CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)")
+        l.startswith(
+            "ERR:CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)"
+        )
         for l in lines
     )
 
 
 def test_readback_line_parses_to_flags_hp_moves_and_yields() -> None:
-    state = lq.parse_pillage_state(["PILLAGE_STATE|1|1|0|90.00|100.00|2.00|510.00|22.00|130.00"])
+    state = lq.parse_pillage_state(
+        ["PILLAGE_STATE|1|1|0|90.00|100.00|2.00|510.00|22.00|130.00"]
+    )
     assert state == {
         "alive": True,
         "imp_pillaged": True,
@@ -163,7 +172,9 @@ class _PillageConn:
         return []
 
 
-SENT = "OK:PILLAGE_SENT|UNIT_TANK|IMPROVEMENT_FARM|40|10|100|100|4|500.00|20.00|120.50|0|0"
+SENT = (
+    "OK:PILLAGE_SENT|UNIT_TANK|IMPROVEMENT_FARM|40|10|100|100|4|500.00|20.00|120.50|0|0"
+)
 
 
 def test_pillage_that_flips_the_flag_is_reported_with_the_yield_changes() -> None:
@@ -186,7 +197,13 @@ def test_order_accepted_but_tile_still_unpillaged_says_so() -> None:
 
 
 def test_refused_order_returns_the_game_reason_and_no_readback() -> None:
-    conn = _PillageConn(["ERR:CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)."], [])
+    conn = _PillageConn(
+        ["ERR:CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)."],
+        [],
+    )
     result = asyncio.run(GameState(conn).pillage_unit(7))  # type: ignore[arg-type]
-    assert result == "Error: CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)."
+    assert (
+        result
+        == "Error: CANNOT_PILLAGE|The game refuses to pillage IMPROVEMENT_FARM at (40,10)."
+    )
     assert not any("PILLAGE_STATE" in w for w in conn.writes)

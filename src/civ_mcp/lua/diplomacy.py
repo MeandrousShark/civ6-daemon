@@ -755,7 +755,9 @@ print("{SENTINEL}")
 
 def parse_close_diplomacy_view(lines: list[str]) -> str:
     """Summarise ``DAV|`` lines from the close builders, e.g. ``CLOSED|lock_before=3|...``."""
-    status = [l[4:] for l in lines if l.startswith("DAV|") and not l.startswith("DAV|STATE|")]
+    status = [
+        l[4:] for l in lines if l.startswith("DAV|") and not l.startswith("DAV|STATE|")
+    ]
     state = [l[4:] for l in lines if l.startswith("DAV|STATE|")]
     if not status:
         return "UNKNOWN" + (f" ({state[0]})" if state else "")
@@ -1225,9 +1227,16 @@ DIPLO_ACTIONS = (
     "MAKE_ALLIANCE",
     *(f"DECLARE_{war}" for war in WAR_TYPES),
 )
-DIPLO_ACTION_ALIASES = {"DELEGATION": "DIPLOMATIC_DELEGATION", "EMBASSY": "RESIDENT_EMBASSY"}
+DIPLO_ACTION_ALIASES = {
+    "DELEGATION": "DIPLOMATIC_DELEGATION",
+    "EMBASSY": "RESIDENT_EMBASSY",
+}
 # Actions whose acceptance is read back after the send (see diplo_action_verdict).
-VERIFIED_DIPLO_ACTIONS = ("DIPLOMATIC_DELEGATION", "RESIDENT_EMBASSY", "DECLARE_FRIENDSHIP")
+VERIFIED_DIPLO_ACTIONS = (
+    "DIPLOMATIC_DELEGATION",
+    "RESIDENT_EMBASSY",
+    "DECLARE_FRIENDSHIP",
+)
 _DIPLO_GOLD_COST = {"DIPLOMATIC_DELEGATION": 25, "RESIDENT_EMBASSY": 50}
 _DIPLO_NOUN = {
     "DIPLOMATIC_DELEGATION": "delegation",
@@ -1778,8 +1787,16 @@ def parse_nuke_watch(lines: list[str]) -> dict:
     """NW* lines -> JSON-safe dict. ``ok`` is False unless the fallout scan
     finished cleanly; such a result must not become a baseline."""
     out: dict = {
-        "ok": False, "me": None, "map": None, "wmd": {}, "civs": [], "wars": [],
-        "revealed": None, "fallout": [], "cities": [], "plants": [],
+        "ok": False,
+        "me": None,
+        "map": None,
+        "wmd": {},
+        "civs": [],
+        "wars": [],
+        "revealed": None,
+        "fallout": [],
+        "cities": [],
+        "plants": [],
     }
     done = failed = False
     for line in lines:
@@ -1819,7 +1836,10 @@ def parse_nuke_watch(lines: list[str]) -> dict:
         except ValueError:
             failed = True
     out["ok"] = (
-        done and not failed and out["me"] is not None and out["revealed"] is not None
+        done
+        and not failed
+        and out["me"] is not None
+        and out["revealed"] is not None
         and out["map"] is not None
     )
     return out

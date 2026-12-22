@@ -221,10 +221,13 @@ def classify(
             if best is None or d < best:
                 best, city, owner, owner_id = d, row[3], row[4], row[0]
         near = [
-            p for p in plants if hex_distance((cx, cy), (p[1], p[2]), map_info) <= PLANT_RANGE
+            p
+            for p in plants
+            if hex_distance((cx, cy), (p[1], p[2]), map_info) <= PLANT_RANGE
         ]
         noted = any(
-            n is None or hex_distance((cx, cy), n, map_info) <= PLANT_RANGE for n in notes
+            n is None or hex_distance((cx, cy), n, map_info) <= PLANT_RANGE
+            for n in notes
         )
         our_tiles = sum(1 for t in group if me is not None and owners[t] == me)
         # Accident evidence beats a stock drop.
@@ -258,7 +261,9 @@ def classify(
     return events
 
 
-def detect_strikes(prev: dict | None, cur: dict | None, notifications=None) -> list[dict]:
+def detect_strikes(
+    prev: dict | None, cur: dict | None, notifications=None
+) -> list[dict]:
     """Only the blasts that get the siren."""
     return [e for e in classify(prev, cur, notifications) if e["class"] == "nuke"]
 
@@ -291,7 +296,9 @@ def strike_line(e: dict) -> str:
 
 def event_line(e: dict) -> str:
     """One-line text for accident / unexplained blasts."""
-    where = f"near {e['city']} ({e['owner']}) at ({e['x']},{e['y']}): {e['tiles']} tiles"
+    where = (
+        f"near {e['city']} ({e['owner']}) at ({e['x']},{e['y']}): {e['tiles']} tiles"
+    )
     if e["class"] == "accident":
         conf = ", confirmed by notification" if e["confirmed"] else ""
         plant = f", plant at ({e['plant'][1]},{e['plant'][2]})" if e["plant"] else ""
@@ -316,7 +323,8 @@ def banner_lines(strikes: list[dict], watch: dict | None) -> list[str]:
 def war_pairs(watch: dict | None) -> list[str]:
     names = {c["player_id"]: c["name"] for c in (watch or {}).get("civs") or []}
     return [
-        f"{names.get(i, i)}-{names.get(j, j)}" for i, j in (watch or {}).get("wars") or []
+        f"{names.get(i, i)}-{names.get(j, j)}"
+        for i, j in (watch or {}).get("wars") or []
     ]
 
 

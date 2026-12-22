@@ -205,7 +205,10 @@ def test_no_submit_only_sends_votes() -> None:
 def test_missing_eligible_votes_are_listed_and_nothing_is_sent() -> None:
     lines, ops, actions = _vote([(3, 4, 1)])
     assert lines[0].startswith("ERR:MISSING_VOTES")
-    assert "sender=1 target=2 (Nuke)" in lines[0] and "sender=1 target=0 (Nuke)" in lines[0]
+    assert (
+        "sender=1 target=2 (Nuke)" in lines[0]
+        and "sender=1 target=0 (Nuke)" in lines[0]
+    )
     assert "sender=3" not in lines[0]
     assert ops == [] and actions == []
 
@@ -219,7 +222,9 @@ def test_empty_ballot_is_fine_when_nothing_is_eligible() -> None:
 
 def test_hostile_up_vote_needs_confirm_war() -> None:
     lines, ops, actions = _vote(_ballot(p1_2=2))
-    assert lines[0].startswith("ERR:WAR_NOT_CONFIRMED") and "WAR with player 2" in lines[0]
+    assert (
+        lines[0].startswith("ERR:WAR_NOT_CONFIRMED") and "WAR with player 2" in lines[0]
+    )
     assert ops == [] and actions == []
     lines, ops, _ = _vote(_ballot(p1_2=2), confirm_war=True)
     assert lines[0].startswith("OK:SPECIAL_VOTES")
@@ -237,10 +242,14 @@ def test_unreadable_emergency_terms_fail_closed() -> None:
     assert lines[0].startswith("ERR:WAR_NOT_CONFIRMED")
     assert "could not confirm emergency terms; treat as war" in lines[0].lower()
     assert ops == []
-    lines, ops, _ = _vote(_ballot(), confirm_war=True, extra="GameInfo.Emergencies_XP2 = nil")
+    lines, ops, _ = _vote(
+        _ballot(), confirm_war=True, extra="GameInfo.Emergencies_XP2 = nil"
+    )
     assert lines[0].startswith("OK:SPECIAL_VOTES")
     # Hostile flag missing (nil) is unknown too, not "no"
-    lines, _, _ = _vote(_ballot(), extra="GameInfo.Emergencies_XP2.EMERGENCY_SEND_AID = {}")
+    lines, _, _ = _vote(
+        _ballot(), extra="GameInfo.Emergencies_XP2.EMERGENCY_SEND_AID = {}"
+    )
     assert lines[0].startswith("ERR:WAR_NOT_CONFIRMED")
 
 
@@ -257,12 +266,13 @@ def test_missing_vote_cost_is_an_error_not_free() -> None:
 
 def test_unknown_voting_restriction_is_refused() -> None:
     lines, ops, _ = _vote(_ballot(), extra="GameInfo.VotingBlockers = {}")
-    assert lines[0].startswith("ERR:VOTE_BLOCKED") and "Unknown voting restriction" in lines[0]
+    assert (
+        lines[0].startswith("ERR:VOTE_BLOCKED")
+        and "Unknown voting restriction" in lines[0]
+    )
     assert ops == []
     # Also when the ballot skips that proposal
-    lines, ops, _ = _vote(
-        [(1, 2, -1), (3, 4, 1)], extra="GameInfo.VotingBlockers = {}"
-    )
+    lines, ops, _ = _vote([(1, 2, -1), (3, 4, 1)], extra="GameInfo.VotingBlockers = {}")
     assert "Unknown voting restriction" in lines[0] and ops == []
 
 
@@ -274,7 +284,9 @@ def test_blocked_direction_is_refused_before_anything_is_sent() -> None:
 
 def test_refuses_unknown_proposal_cost_and_wrong_session() -> None:
     assert _vote([(5, 5, 1)])[0][0].startswith("ERR:NO_PROPOSAL")
-    assert _vote(_ballot(p3_4=3), extra="FAVOR = 10")[0][0].startswith("ERR:NOT_ENOUGH_FAVOR")
+    assert _vote(_ballot(p3_4=3), extra="FAVOR = 10")[0][0].startswith(
+        "ERR:NOT_ENOUGH_FAVOR"
+    )
     assert _vote(_ballot(p3_4=9))[0][0].startswith("ERR:TOO_MANY_VOTES")
     lines, ops, _ = _vote(_ballot(), extra='SEGMENT = "H:TURNSEG_WORLDCONGRESS_1"')
     assert lines[0].startswith("ERR:NOT_SPECIAL_SESSION") and ops == []
@@ -298,7 +310,9 @@ def test_nil_sender_uses_one_key_for_display_and_vote() -> None:
     st = _status(NIL_SENDER)
     aid = next(p for p in st.proposals if p.target_id == 4)
     assert aid.sender_id == -1
-    lines, ops, _ = _vote([(1, 2, -1), (1, 0, -1), (aid.sender_id, 4, 1)], extra=NIL_SENDER)
+    lines, ops, _ = _vote(
+        [(1, 2, -1), (1, 0, -1), (aid.sender_id, 4, 1)], extra=NIL_SENDER
+    )
     assert lines[0].startswith("OK:SPECIAL_VOTES")
     # Like the popup, a missing sender goes out as nil, not -1
     sent = next(o for o in ops if o.get("p2") == 4)
@@ -313,7 +327,10 @@ def test_vote_input_validation() -> None:
         "x",
         [{"sender": 1, "target": 2}],
         [{"sender": 1, "target": 2, "votes": 0}],
-        [{"sender": 1, "target": 2, "votes": 1}, {"sender": 1, "target": 2, "votes": 2}],
+        [
+            {"sender": 1, "target": 2, "votes": 1},
+            {"sender": 1, "target": 2, "votes": 2},
+        ],
     ):
         with pytest.raises(ValueError):
             lq.normalize_special_votes(bad)
@@ -442,7 +459,10 @@ def test_gate_ignores_zero_resolution_session() -> None:
 def test_first_blocker_lua_and_hint() -> None:
     lua, lines = _rt()
     lua.execute(lq.build_first_end_turn_blocker())
-    assert lq.parse_first_end_turn_blocker(lines) == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"
+    assert (
+        lq.parse_first_end_turn_blocker(lines)
+        == "ENDTURN_BLOCKING_WORLD_CONGRESS_SESSION"
+    )
     lua, lines = _rt("BLOCKED = false")
     lua.execute(lq.build_first_end_turn_blocker())
     assert lq.parse_first_end_turn_blocker(lines) is None
@@ -450,7 +470,12 @@ def test_first_blocker_lua_and_hint() -> None:
     gs = FakeStatusGS(None, writes=[["FIRST_BLOCKER|ENDTURN_BLOCKING_UNITS"]])
     hint = asyncio.run(_first_blocker_hint(gs))  # type: ignore[arg-type]
     assert "Units" in hint and "skip" in hint.lower()
-    assert asyncio.run(_first_blocker_hint(FakeStatusGS(None, writes=[["FIRST_BLOCKER|"]]))) == ""  # type: ignore[arg-type]
+    assert (
+        asyncio.run(
+            _first_blocker_hint(FakeStatusGS(None, writes=[["FIRST_BLOCKER|"]]))
+        )
+        == ""
+    )  # type: ignore[arg-type]
 
 
 # --- regular-session gate ---------------------------------------------------
@@ -624,7 +649,9 @@ CAT_COST = (
 def test_category_favor_cost_overrides_the_session_table() -> None:
     # The session table prices 3 votes at 18; the category table says 70
     lines, ops, _ = _vote(_ballot(p3_4=3), extra=CAT_COST)
-    assert lines[0].startswith("ERR:NOT_ENOUGH_FAVOR") and "70" in lines[0] and ops == []
+    assert (
+        lines[0].startswith("ERR:NOT_ENOUGH_FAVOR") and "70" in lines[0] and ops == []
+    )
     lines, _, _ = _vote(_ballot(p3_4=3), extra=CAT_COST + "FAVOR = 100")
     assert lines[0] == "OK:SPECIAL_VOTES|3|70|100|1"
     # The category MaxVotes applies too

@@ -152,7 +152,10 @@ def _has(lines: list[str], prefix: str) -> bool:
 def test_melee_preview_returns_the_target_and_requests_nothing() -> None:
     lines, requests = _run(preview=True)
     assert requests == []
-    assert "OK:ATTACK_PREVIEW|MELEE_ATTACK|target:UNIT_SPEARMAN at (6,4)|enemy HP:100/100|your HP:100|from:5,4" in lines
+    assert (
+        "OK:ATTACK_PREVIEW|MELEE_ATTACK|target:UNIT_SPEARMAN at (6,4)|enemy HP:100/100|your HP:100|from:5,4"
+        in lines
+    )
 
 
 def test_melee_attack_without_preview_still_requests_the_move_attack() -> None:
@@ -164,7 +167,10 @@ def test_melee_attack_without_preview_still_requests_the_move_attack() -> None:
 def test_ranged_preview_returns_the_target_and_requests_nothing() -> None:
     lines, requests = _run(unit_type=ARCHER, ranged=True, preview=True)
     assert requests == []
-    assert "OK:ATTACK_PREVIEW|RANGE_ATTACK|target:UNIT_SPEARMAN at (6,4)|enemy HP:100/100|your HP:100|from:5,4" in lines
+    assert (
+        "OK:ATTACK_PREVIEW|RANGE_ATTACK|target:UNIT_SPEARMAN at (6,4)|enemy HP:100/100|your HP:100|from:5,4"
+        in lines
+    )
 
 
 def test_ranged_attack_without_preview_still_requests_the_ranged_operation() -> None:
@@ -196,9 +202,13 @@ def test_preview_still_runs_the_pre_checks_and_refuses_as_the_attack_would() -> 
 
 
 def test_theological_preview_requests_nothing() -> None:
-    lines, requests = theological_run(lambda u, x, y: lq.build_attack_unit(u, x, y, True))
+    lines, requests = theological_run(
+        lambda u, x, y: lq.build_attack_unit(u, x, y, True)
+    )
     assert requests == []
-    assert _has(lines, "OK:ATTACK_PREVIEW|THEOLOGICAL_ATTACK|target:UNIT_APOSTLE at (6,4)")
+    assert _has(
+        lines, "OK:ATTACK_PREVIEW|THEOLOGICAL_ATTACK|target:UNIT_APOSTLE at (6,4)"
+    )
 
 
 def _preview_builder(monkeypatch) -> None:
@@ -211,7 +221,9 @@ def test_melee_preview_on_an_empty_enemy_city_requests_nothing(monkeypatch) -> N
     lines, requests = empty_city._run((5, 4), empty_city.MAN_AT_ARMS)
     assert requests == []
     preview = next(l for l in lines if l.startswith("OK:ATTACK_PREVIEW|"))
-    assert preview.startswith("OK:ATTACK_PREVIEW|MELEE_ATTACK|target:CITY_CENTER (TARSUS) at (6,4)|enemy HP:150/200")
+    assert preview.startswith(
+        "OK:ATTACK_PREVIEW|MELEE_ATTACK|target:CITY_CENTER (TARSUS) at (6,4)|enemy HP:150/200"
+    )
     assert preview.endswith("|city_owner:2")
 
 
@@ -220,7 +232,9 @@ def test_ranged_preview_on_an_empty_enemy_city_requests_nothing(monkeypatch) -> 
     lines, requests = empty_city._run((4, 4), empty_city.ARCHER, can_range=True)
     assert requests == []
     preview = next(l for l in lines if l.startswith("OK:ATTACK_PREVIEW|"))
-    assert preview.startswith("OK:ATTACK_PREVIEW|RANGE_ATTACK|target:CITY_CENTER (TARSUS) at (6,4)|enemy HP:150/200")
+    assert preview.startswith(
+        "OK:ATTACK_PREVIEW|RANGE_ATTACK|target:CITY_CENTER (TARSUS) at (6,4)|enemy HP:150/200"
+    )
 
 
 # --- GameState: estimate plus the preview line --------------------------------------
@@ -254,7 +268,9 @@ def _gs(conn: _Conn, monkeypatch: pytest.MonkeyPatch) -> tuple[GameState, list[s
     return gs, popups
 
 
-def test_attack_unit_preview_shows_the_estimate_and_ends_with_the_marker(monkeypatch) -> None:
+def test_attack_unit_preview_shows_the_estimate_and_ends_with_the_marker(
+    monkeypatch,
+) -> None:
     conn = _Conn([PREVIEW_LINE])
     gs, popups = _gs(conn, monkeypatch)
     out = asyncio.run(gs.attack_unit(1, 6, 4, preview=True))
@@ -266,7 +282,9 @@ def test_attack_unit_preview_shows_the_estimate_and_ends_with_the_marker(monkeyp
     assert len(conn.writes) == 2 and "local previewOnly = true" in conn.writes[1]
 
 
-def test_attack_unit_without_preview_dismisses_popups_and_sends_a_real_attack(monkeypatch) -> None:
+def test_attack_unit_without_preview_dismisses_popups_and_sends_a_real_attack(
+    monkeypatch,
+) -> None:
     conn = _Conn(["ERR:NO_ENEMY|No hostile unit at (6,4)"])
     gs, popups = _gs(conn, monkeypatch)
     out = asyncio.run(gs.attack_unit(1, 6, 4))
@@ -275,7 +293,9 @@ def test_attack_unit_without_preview_dismisses_popups_and_sends_a_real_attack(mo
     assert "PREVIEW" not in out
 
 
-def test_attack_unit_preview_refusal_passes_through_without_the_marker(monkeypatch) -> None:
+def test_attack_unit_preview_refusal_passes_through_without_the_marker(
+    monkeypatch,
+) -> None:
     conn = _Conn(["ERR:ATTACK_BLOCKED|Cannot attack UNIT_SPEARMAN at (6,4)."])
     gs, _ = _gs(conn, monkeypatch)
     out = asyncio.run(gs.attack_unit(1, 6, 4, preview=True))
@@ -308,11 +328,15 @@ def _patch_server(monkeypatch, calls: list, pushes: list) -> None:
     monkeypatch.setattr(server, "_logged", _logged)
 
 
-def test_unit_action_preview_attack_is_passed_to_the_game_without_camera_push(monkeypatch) -> None:
+def test_unit_action_preview_attack_is_passed_to_the_game_without_camera_push(
+    monkeypatch,
+) -> None:
     calls: list = []
     pushes: list = []
     _patch_server(monkeypatch, calls, pushes)
-    out = asyncio.run(server.unit_action(None, 65562, "attack", target_x=6, target_y=4, preview=True))
+    out = asyncio.run(
+        server.unit_action(None, 65562, "attack", target_x=6, target_y=4, preview=True)
+    )
     assert out == "attack result"
     assert calls == [("attack", 26, 6, 4, True)]
     assert pushes == []
@@ -331,7 +355,9 @@ def test_unit_action_preview_on_move_is_refused_and_moves_nothing(monkeypatch) -
     calls: list = []
     pushes: list = []
     _patch_server(monkeypatch, calls, pushes)
-    out = asyncio.run(server.unit_action(None, 65562, "move", target_x=6, target_y=4, preview=True))
+    out = asyncio.run(
+        server.unit_action(None, 65562, "move", target_x=6, target_y=4, preview=True)
+    )
     assert out == "ERR:PREVIEW_ATTACK_ONLY|preview only applies to action=attack"
     assert calls == [] and pushes == []
 
@@ -340,13 +366,21 @@ def test_unit_action_preview_on_move_is_refused_and_moves_nothing(monkeypatch) -
 
 
 def test_cli_preview_true_is_coerced_to_a_bool_for_the_real_tool() -> None:
-    tool = next(t for t in server.mcp._tool_manager.list_tools() if t.name == "unit_action")
-    raw = parse_kv(["unit_id=65562", "action=attack", "target_x=6", "target_y=4", "preview=true"])
+    tool = next(
+        t for t in server.mcp._tool_manager.list_tools() if t.name == "unit_action"
+    )
+    raw = parse_kv(
+        ["unit_id=65562", "action=attack", "target_x=6", "target_y=4", "preview=true"]
+    )
     out = coerce_params(tool.fn, raw)
     assert out["preview"] is True and out["target_x"] == 6
-    off = coerce_params(tool.fn, parse_kv(["unit_id=1", "action=attack", "preview=false"]))
+    off = coerce_params(
+        tool.fn, parse_kv(["unit_id=1", "action=attack", "preview=false"])
+    )
     assert off["preview"] is False
-    assert "preview" not in coerce_params(tool.fn, parse_kv(["unit_id=1", "action=attack"]))
+    assert "preview" not in coerce_params(
+        tool.fn, parse_kv(["unit_id=1", "action=attack"])
+    )
 
 
 @pytest.mark.parametrize(
@@ -383,7 +417,10 @@ def test_dry_run_runs_a_preview_attack_and_still_records_the_rest(tmp_path) -> N
     app = FakeApp()
     calls: list = []
     disp = Dispatcher(
-        app, _preview_tools(calls), calls_file=tmp_path / "calls.jsonl", heartbeat_module=app.heartbeat
+        app,
+        _preview_tools(calls),
+        calls_file=tmp_path / "calls.jsonl",
+        heartbeat_module=app.heartbeat,
     )
     st = ConnState()
 
@@ -391,12 +428,19 @@ def test_dry_run_runs_a_preview_attack_and_still_records_the_rest(tmp_path) -> N
         return asyncio.run(disp.handle(req("tool", name=name, params=params), st))
 
     asyncio.run(disp.handle(req("begin_script", run_id="t", dry_run=True), st))
-    preview = tool("unit_action", unit_id=5, action="attack", target_x=6, target_y=4, preview=True)
+    preview = tool(
+        "unit_action", unit_id=5, action="attack", target_x=6, target_y=4, preview=True
+    )
     attack = tool("unit_action", unit_id=5, action="attack", target_x=6, target_y=4)
-    move = tool("unit_action", unit_id=5, action="move", target_x=6, target_y=4, preview=True)
+    move = tool(
+        "unit_action", unit_id=5, action="move", target_x=6, target_y=4, preview=True
+    )
     assert preview["result"] == "ran attack preview=True"
     assert attack["result"].startswith("DRY-RUN: would call unit_action(")
     assert move["result"].startswith("DRY-RUN: would call unit_action(")
     assert calls == [("attack", True)]
     summary = asyncio.run(disp.handle(req("end_script"), st))["result"]
-    assert [c["params"]["action"] for c in summary["dry_run_calls"]] == ["attack", "move"]
+    assert [c["params"]["action"] for c in summary["dry_run_calls"]] == [
+        "attack",
+        "move",
+    ]

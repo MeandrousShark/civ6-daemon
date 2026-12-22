@@ -205,7 +205,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         started = True
         try:
             runpy.run_path(
-                str(path), init_globals={"civ": civ, "Abort": Abort}, run_name="__main__"
+                str(path),
+                init_globals={"civ": civ, "Abort": Abort},
+                run_name="__main__",
             )
         except (Abort, RailsRefused) as e:
             civ.aborted.append({"label": "script", "error": str(e)})
@@ -276,14 +278,22 @@ def cmd_plan(args: argparse.Namespace) -> int:
 
 def _is_valid_add(rest: list[str]) -> bool:
     """True for `add ID ...` with at least one integer id (so bad input creates no plan)."""
-    return bool(rest) and rest[0] == "add" and len(rest) > 1 and all(x.lstrip("-").isdigit() for x in rest[1:])
+    return (
+        bool(rest)
+        and rest[0] == "add"
+        and len(rest) > 1
+        and all(x.lstrip("-").isdigit() for x in rest[1:])
+    )
 
 
 def _plan_user_units(plan: Any, rest: list[str]) -> int:
     """`civ plan user-units [list|add|remove] [ID ...]`."""
     verb = rest[0] if rest else "list"
     if verb not in ("list", "add", "remove"):
-        print(f"usage: civ plan user-units [list|add|remove] [ID ...], got {verb!r}", file=sys.stderr)
+        print(
+            f"usage: civ plan user-units [list|add|remove] [ID ...], got {verb!r}",
+            file=sys.stderr,
+        )
         return 2
     try:
         ids = [int(x) for x in rest[1:]]
@@ -333,7 +343,9 @@ def cmd_dump_projects(args: argparse.Namespace) -> int:
     civ = _civ()
     plan = _strict_plan(civ.identity()["game_id"])
     keep_off = set(plan.user_units) | {int(k) for k in plan.unit_orders}
-    civ.begin_script(dry_run=args.dry_run, run_id=f"dump-projects-{int(time.time() * 1000)}")
+    civ.begin_script(
+        dry_run=args.dry_run, run_id=f"dump-projects-{int(time.time() * 1000)}"
+    )
     lines: list[str] = []
     try:
         lines, _ = projects.dump_projects(
@@ -349,9 +361,7 @@ def cmd_dump_projects(args: argparse.Namespace) -> int:
 def cmd_orders(args: argparse.Namespace) -> int:
     civ = _civ()
     orders, plan = _load_plan(civ)
-    civ.begin_script(
-        dry_run=args.dry_run, run_id=f"orders-{int(time.time() * 1000)}"
-    )
+    civ.begin_script(dry_run=args.dry_run, run_id=f"orders-{int(time.time() * 1000)}")
     lines: list[str] = []
     try:
         report = civ.snapshot()
@@ -422,7 +432,9 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("lua", help="run Lua (GameCore, read-only by default)")
     s.add_argument("code")
     s.add_argument("--ingame", action="store_true", help="InGame context")
-    s.add_argument("--write", action="store_true", help="allow writes (implies --ingame)")
+    s.add_argument(
+        "--write", action="store_true", help="allow writes (implies --ingame)"
+    )
     s.set_defaults(fn=cmd_lua)
 
     s = sub.add_parser("snapshot", help="turn snapshot report")
@@ -440,19 +452,31 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("plan", help="show or init the plan file, or edit user units")
     s.add_argument(
-        "action", nargs="?", default="show", choices=["show", "path", "init", "user-units"]
+        "action",
+        nargs="?",
+        default="show",
+        choices=["show", "path", "init", "user-units"],
     )
-    s.add_argument("rest", nargs="*", help="user-units: list | add ID... | remove ID...")
+    s.add_argument(
+        "rest", nargs="*", help="user-units: list | add ID... | remove ID..."
+    )
     s.set_defaults(fn=cmd_plan)
 
-    s = sub.add_parser("skip", help="skip every unit with moves left, except user units")
-    s.add_argument("--exclude", type=int, nargs="*", help="more unit ids to leave alone")
+    s = sub.add_parser(
+        "skip", help="skip every unit with moves left, except user units"
+    )
+    s.add_argument(
+        "--exclude", type=int, nargs="*", help="more unit ids to leave alone"
+    )
     s.set_defaults(fn=cmd_skip)
 
     s = sub.add_parser(
-        "dump-projects", help="march builders to project districts and dump their charges"
+        "dump-projects",
+        help="march builders to project districts and dump their charges",
     )
-    s.add_argument("--dry-run", action="store_true", help="print the plan, send nothing")
+    s.add_argument(
+        "--dry-run", action="store_true", help="print the plan, send nothing"
+    )
     s.add_argument("--max-turns", type=int, default=2, help="pathing limit (default 2)")
     s.set_defaults(fn=cmd_dump_projects)
 
@@ -467,9 +491,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--game")
     s.add_argument("--last", type=int)
     s.add_argument("--tokens", action="store_true", help="per-turn token usage report")
-    s.add_argument("--transcripts", type=Path, help="Claude transcripts dir (with --tokens)")
-    s.add_argument("--codex-logs", type=Path, help="codex-agent log dir (with --tokens)")
-    s.add_argument("--gemini-logs", type=Path, help="gemini-agent log dir (with --tokens)")
+    s.add_argument(
+        "--transcripts", type=Path, help="Claude transcripts dir (with --tokens)"
+    )
+    s.add_argument(
+        "--codex-logs", type=Path, help="codex-agent log dir (with --tokens)"
+    )
+    s.add_argument(
+        "--gemini-logs", type=Path, help="gemini-agent log dir (with --tokens)"
+    )
     s.set_defaults(fn=cmd_stats)
     return p
 

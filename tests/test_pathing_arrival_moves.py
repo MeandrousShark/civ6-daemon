@@ -60,12 +60,23 @@ def _run(
     g.print = lambda *v: lines.append("\t".join(str(x) for x in v))
     g.WITH_EX = with_ex
     lua.execute(
-        "PATH = {" + ", ".join(str(i) for i in path) + "}"
-        + "\nREACH = {" + ", ".join(str(i) for i in (reach if reach is not None else path)) + "}"
-        + "\nMOVES_LEFT = " + str(moves_left)
-        + "\nHILLS = {" + ", ".join(f"[{i}] = true" for i in hills) + "}"
-        + "\nEX_PLOTS = {" + ", ".join(str(i) for i in (ex_plots or path)) + "}"
-        + "\nEX_TURNS = {" + ", ".join(str(t) for t in (ex_turns or [1] * len(path))) + "}"
+        "PATH = {"
+        + ", ".join(str(i) for i in path)
+        + "}"
+        + "\nREACH = {"
+        + ", ".join(str(i) for i in (reach if reach is not None else path))
+        + "}"
+        + "\nMOVES_LEFT = "
+        + str(moves_left)
+        + "\nHILLS = {"
+        + ", ".join(f"[{i}] = true" for i in hills)
+        + "}"
+        + "\nEX_PLOTS = {"
+        + ", ".join(str(i) for i in (ex_plots or path))
+        + "}"
+        + "\nEX_TURNS = {"
+        + ", ".join(str(t) for t in (ex_turns or [1] * len(path)))
+        + "}"
     )
     lua.execute(FAKE)
     last = path[-1]
@@ -105,7 +116,10 @@ def test_overspending_clamps_at_zero() -> None:
 
 def test_a_path_that_opens_with_the_next_step_is_counted_in_full() -> None:
     lines = _run(
-        [START + 1, START + 2], ex_plots=[START + 1, START + 2], ex_turns=[1, 1], moves_left=4
+        [START + 1, START + 2],
+        ex_plots=[START + 1, START + 2],
+        ex_turns=[1, 1],
+        moves_left=4,
     )
     assert _arrival(lines) == 2
 

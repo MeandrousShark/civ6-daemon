@@ -116,7 +116,13 @@ Map = {
 """
 
 
-def _run(attacker: int, start: tuple[int, int], *, can_range: bool = False, air_ok: bool = False) -> tuple[list[str], list[str]]:
+def _run(
+    attacker: int,
+    start: tuple[int, int],
+    *,
+    can_range: bool = False,
+    air_ok: bool = False,
+) -> tuple[list[str], list[str]]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -136,7 +142,9 @@ def test_biplane_strike_on_a_garrisoned_city_names_the_city() -> None:
     lines, requests = _run(BIPLANE, (36, 8), air_ok=True)
     assert requests == ["aa"]
     attack = next(l for l in lines if l.startswith("OK:AIR_ATTACK"))
-    assert attack.startswith("OK:AIR_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200|")
+    assert attack.startswith(
+        "OK:AIR_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200|"
+    )
     assert "UNIT_DLV_GATLING_GUN" not in attack
     assert attack.endswith("|city_owner:2")
 
@@ -145,7 +153,9 @@ def test_ranged_strike_on_a_garrisoned_city_names_the_city() -> None:
     lines, requests = _run(ARCHER, (36, 8), can_range=True)
     assert requests == ["ra"]
     attack = next(l for l in lines if l.startswith("OK:RANGE_ATTACK"))
-    assert attack.startswith("OK:RANGE_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200|")
+    assert attack.startswith(
+        "OK:RANGE_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200|"
+    )
     assert attack.endswith("|city_owner:2")
 
 
@@ -181,11 +191,13 @@ def test_post_combat_line_describes_the_city_not_the_garrison_unit(monkeypatch) 
         "CITY_OWNER|2",
         "CITY_DEF|wall:0/100|garrison:100/200",
     ]
-    gs = GameState(_Conn(
-        "OK:AIR_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200"
-        "|bomber HP:100|range:4 dist:2|from:36,8|city_owner:2",
-        followup,
-    ))  # type: ignore[arg-type]
+    gs = GameState(
+        _Conn(
+            "OK:AIR_ATTACK|target:CITY_CENTER (SAMARKAND) at (38,8)|pre_hp:150/200"
+            "|bomber HP:100|range:4 dist:2|from:36,8|city_owner:2",
+            followup,
+        )
+    )  # type: ignore[arg-type]
     gs._local_player_id = 0
     monkeypatch.setattr(gs, "dismiss_popup", no_popup)
     out = asyncio.run(gs.attack_unit(1, 38, 8))

@@ -148,7 +148,9 @@ def test_another_refusal_claims_no_rule(other: tuple[int, int] | None) -> None:
     lua, lines = _world(other=other, owner_state=2)
     lua.execute(lq.build_spy_travel(3, *BERGEN))
     assert _requests(lua) == []
-    assert _refusal(lines).startswith(REFUSED + "(14,26): the game refused and gave no reason.")
+    assert _refusal(lines).startswith(
+        REFUSED + "(14,26): the game refused and gave no reason."
+    )
 
 
 def test_travel_to_a_tile_without_a_city_says_so() -> None:
@@ -205,11 +207,17 @@ def test_unknown_mission_lists_the_new_offensive_missions() -> None:
     lua, lines = _world()
     lua.execute(lq.build_spy_mission(3, "NOPE", 12, 25))
     assert _requests(lua) == []
-    assert "FOMENT_UNREST" in lines[0] and "LISTENING_POST" in lines[0] and "BREACH_DAM" in lines[0]
+    assert (
+        "FOMENT_UNREST" in lines[0]
+        and "LISTENING_POST" in lines[0]
+        and "BREACH_DAM" in lines[0]
+    )
 
 
 def test_listing_offers_the_new_missions_where_the_game_allows_them() -> None:
-    lua, lines = _world(dam=(13, 27), can=(f"{FOMENT}@12,25", f"{LISTEN}@12,25", f"{BREACH}@13,27"))
+    lua, lines = _world(
+        dam=(13, 27), can=(f"{FOMENT}@12,25", f"{LISTEN}@12,25", f"{BREACH}@13,27")
+    )
     lua.execute(lq.build_get_spies_query())
     row = next(line for line in lines if line.startswith("3|"))
     ops = row.split("|")[9].split(",")
@@ -298,7 +306,9 @@ def test_new_missions_hash_like_the_game_names_its_operations(name: str) -> None
     assert _game_hash(f"UNITOPERATION_SPY_{name}") == esp._SPY_OP_HASHES[name]
 
 
-GAME_DIR = Path.home() / ".local/share/Steam/steamapps/common/Sid Meier's Civilization VI"
+GAME_DIR = (
+    Path.home() / ".local/share/Steam/steamapps/common/Sid Meier's Civilization VI"
+)
 OP_FILES = [
     GAME_DIR / "Base/Assets/Gameplay/Data/UnitOperations.xml",
     GAME_DIR / "DLC/Expansion2/Data/Expansion1_UnitOperations.xml",
@@ -306,7 +316,9 @@ OP_FILES = [
 ]
 
 
-@pytest.mark.skipif(not all(f.exists() for f in OP_FILES), reason="game data not installed")
+@pytest.mark.skipif(
+    not all(f.exists() for f in OP_FILES), reason="game data not installed"
+)
 def test_offensive_missions_match_the_game_offensive_spy_category() -> None:
     names: set[str] = set()
     for path in OP_FILES:
@@ -319,7 +331,9 @@ def test_offensive_missions_match_the_game_offensive_spy_category() -> None:
     assert names == ours
 
 
-@pytest.mark.skipif(not all(f.exists() for f in OP_FILES), reason="game data not installed")
+@pytest.mark.skipif(
+    not all(f.exists() for f in OP_FILES), reason="game data not installed"
+)
 def test_only_the_offensive_flagged_missions_are_named_in_the_game_data() -> None:
     flagged: set[str] = set()
     for path in OP_FILES:
@@ -328,5 +342,10 @@ def test_only_the_offensive_flagged_missions_are_named_in_the_game_data() -> Non
             op = re.search(r'OperationType="UNITOPERATION_SPY_([A-Z_]+)"', row)
             if op and 'Offensive="true"' in row:
                 flagged.add(op.group(1))
-    assert flagged == {"FABRICATE_SCANDAL", "FOMENT_UNREST", "NEUTRALIZE_GOVERNOR", "BREACH_DAM"}
+    assert flagged == {
+        "FABRICATE_SCANDAL",
+        "FOMENT_UNREST",
+        "NEUTRALIZE_GOVERNOR",
+        "BREACH_DAM",
+    }
     assert "LISTENING_POST" not in flagged

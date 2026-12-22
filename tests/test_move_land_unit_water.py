@@ -82,7 +82,8 @@ def _run(
     if unit_on_water:
         waters += "[%d] = true," % (11 * 100 + 48)
     lua.execute(
-        "REQ = {}; PATHS = {[%d] = {%s}}; WATER_PLOTS = {%s}" % (TARGET_INDEX, ",".join(map(str, steps)), waters)
+        "REQ = {}; PATHS = {[%d] = {%s}}; WATER_PLOTS = {%s}"
+        % (TARGET_INDEX, ",".join(map(str, steps)), waters)
     )
     lua.execute(FAKE)
     lua.execute(lq.build_move_unit(1, TARGET[0], TARGET[1], allow_embark))
@@ -102,7 +103,11 @@ def test_tank_ordered_onto_a_lake_is_refused_and_the_message_names_the_lake() ->
 def test_tank_onto_open_ocean_is_refused_and_named_as_ocean() -> None:
     lines, requests = _run(TANK, water=True, lake=False)
     assert requests == []
-    assert any(l.startswith("ERR:EMBARK_REFUSED|UNIT_TANK cannot move onto (49,11)") and "(ocean)" in l for l in lines)
+    assert any(
+        l.startswith("ERR:EMBARK_REFUSED|UNIT_TANK cannot move onto (49,11)")
+        and "(ocean)" in l
+        for l in lines
+    )
 
 
 def test_allow_embark_lets_the_tank_move_onto_the_lake() -> None:
@@ -149,7 +154,9 @@ def test_land_destination_with_a_path_over_water_is_refused() -> None:
 
 
 def test_allow_embark_lets_a_water_crossing_path_through() -> None:
-    lines, requests = _run(TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], allow_embark=True)
+    lines, requests = _run(
+        TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], allow_embark=True
+    )
     assert requests == ["mv"]
     assert "OK:MOVING_TO|49,11|from:48,11" in lines
 
@@ -161,14 +168,18 @@ def test_all_land_path_is_not_refused() -> None:
 
 
 def test_unit_already_embarked_is_not_refused_for_the_path() -> None:
-    lines, requests = _run(TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], unit_on_water=True)
+    lines, requests = _run(
+        TANK, water=False, path=ROUTE, water_plots=[LAKE_STEP], unit_on_water=True
+    )
     assert requests == ["mv"]
     assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
 
 
 def test_civilian_and_naval_paths_over_water_are_not_refused() -> None:
     for unit_type in (SETTLER, FRIGATE):
-        lines, requests = _run(unit_type, water=False, path=ROUTE, water_plots=[LAKE_STEP])
+        lines, requests = _run(
+            unit_type, water=False, path=ROUTE, water_plots=[LAKE_STEP]
+        )
         assert requests == ["mv"]
         assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)
 
@@ -181,5 +192,7 @@ def test_unreadable_path_falls_back_to_the_current_behavior() -> None:
 
 
 def test_path_that_does_not_reach_the_target_is_ignored() -> None:
-    lines, requests = _run(TANK, water=False, path=[(48, 12), (50, 12)], water_plots=[LAKE_STEP])
+    lines, requests = _run(
+        TANK, water=False, path=[(48, 12), (50, 12)], water_plots=[LAKE_STEP]
+    )
     assert not any(l.startswith("ERR:EMBARK_REFUSED") for l in lines)

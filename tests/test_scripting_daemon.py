@@ -31,12 +31,17 @@ def call(disp, op, st=None, **fields):
 
 
 def test_coerce_types_and_optional():
-    async def fn(ctx, a: int, b: bool = False, c: Optional[int] = None, d: float = 1.0, e: str = ""):
+    async def fn(
+        ctx,
+        a: int,
+        b: bool = False,
+        c: Optional[int] = None,
+        d: float = 1.0,
+        e: str = "",
+    ):
         pass
 
-    out = coerce_params(
-        fn, {"a": "5", "b": "true", "c": "7", "d": "2.5", "e": 9}
-    )
+    out = coerce_params(fn, {"a": "5", "b": "true", "c": "7", "d": "2.5", "e": 9})
     assert out == {"a": 5, "b": True, "c": 7, "d": 2.5, "e": "9"}
     assert coerce_params(fn, {"a": 1, "b": "0", "c": None})["b"] is False
 
@@ -58,7 +63,8 @@ def test_coerce_against_real_registry():
 
     tool = next(t for t in mcp._tool_manager.list_tools() if t.name == "unit_action")
     out = coerce_params(
-        tool.fn, {"unit_id": "65537", "action": "move", "target_x": "3", "target_y": "4"}
+        tool.fn,
+        {"unit_id": "65537", "action": "move", "target_x": "3", "target_y": "4"},
     )
     assert out["unit_id"] == 65537 and out["target_y"] == 4
 
@@ -90,7 +96,9 @@ def test_tools_op(tmp_path):
     tools = {t["name"]: t for t in call(disp, "tools")["result"]}
     gt = tools["get_thing"]
     assert gt["read_only"] and gt["doc_first_line"] == "Read a thing."
-    assert gt["params"] == [{"name": "x", "type": "int", "default": 0, "required": False}]
+    assert gt["params"] == [
+        {"name": "x", "type": "int", "default": 0, "required": False}
+    ]
     ua = {p["name"]: p for p in tools["unit_action"]["params"]}
     assert ua["unit_id"]["required"] and ua["target_x"]["default"] is None
     assert not tools["unit_action"]["read_only"]
@@ -99,7 +107,9 @@ def test_tools_op(tmp_path):
 
 def test_tool_op_runs_and_coerces(tmp_path):
     disp, app = make_dispatcher(tmp_path)
-    r = call(disp, "tool", name="unit_action", params={"unit_id": "9", "action": "fortify"})
+    r = call(
+        disp, "tool", name="unit_action", params={"unit_id": "9", "action": "fortify"}
+    )
     assert r["ok"] and r["result"].startswith("did fortify")
     assert app.calls == [("unit_action", 9, "fortify", None)]
     r = call(disp, "tool", name="nope", params={})
@@ -116,7 +126,9 @@ def test_tool_exception_becomes_error(tmp_path):
     async def boom(ctx, *args):
         raise ConnectionError("game gone")
 
-    disp.tools["boom"] = type("T", (), {"name": "boom", "fn": boom, "annotations": None})()
+    disp.tools["boom"] = type(
+        "T", (), {"name": "boom", "fn": boom, "annotations": None}
+    )()
     r = call(disp, "tool", name="boom", params={})
     assert not r["ok"] and r["kind"] == "connection"
 
@@ -138,7 +150,13 @@ def test_query_serializes_and_logs(tmp_path):
 
 def test_query_allowlist(tmp_path):
     disp, _ = make_dispatcher(tmp_path)
-    for m in ("get_diary_snapshot", "hidden_method", "conn", "execute_end_turn", "__init__"):
+    for m in (
+        "get_diary_snapshot",
+        "hidden_method",
+        "conn",
+        "execute_end_turn",
+        "__init__",
+    ):
         r = call(disp, "query", method=m)
         assert not r["ok"] and "not allowed" in r["error"], m
     assert "get_diary_snapshot" not in disp.query_methods()
@@ -296,7 +314,12 @@ def test_shutdown_sets_stop(tmp_path):
 def test_end_script_without_begin(tmp_path):
     disp, _ = make_dispatcher(tmp_path)
     r = call(disp, "end_script")
-    assert r["result"] == {"actions": [], "refused": [], "gold_spent": 0, "dry_run_calls": []}
+    assert r["result"] == {
+        "actions": [],
+        "refused": [],
+        "gold_spent": 0,
+        "dry_run_calls": [],
+    }
 
 
 # -- review round -------------------------------------------------------------

@@ -44,9 +44,7 @@ def card(name, slot_type="DIPLOMATIC", slot=None, obsolete="", accepted=ALL_SLOT
     if slot is not None:
         accepted = ""
     at = "" if slot is None else slot
-    return (
-        f"LV|CARD|POLICY_{name}|{name}|SLOT_{slot_type}|{at}|{obsolete}|{accepted}|text of {name}"
-    )
+    return f"LV|CARD|POLICY_{name}|{name}|SLOT_{slot_type}|{at}|{obsolete}|{accepted}|text of {name}"
 
 
 def slot(index, slot_type, held=None):
@@ -61,7 +59,9 @@ def mod(name, mtype, args, cond=0, kind="Policy"):
 
 def per_suzerain(name, yield_name, amount=5):
     return mod(
-        name, lv.MOD_PCT_PER_SUZERAIN, {"YieldType": f"YIELD_{yield_name}", "Amount": amount}
+        name,
+        lv.MOD_PCT_PER_SUZERAIN,
+        {"YieldType": f"YIELD_{yield_name}", "Amount": amount},
     )
 
 
@@ -79,7 +79,15 @@ def city(cid, name, have, need, tier, mod_, sci=100, prod=50, cul=40, gold=30, f
 
 
 def scan(*lines, suzerains=13, ok=None, unlock=0, science=SCIENCE, culture=CULTURE):
-    sections = ["policy", "government", "modifiers", "mod", "amenity", "suzerain", "tourism"]
+    sections = [
+        "policy",
+        "government",
+        "modifiers",
+        "mod",
+        "amenity",
+        "suzerain",
+        "tourism",
+    ]
     out = list(lines)
     out += [
         f"LV|YIELD|SCIENCE|{science}",
@@ -115,9 +123,15 @@ def test_per_suzerain_estimate_from_game_data():
         card("RATIONALISM", "ECONOMIC"),
         card("MYSTERY"),
         per_suzerain("ISA", "SCIENCE"),
-        mod("RATIONALISM", "MODIFIER_PLAYER_CITIES_ADJUST_BUILDING_YIELD_MODIFIER", {
-            "BuildingType": "BUILDING_LIBRARY", "YieldType": "YIELD_SCIENCE", "Amount": 100,
-        }),
+        mod(
+            "RATIONALISM",
+            "MODIFIER_PLAYER_CITIES_ADJUST_BUILDING_YIELD_MODIFIER",
+            {
+                "BuildingType": "BUILDING_LIBRARY",
+                "YieldType": "YIELD_SCIENCE",
+                "Amount": 100,
+            },
+        ),
         science=1650,
     )
     cards = by_name(got)
@@ -144,7 +158,9 @@ def test_data_estimate_needs_every_modifier_and_no_condition():
         city(2, "B", 2, 0, "CONTENT", 0),
     )
     cards = by_name(got)
-    assert cards["URBAN"].estimate == {"PRODUCTION": 2} and not cards["URBAN"].upper_bound
+    assert (
+        cards["URBAN"].estimate == {"PRODUCTION": 2} and not cards["URBAN"].upper_bound
+    )
     assert cards["CONDITIONAL"].estimate is None and cards["MIXED"].estimate is None
     assert cards["RAJ"].estimate == {"GOLD": 26, "FAITH": 26}
 
@@ -175,7 +191,9 @@ def test_mod_is_preferred_and_slotted_percent_cards_are_not_counted_twice():
 
 
 def test_empty_mod_result_is_unpriced_not_worthless():
-    got = parse(card("ONLINE", "WILDCARD"), rma("ONLINE", {}), rma("GONE", {"GOLD": "1"}))
+    got = parse(
+        card("ONLINE", "WILDCARD"), rma("ONLINE", {}), rma("GONE", {"GOLD": "1"})
+    )
     c = got.cards[0]
     assert c.estimate is None and c.source is None
     assert lv.format_item(c) == "unpriced"
@@ -297,7 +315,11 @@ def test_empty_slot_first_and_obsolete_or_unslottable_skipped():
 
 
 def test_wildcard_card_does_not_fit_a_typed_slot():
-    lines = [slot(0, "ECONOMIC"), card("GREAT", "WILDCARD"), rma("GREAT", {"GOLD": "9"})]
+    lines = [
+        slot(0, "ECONOMIC"),
+        card("GREAT", "WILDCARD"),
+        rma("GREAT", {"GOLD": "9"}),
+    ]
     advice = lv.policy_advice(parse(*lines))
     assert advice["ranked"] == [] and advice["unpriced"] == []
 
@@ -327,7 +349,8 @@ def test_summary_and_changes_free():
 def gov(name, tier, current=0, intolerance=-20, slots=(1, 1, 3, 5)):
     t = f"Tier{tier}" if tier else ""
     return (
-        f"LV|GOV|GOVERNMENT_{name}|{name}|{t}|" + "|".join(map(str, slots))
+        f"LV|GOV|GOVERNMENT_{name}|{name}|{t}|"
+        + "|".join(map(str, slots))
         + f"|{current}|{intolerance}|+2 [ICON_Amenities] amenities|bonus"
     )
 
@@ -337,17 +360,27 @@ def test_governments_tiers_bonus_and_current_percent_correction():
         gov("COMMUNISM", 3, current=1, slots=(3, 3, 1, 1)),
         gov("DIGITAL_DEMOCRACY", 4),
         gov("CHIEFDOM", 0, intolerance=0),
-        mod("COMMUNISM", "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
-            {"YieldType": "YIELD_SCIENCE", "Amount": 10}, kind="Government"),
+        mod(
+            "COMMUNISM",
+            "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
+            {"YieldType": "YIELD_SCIENCE", "Amount": 10},
+            kind="Government",
+        ),
         rma("COMMUNISM", {"SCIENCE": "110", "PRODUCTION": "62.4"}, kind="Government"),
-        rma("DIGITAL_DEMOCRACY", {"AMENITY": "56", "CULTURE": "182"}, kind="Government"),
+        rma(
+            "DIGITAL_DEMOCRACY", {"AMENITY": "56", "CULTURE": "182"}, kind="Government"
+        ),
     )
     current, higher = lv.higher_governments(got.governments)
-    assert current.name == "COMMUNISM" and current.estimate["SCIENCE"] == pytest.approx(100)
+    assert current.name == "COMMUNISM" and current.estimate["SCIENCE"] == pytest.approx(
+        100
+    )
     assert [g.name for g in higher] == ["DIGITAL_DEMOCRACY"]
     dd = higher[0]
     assert dd.tier == 4 and dd.estimate == {"AMENITY": 56, "CULTURE": 182}
-    assert lv.format_slots(dd.slots) == "1 military, 1 economic, 3 diplomatic, 5 wildcard"
+    assert (
+        lv.format_slots(dd.slots) == "1 military, 1 economic, 3 diplomatic, 5 wildcard"
+    )
     assert dd.inherent_bonus == "+2 amenities"
 
 
@@ -367,7 +400,12 @@ def test_amenity_tiers_and_gains():
     # Happy to Ecstatic: the current +10% comes out of the city yield first.
     assert happy.to_top == 1 and happy.top_gain["SCIENCE"] == pytest.approx(10)
     assert top.to_next is None and top.to_top is None and top.top_gain == {}
-    assert (low.surplus, low.to_next, low.next_name, low.to_top) == (-3, 1, "Displeased", 8)
+    assert (low.surplus, low.to_next, low.next_name, low.to_top) == (
+        -3,
+        1,
+        "Displeased",
+        8,
+    )
     assert got.yields["PRODUCTION"] == pytest.approx(100 + 55 + 50 + 50)
 
 
@@ -398,7 +436,9 @@ def tour_lines(countdown=-1, visiting=282, borders=("France",), routes=None):
         "LV|TOUR|1090|1600|1|25|25|100|GOVERNMENT_DIGITAL_DEMOCRACY|-20|"
         f"{visiting}|160|{countdown}"
     ]
-    for i, (name, current, lifetime, domestic, government, intolerance) in enumerate(RIVALS, 1):
+    for i, (name, current, lifetime, domestic, government, intolerance) in enumerate(
+        RIVALS, 1
+    ):
         route = int(routes is None or name in routes)
         lines.append(
             f"LV|RIVAL|{i}|{name}|1|{domestic}|40|500.0|GOVERNMENT_{government}|{intolerance}|"
@@ -420,7 +460,10 @@ def tour_lines(countdown=-1, visiting=282, borders=("France",), routes=None):
         (tooltip("100", "0"), (100, 0)),
         # A bonus percentage is never taken for a tourism value.
         ("Tourism: 100 (current) Overall Tourism Boosted +25% for Trade Route", None),
-        ("Overall Tourism Boosted +264% Reduced -40 % Increased by +15 from Alliances", None),
+        (
+            "Overall Tourism Boosted +264% Reduced -40 % Increased by +15 from Alliances",
+            None,
+        ),
     ],
 )
 def test_parse_tourism_tooltip(text, expected):
@@ -432,7 +475,9 @@ def test_tourism_multipliers_and_rate():
     spain = next(r for r in t.rivals if r.name == "Spain")
     assert spain.multiplier == pytest.approx(3.69, abs=0.001)
     # Spain has no domestic tourists left, so it adds nothing.
-    assert lv.tourists_per_turn(t) == pytest.approx((4042 + 3988 + 4042 + 4259 + 4259) / 1600)
+    assert lv.tourists_per_turn(t) == pytest.approx(
+        (4042 + 3988 + 4042 + 4259 + 4259) / 1600
+    )
 
 
 def test_unreadable_tooltip_makes_tourism_unavailable():
@@ -489,7 +534,12 @@ def test_government_tourists_include_its_own_base_tourism():
 def test_missing_bonuses_and_projection():
     t = parse(*tour_lines(routes={"France"})).tourism
     missing = lv.missing_tourism_bonuses(t)
-    assert [n for n, _ in missing["open borders"]] == ["Russia", "Phoenicia", "Byzantium", "Scythia"]
+    assert [n for n, _ in missing["open borders"]] == [
+        "Russia",
+        "Phoenicia",
+        "Byzantium",
+        "Scythia",
+    ]
     assert missing["trade route"][0] == ("Russia", pytest.approx(1090 * 0.25 / 1600))
     race = lv.culture_projection(t)
     assert (race["leader"], race["leader_domestic"]) == ("France", 210)
@@ -530,8 +580,12 @@ def test_policy_upgrade_fires_only_when_free_and_big():
     assert "free this turn" in msg
     assert wires(upgrade_scan(unlock=250)) == {}
     # One suzerain at 0.4% of science is under the 5% bar.
-    small = parse(slot(0, "DIPLOMATIC"), card("ISA"), per_suzerain("ISA", "SCIENCE", 1),
-                  suzerains=4)
+    small = parse(
+        slot(0, "DIPLOMATIC"),
+        card("ISA"),
+        per_suzerain("ISA", "SCIENCE", 1),
+        suzerains=4,
+    )
     assert wires(small) == {}
     assert wires(None) == {}
 
@@ -637,12 +691,26 @@ def test_digest_sections(tmp_path):
         gov("COMMUNISM", 3, current=1),
         gov("DIGITAL_DEMOCRACY", 4),
         *TIER_LINES,
-        city(1, "Capital", 12, 10, "CONTENT", 0, sci=200, prod=100, cul=50, gold=40,
-             food=1500),
+        city(
+            1,
+            "Capital",
+            12,
+            10,
+            "CONTENT",
+            0,
+            sci=200,
+            prod=100,
+            cul=50,
+            gold=40,
+            food=1500,
+        ),
     )
     out = digest(got, tmp_path)
     assert "Policy cards unslotted (changes free this turn):" in out
-    assert "COLONIAL_TAXES: +58 prod, +330 gold -> replace Economic #1 MARKET_ECONOMY" in out
+    assert (
+        "COLONIAL_TAXES: +58 prod, +330 gold -> replace Economic #1 MARKET_ECONOMY"
+        in out
+    )
     assert "Net loss, skip: MUSIC_CENSORSHIP (-14 amenities)" in out
     assert "Unpriced (read the card): PUBLIC_WORKS" in out
     assert "(+2 more slots)" in out
@@ -654,7 +722,10 @@ def test_digest_sections(tmp_path):
 def test_digest_culture_line(tmp_path):
     lines = tour_lines(visiting=100, routes={"France"})
     out = digest(parse(*lines), tmp_path, shortlist=["culture"])
-    assert "Culture: 100 visiting, 12.9 tourists/turn; France has 210 domestic (+5.0/turn)" in out
+    assert (
+        "Culture: 100 visiting, 12.9 tourists/turn; France has 210 domestic (+5.0/turn)"
+        in out
+    )
     assert "our estimate about 15 turns, game countdown none" in out
     assert "no open borders: Russia +0.2/turn" in out
     assert "no trade route: Russia +0.2/turn" in out
@@ -687,7 +758,9 @@ def test_only_slots_the_engine_accepts_are_advised():
     ]
     rows = lv.policy_advice(parse(*lines))["ranked"]
     assert [r["name"] for r in rows] == ["PICKY"]
-    assert [f["index"] for f in rows[0]["fits"]] == [1] and rows[0]["target"]["index"] == 1
+    assert [f["index"] for f in rows[0]["fits"]] == [1] and rows[0]["target"][
+        "index"
+    ] == 1
 
 
 @pytest.mark.parametrize("answer", [{}, {"SCIENCE": "0"}])
@@ -720,8 +793,11 @@ def test_only_the_percent_part_of_a_slotted_card_is_divided():
     got = parse(
         slot(0, "ECONOMIC", "MIXED"),
         card("MIXED", "ECONOMIC", slot=0),
-        mod("MIXED", "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
-            {"YieldType": "YIELD_SCIENCE", "Amount": 20}),
+        mod(
+            "MIXED",
+            "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
+            {"YieldType": "YIELD_SCIENCE", "Amount": 20},
+        ),
         mod("MIXED", lv.MOD_FLAT_PER_CITY, {"YieldType": "YIELD_SCIENCE", "Amount": 5}),
         rma("MIXED", {"SCIENCE": "25"}),
         science=100,
@@ -733,8 +809,11 @@ def test_a_mixed_card_whose_percent_covers_some_cities_is_unpriced():
     got = parse(
         slot(0, "ECONOMIC", "MIXED"),
         card("MIXED", "ECONOMIC", slot=0),
-        mod("MIXED", "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
-            {"YieldType": "YIELD_SCIENCE", "Amount": 20}),
+        mod(
+            "MIXED",
+            "MODIFIER_PLAYER_CITIES_ADJUST_CITY_YIELD_MODIFIER",
+            {"YieldType": "YIELD_SCIENCE", "Amount": 20},
+        ),
         mod("MIXED", lv.MOD_FLAT_PER_CITY, {"YieldType": "YIELD_SCIENCE", "Amount": 5}),
         rma("MIXED", {"SCIENCE": "7"}),
         science=100,
@@ -799,8 +878,12 @@ def test_multipliers_without_base_tourism():
     assert france.multiplier == pytest.approx(1 + (25 + 264 - 40) / 100)
     # No percent lines: route +25 and Digital Democracy's -20, no open borders.
     assert russia.multiplier == pytest.approx(1.05)
-    got = parse(*lines, card("HERITAGE", "WILDCARD"), rma("HERITAGE", {"TOURISM": "51"}),
-                slot(0, "WILDCARD"))
+    got = parse(
+        *lines,
+        card("HERITAGE", "WILDCARD"),
+        rma("HERITAGE", {"TOURISM": "51"}),
+        slot(0, "WILDCARD"),
+    )
     assert got.cards[0].tourists > 0
 
 
@@ -814,9 +897,13 @@ def test_government_switch_is_new_base_and_multiplier_minus_old():
     )
     rivals = [r for r in got.tourism.rivals if r.domestic]
     shift = {"France": 0.4, "Phoenicia": 0.4}
-    expected = sum(
-        1190 * (r.multiplier + shift.get(r.name, 0)) - 1090 * r.multiplier for r in rivals
-    ) / 1600
+    expected = (
+        sum(
+            1190 * (r.multiplier + shift.get(r.name, 0)) - 1090 * r.multiplier
+            for r in rivals
+        )
+        / 1600
+    )
     assert got.governments[1].tourists == pytest.approx(expected)
 
 
@@ -1063,7 +1150,12 @@ def test_lua_scan_without_the_mod():
     assert fascism.slots["military"] == 4 and fascism.estimate is None
     assert got.cities[0].surplus == 2 and got.cities[0].to_next == 1
     t = got.tourism
-    assert (t.divisor, t.visiting, t.domestic, t.turns_until_victory) == (1600, 20, 30, -1)
+    assert (t.divisor, t.visiting, t.domestic, t.turns_until_victory) == (
+        1600,
+        20,
+        30,
+        -1,
+    )
     rival = t.rivals[0]
     assert (rival.name, rival.current, rival.multiplier) == ("Gaul", 2000, 2)
     assert rival.trade_route and not rival.open_borders
@@ -1092,8 +1184,10 @@ def test_lua_section_failure_keeps_the_rest():
 
 @needs_lua
 def test_lua_records_accepted_slots():
-    got = _run("local c = Players[0]:GetCulture()\n"
-               "c.CanSlotPolicy = function(_, i, s) return i == 1 and s == 1 end\n")
+    got = _run(
+        "local c = Players[0]:GetCulture()\n"
+        "c.CanSlotPolicy = function(_, i, s) return i == 1 and s == 1 end\n"
+    )
     assert [c.accepted_slots for c in got.cards] == [None, [1]]
 
 
@@ -1110,16 +1204,19 @@ def test_lua_records_accepted_slots():
 def test_lua_mod_answers_and_errors(answer, source, errored):
     rma_stub = (
         "ExposedMembers = {RMA = {CalculateModifierEffect = function() "
-        + answer + " end}}\n"
+        + answer
+        + " end}}\n"
     )
-    got = _run(rma_stub + 'GameInfo.PolicyModifiers = setmetatable({}, {__call = function()\n'
-               '  local done = false\n'
-               '  return function()\n'
-               '    if done then return nil end\n'
-               '    done = true\n'
-               '    return {PolicyType = "POLICY_URBAN", ModifierId = "M_ISA"}\n'
-               '  end\n'
-               'end})\n')
+    got = _run(
+        rma_stub + "GameInfo.PolicyModifiers = setmetatable({}, {__call = function()\n"
+        "  local done = false\n"
+        "  return function()\n"
+        "    if done then return nil end\n"
+        "    done = true\n"
+        '    return {PolicyType = "POLICY_URBAN", ModifierId = "M_ISA"}\n'
+        "  end\n"
+        "end})\n"
+    )
     urban = got.cards[1]
     assert urban.source == source
     assert ("POLICY_URBAN" in got.mod_errors) is errored

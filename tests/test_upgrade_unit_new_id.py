@@ -58,7 +58,9 @@ def _build(others: list[dict]) -> tuple[list[str], int]:
     g = lua.globals()
     g.print = lambda *v: lines.append("\t".join(str(x) for x in v))
     g.CAN_UPGRADE = True
-    g.OTHER_UNITS = lua.table(*[lua.table_from(o) for o in others]) if others else lua.table()
+    g.OTHER_UNITS = (
+        lua.table(*[lua.table_from(o) for o in others]) if others else lua.table()
+    )
     lua.execute("REQ = {}")
     lua.execute(FAKE)
     lua.execute(lq.build_upgrade_unit(1))
@@ -78,15 +80,19 @@ def test_upgrade_before_list_excludes_nothing_and_keeps_existing_riflemen() -> N
 
 
 def test_upgrade_before_list_ignores_other_tiles_and_types() -> None:
-    lines, _ = _build([
-        {"x": 4, "y": 6, "id": 98, "type": RIFLEMAN},
-        {"x": 5, "y": 6, "id": 97, "type": MUSKETMAN},
-    ])
+    lines, _ = _build(
+        [
+            {"x": 4, "y": 6, "id": 98, "type": RIFLEMAN},
+            {"x": 5, "y": 6, "id": 97, "type": MUSKETMAN},
+        ]
+    )
     assert "UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|" in lines
 
 
 def test_parse_upgrade_before() -> None:
-    before = lq.parse_upgrade_before(["noise", "UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|99,100"])
+    before = lq.parse_upgrade_before(
+        ["noise", "UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|99,100"]
+    )
     assert before == (5, 6, 17694746, "UNIT_RIFLEMAN", frozenset({99, 100}))
     assert lq.parse_upgrade_before(["OK:UPGRADED|A -> B"]) is None
 
@@ -95,7 +101,9 @@ def test_readback_is_scoped_to_the_tile_and_type() -> None:
     src = lq.build_upgrade_readback(5, 6, "UNIT_RIFLEMAN")
     assert "m:GetX() == 5 and m:GetY() == 6" in src
     assert 'mi.UnitType == "UNIT_RIFLEMAN"' in src
-    assert lq.parse_upgraded_units(["UPGRADED_UNIT|17694999|0|5,6", "junk"]) == [(17694999, 0)]
+    assert lq.parse_upgraded_units(["UPGRADED_UNIT|17694999|0|5,6", "junk"]) == [
+        (17694999, 0)
+    ]
 
 
 def test_readback_rejects_a_bad_type_name() -> None:
@@ -144,8 +152,14 @@ def test_upgrade_reports_the_new_id_and_its_moves(no_sleep) -> None:
 
 def test_upgrade_ignores_riflemen_that_were_already_on_the_tile(no_sleep) -> None:
     conn = _Conn(
-        ["UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|99", "OK:UPGRADED|UNIT_MUSKETMAN -> UNIT_RIFLEMAN"],
-        [["UPGRADED_UNIT|99|2|5,6"], ["UPGRADED_UNIT|99|2|5,6", "UPGRADED_UNIT|17694999|0|5,6"]],
+        [
+            "UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|99",
+            "OK:UPGRADED|UNIT_MUSKETMAN -> UNIT_RIFLEMAN",
+        ],
+        [
+            ["UPGRADED_UNIT|99|2|5,6"],
+            ["UPGRADED_UNIT|99|2|5,6", "UPGRADED_UNIT|17694999|0|5,6"],
+        ],
     )
     out = asyncio.run(GameState(conn).upgrade_unit(17694746))  # type: ignore[arg-type]
     assert "new_id:17694999|moves:0" in out

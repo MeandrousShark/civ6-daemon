@@ -124,7 +124,9 @@ def test_after_a_dropped_request_a_new_unit_is_still_refused(stubs, monkeypatch)
     conn = Conn(advances=False)
     gs, _ = _run(monkeypatch, conn, dropped=True, known={10})
     out = asyncio.run(gs.skip_remaining_units())
-    assert out.startswith("Refused: new military unit(s) not given orders yet (full moves): 12 UNIT_SOWAR")
+    assert out.startswith(
+        "Refused: new military unit(s) not given orders yet (full moves): 12 UNIT_SOWAR"
+    )
 
 
 def test_an_advanced_turn_commits_the_snapshot(stubs, monkeypatch):
@@ -141,7 +143,9 @@ def test_a_failed_read_disables_the_check_once_the_turn_advances(stubs, monkeypa
     assert gs._known_unit_ids is None
 
 
-def test_a_request_still_in_flight_commits_its_snapshot_when_the_turn_advances(stubs, monkeypatch):
+def test_a_request_still_in_flight_commits_its_snapshot_when_the_turn_advances(
+    stubs, monkeypatch
+):
     # Turn paused by a blocker on the first call; the retry sees the advance.
     conn = Conn(advances=True)
     conn.turn = 6
@@ -151,7 +155,9 @@ def test_a_request_still_in_flight_commits_its_snapshot_when_the_turn_advances(s
     assert gs._pending_unit_ids is None
 
 
-def test_a_request_still_in_flight_that_never_advances_commits_nothing(stubs, monkeypatch):
+def test_a_request_still_in_flight_that_never_advances_commits_nothing(
+    stubs, monkeypatch
+):
     conn = Conn(advances=False)
     gs, _ = _run(monkeypatch, conn, known={10}, pending={10, 12})
     assert gs._known_unit_ids == {10}
@@ -163,4 +169,6 @@ def test_ids_are_read_before_the_request_and_staged_after_it():
 
     src = inspect.getsource(et.execute_end_turn)
     assert src.index("_read_unit_ids(gs)") < src.index("gs.conn.execute_write(lua)")
-    assert src.index("gs.conn.execute_write(lua)") < src.index("gs._pending_unit_ids = unit_ids")
+    assert src.index("gs.conn.execute_write(lua)") < src.index(
+        "gs._pending_unit_ids = unit_ids"
+    )

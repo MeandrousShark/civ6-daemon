@@ -10,8 +10,13 @@ from civ_mcp import end_turn as et
 
 def _civ(pid=3, name="Gaul", **kw) -> lq.CivInfo:
     fields = {
-        "player_id": pid, "civ_name": name, "leader_name": "L", "has_met": True,
-        "is_at_war": False, "has_delegation": False, "has_embassy": False,
+        "player_id": pid,
+        "civ_name": name,
+        "leader_name": "L",
+        "has_met": True,
+        "is_at_war": False,
+        "has_delegation": False,
+        "has_embassy": False,
         "available_actions": [],
     }
     fields.update(kw)
@@ -44,18 +49,24 @@ def test_delegation_or_embassy_we_hold_is_fine():
 
 
 def test_offered_embassy_is_named_even_with_a_delegation_we_hold():
-    assert _messages([_civ(has_delegation=True, available_actions=["RESIDENT_EMBASSY"])]) == [
-        "No embassy with Gaul (50g)"
-    ]
+    assert _messages(
+        [_civ(has_delegation=True, available_actions=["RESIDENT_EMBASSY"])]
+    ) == ["No embassy with Gaul (50g)"]
 
 
 def test_delegation_is_not_suggested_again_when_we_hold_one():
-    civ = _civ(has_delegation=True, available_actions=["DIPLOMATIC_DELEGATION", "RESIDENT_EMBASSY"])
+    civ = _civ(
+        has_delegation=True,
+        available_actions=["DIPLOMATIC_DELEGATION", "RESIDENT_EMBASSY"],
+    )
     assert _messages([civ]) == ["No embassy with Gaul (50g)"]
 
 
 def test_embassy_we_hold_is_not_suggested_again():
-    assert _messages([_civ(has_embassy=True, available_actions=["RESIDENT_EMBASSY"])]) == []
+    assert (
+        _messages([_civ(has_embassy=True, available_actions=["RESIDENT_EMBASSY"])])
+        == []
+    )
 
 
 def test_war_unmet_and_already_represented_civs_are_skipped():
@@ -67,7 +78,9 @@ def test_war_unmet_and_already_represented_civs_are_skipped():
 
 
 def test_warning_is_low_priority_diplomacy_info():
-    (event,) = et._embassy_gap_events([_civ(available_actions=["DIPLOMATIC_DELEGATION"])])
+    (event,) = et._embassy_gap_events(
+        [_civ(available_actions=["DIPLOMATIC_DELEGATION"])]
+    )
     assert event.priority == 3 and event.category == "diplomacy"
 
 

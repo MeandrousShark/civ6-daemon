@@ -58,24 +58,44 @@ DAM_ON_KARUN = "district(9, 30, 20)"
 DAM_ON_OFANTO = "district(9, 40, 20)"
 
 
-def _check(*, city_districts: list[str], dams: list[str], building: str = "BUILDING_FACTORY", rivers: bool = True):
+def _check(
+    *,
+    city_districts: list[str],
+    dams: list[str],
+    building: str = "BUILDING_FACTORY",
+    rivers: bool = True,
+):
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(FAKE)
     lua.execute("RIVERS_AVAILABLE = " + ("true" if rivers else "false"))
     lua.execute("CITY_DISTRICTS = {" + ", ".join(city_districts) + "}")
-    lua.execute("CITY_LIST = {{GetDistricts = function() return {Members = function() return ipairs({" + ", ".join(dams) + "}) end} end}}")
+    lua.execute(
+        "CITY_LIST = {{GetDistricts = function() return {Members = function() return ipairs({"
+        + ", ".join(dams)
+        + "}) end} end}}"
+    )
     lua.execute(build_floodplain_guard(65536, building))
     return parse_floodplain_guard(lines)
 
 
 def test_unprotected_when_the_river_has_no_dam() -> None:
-    assert _check(city_districts=[IZ_AT_10_5], dams=[]) == ("UNPROTECTED", 10, 5, "LOC_IZ")
+    assert _check(city_districts=[IZ_AT_10_5], dams=[]) == (
+        "UNPROTECTED",
+        10,
+        5,
+        "LOC_IZ",
+    )
 
 
 def test_protected_when_one_of_our_dams_is_on_the_same_river() -> None:
-    assert _check(city_districts=[IZ_AT_10_5], dams=[DAM_ON_KARUN]) == ("PROTECTED", 10, 5, "LOC_IZ")
+    assert _check(city_districts=[IZ_AT_10_5], dams=[DAM_ON_KARUN]) == (
+        "PROTECTED",
+        10,
+        5,
+        "LOC_IZ",
+    )
 
 
 def test_a_dam_on_another_river_does_not_protect() -> None:
@@ -89,7 +109,9 @@ def test_unknown_when_the_river_api_fails() -> None:
 
 
 def test_none_when_the_district_is_not_on_floodplains() -> None:
-    got = _check(city_districts=["district(6, 10, 6)"], dams=[])  # forest tile on the Karun
+    got = _check(
+        city_districts=["district(6, 10, 6)"], dams=[]
+    )  # forest tile on the Karun
     assert got is not None and got[0] == "NONE"
 
 
@@ -129,13 +151,17 @@ FLOOD_UNPROTECTED = ["FLOOD|UNPROTECTED|10|5|Industrial Zone"]
 
 
 def _buy(conn: _Conn, **kw) -> str:
-    return asyncio.run(GameState(conn).purchase_item(65536, "BUILDING", "BUILDING_FACTORY", **kw))  # type: ignore[arg-type]
+    return asyncio.run(
+        GameState(conn).purchase_item(65536, "BUILDING", "BUILDING_FACTORY", **kw)
+    )  # type: ignore[arg-type]
 
 
 def test_purchase_refused_on_unprotected_floodplains() -> None:
     conn = _Conn(FLOOD_UNPROTECTED)
     out = _buy(conn)
-    assert out.startswith("Error: FLOODPLAIN_UNPROTECTED|district on unprotected floodplains; a flood can pillage it.")
+    assert out.startswith(
+        "Error: FLOODPLAIN_UNPROTECTED|district on unprotected floodplains; a flood can pillage it."
+    )
     assert "pass confirm=True" in out
     assert conn.purchases() == []
 

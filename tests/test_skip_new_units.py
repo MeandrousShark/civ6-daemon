@@ -93,7 +93,11 @@ def test_a_new_ranged_only_unit_is_refused():
 def test_a_new_unit_already_moved_with_moves_left_does_not_block():
     # Moved partway: moves left, but not full, so it already has orders.
     conn = FakeConn(
-        [row(10, "UNIT_WARRIOR", 5, 6, 2), row(12, "UNIT_SOWAR", 12, 19, 1, full=0), "UNITEND|2"]
+        [
+            row(10, "UNIT_WARRIOR", 5, 6, 2),
+            row(12, "UNIT_SOWAR", 12, 19, 1, full=0),
+            "UNITEND|2",
+        ]
     )
     assert not _skip(conn, known={10}).startswith("Refused")
 
@@ -121,7 +125,11 @@ def test_allow_new_skips_without_checking_units():
 def test_a_new_unit_with_an_order_does_not_block():
     # Fortified, sleeping or sentried units are awake == 0.
     conn = FakeConn(
-        [row(10, "UNIT_WARRIOR", 5, 6, 2), row(12, "UNIT_SOWAR", 7, 8, 4, awake=0), "UNITEND|2"]
+        [
+            row(10, "UNIT_WARRIOR", 5, 6, 2),
+            row(12, "UNIT_SOWAR", 7, 8, 4, awake=0),
+            "UNITEND|2",
+        ]
     )
     assert not _skip(conn, known={10}).startswith("Refused")
 
@@ -234,7 +242,9 @@ def _run_unit_list(units_lua, activity_types=SLEEP_AND_AWAKE):
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
-    fake = UNIT_LIST_FAKE.replace("ACTIVITY_TYPES", activity_types).replace("UNITS_LUA", units_lua)
+    fake = UNIT_LIST_FAKE.replace("ACTIVITY_TYPES", activity_types).replace(
+        "UNITS_LUA", units_lua
+    )
     lua.execute(fake)
     lua.execute(lq.build_our_units_list())
     return lq.parse_our_units(lines)
@@ -249,16 +259,26 @@ def test_unit_list_lua_matches_the_parser():
 
 
 def test_lua_military_flag_counts_ranged_only_units_like_the_snapshot():
-    units = _run_unit_list("{unit(10, 1, 5, 6, 2, 0), unit(11, 2, 5, 6, 2, 0), unit(12, 3, 5, 6, 2, 0)}")
-    stats = {"UNIT_WARRIOR": (20, 0), "UNIT_BUILDER": (0, 0), "UNIT_RANGED_ONLY": (0, 25)}
+    units = _run_unit_list(
+        "{unit(10, 1, 5, 6, 2, 0), unit(11, 2, 5, 6, 2, 0), unit(12, 3, 5, 6, 2, 0)}"
+    )
+    stats = {
+        "UNIT_WARRIOR": (20, 0),
+        "UNIT_BUILDER": (0, 0),
+        "UNIT_RANGED_ONLY": (0, 25),
+    }
     for u in units:
         combat, ranged = stats[u.unit_type]
-        assert u.military == _is_mil({"combat_strength": combat, "ranged_strength": ranged})
+        assert u.military == _is_mil(
+            {"combat_strength": combat, "ranged_strength": ranged}
+        )
     assert [u.military for u in units] == [True, False, True]
 
 
 def test_lua_full_moves_flag_is_false_after_a_partial_move():
-    units = _run_unit_list("{unit(10, 1, 5, 6, 1, 0, false, 2), unit(11, 1, 5, 6, 2, 0, false, 2)}")
+    units = _run_unit_list(
+        "{unit(10, 1, 5, 6, 1, 0, false, 2), unit(11, 1, 5, 6, 2, 0, false, 2)}"
+    )
     assert [u.full_moves for u in units] == [False, True]
 
 
@@ -268,7 +288,9 @@ def test_unreadable_activity_counts_as_awake():
 
 
 def test_missing_activity_types_counts_as_awake():
-    units = _run_unit_list("{unit(10, 1, 5, 6, 2, 1)}", activity_types="ActivityTypes = nil")
+    units = _run_unit_list(
+        "{unit(10, 1, 5, 6, 2, 1)}", activity_types="ActivityTypes = nil"
+    )
     assert units[0].awake is True
 
 

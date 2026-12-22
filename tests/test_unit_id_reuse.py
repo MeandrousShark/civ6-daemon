@@ -12,8 +12,16 @@ from civ_mcp.scripting.snapshot import _diff
 from civ_mcp.unit_fate import merged_survivor, reused_by, unexplained_losses
 
 
-def _unit(uid: int, utype: str, x: int = 59, y: int = 15, health: int = 100,
-          cs: int = 0, rs: int = 0, formation: str = "") -> lq.UnitInfo:
+def _unit(
+    uid: int,
+    utype: str,
+    x: int = 59,
+    y: int = 15,
+    health: int = 100,
+    cs: int = 0,
+    rs: int = 0,
+    formation: str = "",
+) -> lq.UnitInfo:
     return lq.UnitInfo(
         unit_id=uid,
         unit_index=uid,
@@ -67,7 +75,10 @@ def test_recycled_id_loss_is_counted_per_type():
     before = _snap(_unit(101, TANK, cs=28), _unit(102, TANK, cs=28))
     after = _snap(_unit(101, BOMBER, x=40, y=20))
     msgs = _events(before, after)
-    assert "Military count: UNIT_TANK 2 -> 0, 2 lost with no upgrade or merge to explain it." in msgs
+    assert (
+        "Military count: UNIT_TANK 2 -> 0, 2 lost with no upgrade or merge to explain it."
+        in msgs
+    )
 
 
 def test_recycled_id_on_the_same_tile_reads_as_a_replacement():
@@ -155,13 +166,22 @@ def test_daemon_diff_flags_a_recycled_id():
     kinds = [d["kind"] for d in out]
     assert "UNIT_LOST" in kinds
     lost = next(d for d in out if d["kind"] == "UNIT_LOST" and d["unit_id"] == 101)
-    assert lost["msg"] == "Tank #101 at (59,15) was lost (id reused by Bomber): likely killed"
+    assert (
+        lost["msg"]
+        == "Tank #101 at (59,15) was lost (id reused by Bomber): likely killed"
+    )
 
 
 def test_daemon_diff_same_tile_recycle_is_a_replacement():
     row = lambda uid, t, cs: {  # noqa: E731
-        "unit_id": uid, "unit_type": t, "name": t, "x": 59, "y": 15,
-        "health": 100, "military": True, "combat_strength": cs,
+        "unit_id": uid,
+        "unit_type": t,
+        "name": t,
+        "x": 59,
+        "y": 15,
+        "health": 100,
+        "military": True,
+        "combat_strength": cs,
     }
     prev = {"units": [row(7, "UNIT_TANK", 28)], "cities": [], "threats": []}
     cur = {"units": [row(7, "UNIT_SWORDSMAN", 35)], "cities": [], "threats": []}

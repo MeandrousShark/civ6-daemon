@@ -42,7 +42,8 @@ NO_UP = (
 
 def _props(*items: str) -> str:
     cats = ", ".join(
-        "[%d] = {ProposalsOfType = {%s}}" % (1000 + i, item) for i, item in enumerate(items)
+        "[%d] = {ProposalsOfType = {%s}}" % (1000 + i, item)
+        for i, item in enumerate(items)
     )
     return "PROPS = {Proposals = {%s}}" % cats
 
@@ -140,7 +141,10 @@ def test_competition_and_aid_get_a_free_yes_before_submit() -> None:
     assert lines[0] == "OK:WC_VOTES_CAST|1|30|proposals_yes:2"
     # Competition (1 -> 0) and aid (3 -> 4), one free vote each, then submit
     assert [o["op"] for o in ops] == ["VOTE", "DVOTE", "DVOTE", "SUBMIT"]
-    assert sorted((o["p1"], o["p2"], o["votes"]) for o in _dvotes(ops)) == [(1, 0, 1), (3, 4, 1)]
+    assert sorted((o["p1"], o["p2"], o["votes"]) for o in _dvotes(ops)) == [
+        (1, 0, 1),
+        (3, 4, 1),
+    ]
     assert actions == ["ENDTURN"]
 
 
@@ -172,6 +176,7 @@ def test_pair_with_a_hostile_proposal_is_left_unvoted() -> None:
 def test_resolution_votes_are_unchanged_by_proposals() -> None:
     _, with_props, _ = _run(RESOLUTION, props=ALL_PROPS)
     _, without, _ = _run(RESOLUTION, props="PROPS = nil")
+
     def resolution_ops(ops):
         return [o for o in ops if o["op"] == "VOTE"]
 
@@ -204,8 +209,12 @@ def test_nothing_matching_casts_no_proposal_votes() -> None:
 def test_regular_session_agenda_labels_each_proposal() -> None:
     def prop(**kw) -> lq.CongressProposal:
         base = dict(
-            sender_id=1, sender_name="Rome", target_id=0, target_name="India",
-            proposal_type=4, description="Prove it",
+            sender_id=1,
+            sender_name="Rome",
+            target_id=0,
+            target_name="India",
+            proposal_type=4,
+            description="Prove it",
         )
         base.update(kw)
         return lq.CongressProposal(**base)
@@ -250,10 +259,17 @@ def test_wrapper_passes_the_proposal_count_through() -> None:
 def test_end_turn_message_reports_the_proposal_count() -> None:
     gs = GameState(_Conn(["OK:WC_VOTES_CAST|3|30|proposals_yes:2"]))  # type: ignore[arg-type]
     msg, voted = asyncio.run(_cast_wc_votes_if_in_session(gs))
-    assert voted and "cast queued votes on 3 resolution(s) (30 favor), voted yes on 2 proposal(s)," in msg
+    assert (
+        voted
+        and "cast queued votes on 3 resolution(s) (30 favor), voted yes on 2 proposal(s),"
+        in msg
+    )
 
 
 def test_end_turn_message_is_unchanged_without_a_proposal_count() -> None:
     gs = GameState(_Conn(["OK:WC_VOTES_CAST|3|30"]))  # type: ignore[arg-type]
     msg, voted = asyncio.run(_cast_wc_votes_if_in_session(gs))
-    assert voted and "cast queued votes on 3 resolution(s) (30 favor) and submitted." in msg
+    assert (
+        voted
+        and "cast queued votes on 3 resolution(s) (30 favor) and submitted." in msg
+    )

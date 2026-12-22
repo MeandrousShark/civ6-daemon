@@ -197,14 +197,17 @@ def test_era_turns_left(countdown, expected):
     lua.execute(GAME_STUB)
     lua.execute(ERA_STUB)
     if countdown is None:
-        lua.execute("local e = Game.GetEras(); Game.GetEras = function() "
-                    "return {GetCurrentEra = function() return 0 end, "
-                    "GetPlayerCurrentScore = function() return 12 end, "
-                    "GetPlayerDarkAgeThreshold = function() return 10 end, "
-                    "GetPlayerGoldenAgeThreshold = function() return 20 end} end")
+        lua.execute(
+            "local e = Game.GetEras(); Game.GetEras = function() "
+            "return {GetCurrentEra = function() return 0 end, "
+            "GetPlayerCurrentScore = function() return 12 end, "
+            "GetPlayerDarkAgeThreshold = function() return 10 end, "
+            "GetPlayerGoldenAgeThreshold = function() return 20 end} end"
+        )
     else:
         lua.execute(
-            "local e = Game.GetEras(); e.GetNextEraCountdown = " + countdown
+            "local e = Game.GetEras(); e.GetNextEraCountdown = "
+            + countdown
             + "; Game.GetEras = function() return e end"
         )
     lua.execute(build_overview_query())

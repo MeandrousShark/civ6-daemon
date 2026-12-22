@@ -114,7 +114,9 @@ def _run(
     )
     lua.execute(FAKE)
     for owner, typ in target_units:
-        lua.execute(f"ALL_UNITS[#ALL_UNITS + 1] = mkUnit({TARGET[0]}, {TARGET[1]}, {owner}, {typ})")
+        lua.execute(
+            f"ALL_UNITS[#ALL_UNITS + 1] = mkUnit({TARGET[0]}, {TARGET[1]}, {owner}, {typ})"
+        )
     lua.execute(lq.build_move_unit(1, TARGET[0], TARGET[1]))
     req = lua.globals().REQ
     return lines, [req[i] for i in range(1, len(req) + 1)]
@@ -167,6 +169,8 @@ def test_religious_unit_on_open_ground_is_not_refused_by_the_city_rule() -> None
     assert not any(l.startswith("ERR:FOREIGN_CITY_CENTER") for l in lines)
 
 
-def test_land_unit_onto_a_foreign_city_center_is_not_refused_by_the_religious_rule() -> None:
+def test_land_unit_onto_a_foreign_city_center_is_not_refused_by_the_religious_rule() -> (
+    None
+):
     lines, _ = _run(SWORDSMAN, city=True, plot_owner=3, war=(3,))
     assert not any(l.startswith("ERR:FOREIGN_CITY_CENTER") for l in lines)

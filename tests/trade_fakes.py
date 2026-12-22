@@ -19,12 +19,18 @@ def ack_event(player: int = 3, seq: int = 2) -> str:
 
 
 def response_event(
-    act: str, sub: str = "NONE", responding: int = EQUALIZE, player: int = 3, seq: int = 3
+    act: str,
+    sub: str = "NONE",
+    responding: int = EQUALIZE,
+    player: int = 3,
+    seq: int = 3,
 ) -> str:
     return f"EVT|{seq}|{player}|0|9|MAKE_DEAL|{sub}|1|{act}|{responding}|?|POSITIVE"
 
 
-def deal_event(act: str = "ACCEPTED", player: int = 3, seq: int = 4, sid: int = 9) -> str:
+def deal_event(
+    act: str = "ACCEPTED", player: int = 3, seq: int = 4, sid: int = 9
+) -> str:
     """The recorder's INCOMING_DEAL pseudo statement (DiplomacyIncomingDeal)."""
     return f"EVT|{seq}|{player}|0|{sid}|INCOMING_DEAL|NONE|2|{act}|-1|?|?"
 
@@ -107,7 +113,11 @@ class TradeConn:
             return self.queue_reply
         if 'print("ENDTURN_OK")' in lua:
             self.gate_steps.append("preflight")
-            return self.preflight_replies.pop(0) if self.preflight_replies else ["ENDTURN_OK"]
+            return (
+                self.preflight_replies.pop(0)
+                if self.preflight_replies
+                else ["ENDTURN_OK"]
+            )
         if "TRADE_CLEANED" in lua:
             self.clears += 1
             if self.clear_replies:
@@ -115,9 +125,15 @@ class TradeConn:
             return self.clear_reply
         if 'print("OWN_SESSION|"' in lua or '"OWN_SESSION|"' in lua:
             return self.own_reply
-        if "SESSION_OPEN|" in lua and "SESSION_CLOSED" in lua and "CloseSession" not in lua:
+        if (
+            "SESSION_OPEN|" in lua
+            and "SESSION_CLOSED" in lua
+            and "CloseSession" not in lua
+        ):
             self.checks += 1
-            limit = self.open_polls_after_send if self.sent else self.open_polls_before_send
+            limit = (
+                self.open_polls_after_send if self.sent else self.open_polls_before_send
+            )
             return [self.open_reply] if self.checks <= limit else ["SESSION_CLOSED"]
         if "OK:SESSION_CLOSED" in lua:
             self.steps.append("close")
@@ -147,7 +163,9 @@ class TradeConn:
                 return err
             self.sent = True
             self.checks = 0
-            self.sends.append("inspect" if inspect else "propose" if propose else "test")
+            self.sends.append(
+                "inspect" if inspect else "propose" if propose else "test"
+            )
             raw = INSPECT if inspect else PROPOSED if propose else EQUALIZE
             self.last_action = raw
             lines = ["CIV|3|Egypt"]
@@ -158,7 +176,11 @@ class TradeConn:
                 if m:
                     lines.append("TERMS|" + m.group(1).replace("|*", "|30"))
             if not propose:
-                lines += ["PROPOSED_ITEMS", "ITEM|US|GOLD|10|0||", "ITEM|THEM|GOLD|10|0||"]
+                lines += [
+                    "PROPOSED_ITEMS",
+                    "ITEM|US|GOLD|10|0||",
+                    "ITEM|THEM|GOLD|10|0||",
+                ]
             else:
                 lines += self.snapshots[0]
             return lines + [f"SENT|{raw}|2"]
@@ -183,7 +205,9 @@ class TradeConn:
                 return ["NO_INCOMING"]
             if "adjusted answer is a counter" in lua:
                 self._step("accept_declined")
-                return self.counter_lines + ["TERMS_DIFFER|adjusted answer is a counter"]
+                return self.counter_lines + [
+                    "TERMS_DIFFER|adjusted answer is a counter"
+                ]
             self._step("accept")
             self.accepted = True
             return ["WEGIVE|10 gold", "THEYGIVE|1x Wine", "ACCEPT_SENT|4"]
@@ -199,7 +223,9 @@ class TradeConn:
                 else:
                     for line in self.response or []:
                         parts = line.split("|")
-                        if self.last_action == INSPECT and parts[9:10] == [str(PROPOSED)]:
+                        if self.last_action == INSPECT and parts[9:10] == [
+                            str(PROPOSED)
+                        ]:
                             parts[9] = str(INSPECT)
                         lines.append("|".join(parts))
                 if self.accepted and self.echo:

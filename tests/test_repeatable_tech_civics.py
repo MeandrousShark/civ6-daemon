@@ -145,7 +145,9 @@ def test_completed_repeatable_tech_refused_when_the_game_says_no() -> None:
 
 def test_completed_repeatable_tech_needs_an_explicit_yes() -> None:
     # The API erroring (or missing) must not count as a yes for a repeat
-    lua, lines = _rt(COMPLETED_FUTURE_TECH + "\nTE.CanResearch = function() error('boom') end")
+    lua, lines = _rt(
+        COMPLETED_FUTURE_TECH + "\nTE.CanResearch = function() error('boom') end"
+    )
     lua.execute(lq.build_set_research("TECH_FUTURE_TECH"))
     assert lines[0].startswith("ERR:NOT_AVAILABLE|TECH_FUTURE_TECH is completed")
     assert _requests(lines) == []
@@ -164,8 +166,12 @@ def test_completed_repeatable_civic_refused_when_the_game_says_no() -> None:
     assert _requests(lines) == []
 
 
-def test_gamecore_fallback_repeats_a_completed_tech_and_refuses_the_ordinary_one() -> None:
-    setup = COMPLETED_FUTURE_TECH + "\nTE.SetResearchingTech = function(_, i) CUR = i end"
+def test_gamecore_fallback_repeats_a_completed_tech_and_refuses_the_ordinary_one() -> (
+    None
+):
+    setup = (
+        COMPLETED_FUTURE_TECH + "\nTE.SetResearchingTech = function(_, i) CUR = i end"
+    )
     lua, lines = _rt(setup)
     lua.execute(lq.build_set_research_gamecore("TECH_FUTURE_TECH"))
     assert "OK:RESEARCHING_GAMECORE|TECH_FUTURE_TECH" in lines
@@ -195,17 +201,26 @@ def _status(setup: str):
     return lq.parse_tech_civics_response(lines)
 
 
-def test_available_list_shows_a_completed_repeatable_tech_and_civic_the_game_allows() -> None:
+def test_available_list_shows_a_completed_repeatable_tech_and_civic_the_game_allows() -> (
+    None
+):
     status = _status(
-        "HAS_T[0] = true; CAN_T[0] = false; " + COMPLETED_FUTURE_TECH
-        + "; HAS_C[0] = false; " + COMPLETED_FUTURE_CIVIC
+        "HAS_T[0] = true; CAN_T[0] = false; "
+        + COMPLETED_FUTURE_TECH
+        + "; HAS_C[0] = false; "
+        + COMPLETED_FUTURE_CIVIC
     )
     assert [t.tech_type for t in status.available_techs] == ["TECH_FUTURE_TECH"]
-    assert [c.civic_type for c in status.available_civics] == ["CIVIC_CRAFTSMANSHIP", "CIVIC_FUTURE_CIVIC"]
+    assert [c.civic_type for c in status.available_civics] == [
+        "CIVIC_CRAFTSMANSHIP",
+        "CIVIC_FUTURE_CIVIC",
+    ]
 
 
 def test_available_list_hides_a_completed_repeatable_the_game_refuses() -> None:
-    status = _status("HAS_T[1] = true; CAN_T[1] = false; HAS_C[1] = true; CAN_C[1] = false")
+    status = _status(
+        "HAS_T[1] = true; CAN_T[1] = false; HAS_C[1] = true; CAN_C[1] = false"
+    )
     assert "TECH_FUTURE_TECH" not in [t.tech_type for t in status.available_techs]
     assert "CIVIC_FUTURE_CIVIC" not in [c.civic_type for c in status.available_civics]
 
@@ -213,7 +228,9 @@ def test_available_list_hides_a_completed_repeatable_the_game_refuses() -> None:
 def test_available_list_lists_an_unlearned_repeatable_once() -> None:
     status = _status("CAN_T[1] = true; CAN_C[1] = true")
     assert [t.tech_type for t in status.available_techs].count("TECH_FUTURE_TECH") == 1
-    assert [c.civic_type for c in status.available_civics].count("CIVIC_FUTURE_CIVIC") == 1
+    assert [c.civic_type for c in status.available_civics].count(
+        "CIVIC_FUTURE_CIVIC"
+    ) == 1
 
 
 def test_completed_ordinary_tech_is_not_listed() -> None:
@@ -228,7 +245,9 @@ def test_completed_ordinary_tech_is_not_listed() -> None:
         "CU.CanProgress = nil",
     ],
 )
-def test_a_completed_repeatable_civic_stays_listed_when_the_game_cannot_say(broken: str) -> None:
+def test_a_completed_repeatable_civic_stays_listed_when_the_game_cannot_say(
+    broken: str,
+) -> None:
     status = _status(COMPLETED_FUTURE_CIVIC + "\n" + broken)
     assert "CIVIC_FUTURE_CIVIC" in [c.civic_type for c in status.available_civics]
 

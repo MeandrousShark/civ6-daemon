@@ -35,7 +35,9 @@ def wrap(value: Any) -> Any:
 
 
 class Civ:
-    def __init__(self, sock_path: str | Path | None = None, timeout: float = 900) -> None:
+    def __init__(
+        self, sock_path: str | Path | None = None, timeout: float = 900
+    ) -> None:
         self.sock_path = str(sock_path) if sock_path else str(paths.socket_path())
         self.timeout = timeout
         self._sock: socket.socket | None = None
@@ -119,7 +121,9 @@ class Civ:
         clean = {k: v for k, v in params.items() if v is not None}
         return wrap(self.call("query", method=method, params=clean))
 
-    def lua(self, code: str, context: str = "gamecore", readonly: bool = True) -> list[str]:
+    def lua(
+        self, code: str, context: str = "gamecore", readonly: bool = True
+    ) -> list[str]:
         return self.call("lua", code=code, context=context, readonly=readonly)
 
     def identity(self) -> Obj:

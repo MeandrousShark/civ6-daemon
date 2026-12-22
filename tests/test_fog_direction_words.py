@@ -54,7 +54,10 @@ def test_fog_words_match_the_ray_directions() -> None:
     data = lq.parse_strategic_map_response(_run(lq.build_strategic_map_query()))
     text = narrate_strategic_map(data)
     # Fogged rays run toward lower Y (south): S, SE and SW. The north rays are clear.
-    assert "  Delhi (20,20): S:3 SE:3 NE:clear N:clear NW:clear SW:3 <- EXPLORE S/SE/SW!" in text
+    assert (
+        "  Delhi (20,20): S:3 SE:3 NE:clear N:clear NW:clear SW:3 <- EXPLORE S/SE/SW!"
+        in text
+    )
 
 
 def test_fog_labels_follow_the_vector_order_in_lua() -> None:

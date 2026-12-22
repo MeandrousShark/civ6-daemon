@@ -63,8 +63,20 @@ def _run_status() -> list[str]:
 
 def _city(cid, name, **kw):
     base = dict(
-        city_id=cid, name=name, x=1, y=2, population=5, food=0, production=0, gold=0,
-        science=0, culture=0, faith=0, housing=6, amenities=0, turns_to_grow=5,
+        city_id=cid,
+        name=name,
+        x=1,
+        y=2,
+        population=5,
+        food=0,
+        production=0,
+        gold=0,
+        science=0,
+        culture=0,
+        faith=0,
+        housing=6,
+        amenities=0,
+        turns_to_grow=5,
     )
     base.update(kw)
     return m.CityInfo(**base)
@@ -92,8 +104,12 @@ def test_status_query_reads_amenities_project_and_power():
 
 def test_apply_status_and_narrate_cities():
     st = lq.parse_city_status(_run_status())
-    laser = _city(65536, "Rome", currently_building="PROJECT_TERRESTRIAL_LASER",
-                  production_turns_left=1)
+    laser = _city(
+        65536,
+        "Rome",
+        currently_building="PROJECT_TERRESTRIAL_LASER",
+        production_turns_left=1,
+    )
     other = _city(65537, "Ostia", currently_building="BUILDING_X")
     lq.apply_city_status([laser, other], st)
     assert (laser.project_progress, laser.project_cost) == (364, 402)
@@ -116,7 +132,11 @@ def test_narrate_cities_without_status_keeps_old_amenities():
 
 def test_fuel_stock_from_stockpiles():
     rows = lq.parse_stockpile_response(
-        ["STOCKPILE|COAL|12|50|2|1|0", "STOCKPILE|IRON|9|50|1|0|0", "STOCKPILE|URANIUM|4|50|0|0|0"]
+        [
+            "STOCKPILE|COAL|12|50|2|1|0",
+            "STOCKPILE|IRON|9|50|1|0|0",
+            "STOCKPILE|URANIUM|4|50|0|0|0",
+        ]
     )
     fuel = lq.fuel_stock(rows)
     assert fuel == {"COAL": 12, "URANIUM": 4}
@@ -172,9 +192,15 @@ def _snap(cities, turn=10, fuel=None, spies=None):
 
 def _crow(cid, name, have=None, need=None, **kw):
     row = {
-        "city_id": cid, "name": name, "x": cid, "y": 0, "population": 5,
-        "currently_building": "BUILDING_X", "production_turns_left": 3,
-        "amenities_have": have, "amenities_need": need,
+        "city_id": cid,
+        "name": name,
+        "x": cid,
+        "y": 0,
+        "population": 5,
+        "currently_building": "BUILDING_X",
+        "production_turns_left": 3,
+        "amenities_have": have,
+        "amenities_need": need,
     }
     row.update(kw)
     return row
@@ -182,9 +208,17 @@ def _crow(cid, name, have=None, need=None, **kw):
 
 def test_unpowered_tripwire_flags_laser_and_fuel():
     cities = [
-        _crow(1, "Rome", power_required=8.0, power_have=3.0, power_full=False,
-              currently_building="PROJECT_TERRESTRIAL_LASER", project_progress=364,
-              project_cost=402, production_turns_left=1),
+        _crow(
+            1,
+            "Rome",
+            power_required=8.0,
+            power_have=3.0,
+            power_full=False,
+            currently_building="PROJECT_TERRESTRIAL_LASER",
+            project_progress=364,
+            project_cost=402,
+            production_turns_left=1,
+        ),
         _crow(2, "Ostia", power_required=4.0, power_have=4.0, power_full=True),
     ]
     rep = sn.build_report(_snap(cities, fuel={"COAL": 0, "OIL": 3}), None, None)
@@ -218,11 +252,17 @@ def test_amenity_jump_diff():
     assert jump and jump[0]["msg"].startswith("Cities below amenity need 0 -> 5")
     # a rise of 2 is not a jump; unknown previous amenities never are
     small = _snap([_crow(i, f"C{i}", 2 if i < 2 else 5, 4) for i in range(5)])
-    assert not [d for d in sn.build_report(small, prev, None)["ai_turn_diff"]
-                if d["kind"] == "AMENITY_JUMP"]
+    assert not [
+        d
+        for d in sn.build_report(small, prev, None)["ai_turn_diff"]
+        if d["kind"] == "AMENITY_JUMP"
+    ]
     blind = _snap([_crow(i, f"C{i}") for i in range(5)], turn=9)
-    assert not [d for d in sn.build_report(cur, blind, None)["ai_turn_diff"]
-                if d["kind"] == "AMENITY_JUMP"]
+    assert not [
+        d
+        for d in sn.build_report(cur, blind, None)["ai_turn_diff"]
+        if d["kind"] == "AMENITY_JUMP"
+    ]
 
 
 def test_powered_by_active_project_shows_supplied_equals_required():
@@ -249,7 +289,9 @@ def test_current_project_turns_win_over_list_estimate():
 
 
 def test_amenity_jump_ignores_cities_unreadable_last_time():
-    prev = _snap([_crow(1, "A", 5, 4)] + [_crow(i, f"C{i}") for i in range(2, 6)], turn=9)
+    prev = _snap(
+        [_crow(1, "A", 5, 4)] + [_crow(i, f"C{i}") for i in range(2, 6)], turn=9
+    )
     cur = _snap([_crow(i, f"C{i}", 2, 4) for i in range(1, 6)], turn=10)
     rep = sn.build_report(cur, prev, None)
     assert not [d for d in rep["ai_turn_diff"] if d["kind"] == "AMENITY_JUMP"]

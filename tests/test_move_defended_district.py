@@ -121,10 +121,15 @@ def test_capture_of_a_civilian_on_open_ground_is_still_ordered() -> None:
 def test_moving_into_an_occupied_enemy_city_center_is_refused() -> None:
     lines, requests = _run(district=True, hostile=True, city_center=True)
     assert requests == []
-    assert any(l.startswith("ERR:DEFENDED_DISTRICT|Target tile has enemy DISTRICT_CITY_CENTER") for l in lines)
+    assert any(
+        l.startswith("ERR:DEFENDED_DISTRICT|Target tile has enemy DISTRICT_CITY_CENTER")
+        for l in lines
+    )
 
 
-def test_moving_into_an_empty_enemy_city_center_is_not_refused_as_a_district_fight() -> None:
+def test_moving_into_an_empty_enemy_city_center_is_not_refused_as_a_district_fight() -> (
+    None
+):
     lines, requests = _run(district=True, hostile=False, city_center=True)
     assert requests == ["mv"]
     assert not any(l.startswith("ERR:DEFENDED_DISTRICT|") for l in lines)

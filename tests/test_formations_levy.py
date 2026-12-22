@@ -195,7 +195,10 @@ def test_levy_reports_cost_and_units():
 def test_levy_refusal_reasons():
     lua, lines = _levy(can=False, suz=3, counter=2, gold=100)
     out = asyncio.run(_gs(lua, lines).levy_military(9))
-    assert out == "Error: CANNOT_LEVY|Kabul: we are not its suzerain; a levy is already active (28 turns left); need 240 gold, have 100"
+    assert (
+        out
+        == "Error: CANNOT_LEVY|Kabul: we are not its suzerain; a levy is already active (28 turns left); need 240 gold, have 100"
+    )
     assert list(lua.eval("REQ").values()) == []
 
 
@@ -208,7 +211,10 @@ def test_levy_already_active_drops_cost_and_shows_turns_left():
 def test_levy_inactive_refusal_keeps_cost():
     lua, lines = _levy(can=False, suz=3, counter=-1, gold=500)
     out = asyncio.run(_gs(lua, lines).levy_military(9))
-    assert out == "Error: CANNOT_LEVY|Kabul: we are not its suzerain. Cost 240 gold, lasts 30 turns"
+    assert (
+        out
+        == "Error: CANNOT_LEVY|Kabul: we are not its suzerain. Cost 240 gold, lasts 30 turns"
+    )
 
 
 def test_levy_unconfirmed():
@@ -274,10 +280,31 @@ def test_units_query_reports_formation_and_labels_it():
 def test_snapshot_unit_line_shows_formation():
     from civ_mcp.scripting import snapshot as sn
 
-    rep = {"units": [
-        {"unit_id": 1, "name": "Warrior", "x": 1, "y": 2, "hp": 100, "max_hp": 100, "moves": 2, "military": True, "formation": "Corps"},
-        {"unit_id": 2, "name": "Warrior", "x": 1, "y": 3, "hp": 100, "max_hp": 100, "moves": 2, "military": True},
-    ]}
+    rep = {
+        "units": [
+            {
+                "unit_id": 1,
+                "name": "Warrior",
+                "x": 1,
+                "y": 2,
+                "hp": 100,
+                "max_hp": 100,
+                "moves": 2,
+                "military": True,
+                "formation": "Corps",
+            },
+            {
+                "unit_id": 2,
+                "name": "Warrior",
+                "x": 1,
+                "y": 3,
+                "hp": 100,
+                "max_hp": 100,
+                "moves": 2,
+                "military": True,
+            },
+        ]
+    }
     text = sn.render(rep)
     assert "Warrior Corps #1 (1,2)" in text and "Warrior #2 (1,3)" in text
     assert sn._compact_unit({"unit_id": 1, "formation": "Army"})["formation"] == "Army"

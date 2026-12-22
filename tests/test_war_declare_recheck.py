@@ -16,7 +16,9 @@ WARN = (
 class _Conn:
     """Declaration answers WARN; the war-state reads flip to AT_WAR after N reads."""
 
-    def __init__(self, at_war_after: int | None, declare_lines: list[str] | None = None):
+    def __init__(
+        self, at_war_after: int | None, declare_lines: list[str] | None = None
+    ):
         self.at_war_after = at_war_after
         self.declare_lines = declare_lines if declare_lines is not None else [WARN]
         self.state_reads = 0
@@ -26,7 +28,9 @@ class _Conn:
             return list(self.declare_lines)
         if "AT_WAR" in code:
             self.state_reads += 1
-            flipped = self.at_war_after is not None and self.state_reads >= self.at_war_after
+            flipped = (
+                self.at_war_after is not None and self.state_reads >= self.at_war_after
+            )
             return ["AT_WAR" if flipped else "AT_PEACE"]
         raise AssertionError("unexpected query")
 
@@ -64,7 +68,10 @@ def test_war_that_never_shows_keeps_the_warning():
 
 
 def test_no_recheck_when_the_declaration_already_reports_war():
-    conn = _Conn(at_war_after=None, declare_lines=["OK:WAR_DECLARED|DECLARE_FORMAL_WAR on India, now at war"])
+    conn = _Conn(
+        at_war_after=None,
+        declare_lines=["OK:WAR_DECLARED|DECLARE_FORMAL_WAR on India, now at war"],
+    )
     result = _declare(conn, "DECLARE_FORMAL_WAR")
     assert result.startswith("WAR_DECLARED|DECLARE_FORMAL_WAR on India")
     assert conn.state_reads == 0

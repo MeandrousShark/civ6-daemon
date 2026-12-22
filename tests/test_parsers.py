@@ -114,7 +114,9 @@ class TestParseOverview:
         lines = [self.MAIN_LINE, "ERA|Atomic Era|161|166|180|8"]
         result = parse_overview_response(lines)
         assert result.era_turns_left == 8
-        assert "Era: Atomic Era (ends in 8 turns) | Score: 161" in narrate_overview(result)
+        assert "Era: Atomic Era (ends in 8 turns) | Score: 161" in narrate_overview(
+            result
+        )
         lines = [self.MAIN_LINE, "ERA|Atomic Era|161|166|180|0"]
         assert "ends in" not in narrate_overview(parse_overview_response(lines))
 

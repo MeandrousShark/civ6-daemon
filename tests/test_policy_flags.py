@@ -110,7 +110,9 @@ def test_table_fallback_when_engine_check_missing():
 def test_obsolete_chain_names_newest_card():
     gov = _status(engine=False)
     avail = {p.policy_type: p for p in gov.available_policies}
-    assert avail["POLICY_OLD"].obsolete_by == "POLICY_NEW"  # not the intermediate POLICY_MID
+    assert (
+        avail["POLICY_OLD"].obsolete_by == "POLICY_NEW"
+    )  # not the intermediate POLICY_MID
     assert avail["POLICY_MID"].obsolete_by == "POLICY_NEW"
     assert avail["POLICY_NEW"].obsolete_by == ""
     assert avail["POLICY_CYC_A"].obsolete_by == "POLICY_CYC_B"  # cycle does not hang
@@ -119,7 +121,10 @@ def test_obsolete_chain_names_newest_card():
 def test_set_policies_obsolete_refusal_names_newest_card():
     lua, lines = _rt(engine=False)
     lua.execute(lq.build_set_policies({1: "POLICY_OLD"}))
-    assert "ERR:POLICY_OBSOLETE|POLICY_OLD is obsolete (replaced by POLICY_NEW)" in lines[0]
+    assert (
+        "ERR:POLICY_OBSOLETE|POLICY_OLD is obsolete (replaced by POLICY_NEW)"
+        in lines[0]
+    )
 
 
 @pytest.mark.parametrize(
@@ -144,7 +149,9 @@ def test_unknown_change_state_is_not_claimed():
 def test_set_policies_refuses_obsolete_card():
     lua, lines = _rt()
     lua.execute(lq.build_set_policies({0: "POLICY_URBAN_PLANNING"}))
-    assert lines[0].startswith("ERR:POLICY_OBSOLETE|POLICY_URBAN_PLANNING is obsolete (replaced by POLICY_RATIONALISM)")
+    assert lines[0].startswith(
+        "ERR:POLICY_OBSOLETE|POLICY_URBAN_PLANNING is obsolete (replaced by POLICY_RATIONALISM)"
+    )
     assert list(lua.eval("REQ").values()) == []
 
 
@@ -160,7 +167,10 @@ def test_set_policies_still_sets_current_card():
     [
         ({"civic": True, "cost": 150}, False),  # flags don't override a positive cost
         ({"govch": True, "cost": 150}, False),
-        ({"civic": True, "cost": 0, "made": True}, True),  # cost 0 is free even after a change
+        (
+            {"civic": True, "cost": 0, "made": True},
+            True,
+        ),  # cost 0 is free even after a change
         ({"cost": 0, "made": True}, True),
         ({"cost": 150, "made": True}, False),
         ({"cost": 0}, True),
@@ -180,7 +190,9 @@ def test_change_made_line():
 
 def test_change_made_but_zero_cost_is_free():
     out = narrate_policies(_status(made=True, cost=0))
-    assert "Card changes: FREE this turn (no unlock cost; a change was already made" in out
+    assert (
+        "Card changes: FREE this turn (no unlock cost; a change was already made" in out
+    )
     assert "set_policies still applies them" in out
 
 
@@ -191,21 +203,33 @@ def test_unslottable_unlocked_cards_are_listed_with_flags():
     out = narrate_policies(gov)
     avail, locked = out.split("Unlocked but not slottable now:")
     assert "POLICY_NEW_DEAL" not in avail
-    assert "New Deal" not in avail and "POLICY_NEW_DEAL_NAME (POLICY_NEW_DEAL) [GOV only: GOVERNMENT_DEMOCRACY, not our government]" in locked
+    assert (
+        "New Deal" not in avail
+        and "POLICY_NEW_DEAL_NAME (POLICY_NEW_DEAL) [GOV only: GOVERNMENT_DEMOCRACY, not our government]"
+        in locked
+    )
 
 
 def test_slotted_exclusive_card_is_flagged():
     gov = lq.parse_policies_response(
-        ["GOV|GOVERNMENT_MONARCHY|Monarchy|1", "SLOT|0|SLOT_ECONOMIC|POLICY_NEW_DEAL|New Deal||GOVERNMENT_DEMOCRACY"]
+        [
+            "GOV|GOVERNMENT_MONARCHY|Monarchy|1",
+            "SLOT|0|SLOT_ECONOMIC|POLICY_NEW_DEAL|New Deal||GOVERNMENT_DEMOCRACY",
+        ]
     )
     assert gov.slots[0].exclusive_to == ["GOVERNMENT_DEMOCRACY"]
-    assert "New Deal (POLICY_NEW_DEAL) [GOV only: GOVERNMENT_DEMOCRACY, not our government]" in narrate_policies(gov)
+    assert (
+        "New Deal (POLICY_NEW_DEAL) [GOV only: GOVERNMENT_DEMOCRACY, not our government]"
+        in narrate_policies(gov)
+    )
 
 
 def _civic_status(civic_index, **state):
     lua, lines = _rt(**state)
     lua.execute("GameInfo.Civics = {[7] = {CivicType = 'CIVIC_CODE_OF_LAWS'}}")
-    lua.execute(f"Players[0]:GetCulture().GetCivicCompletedThisTurn = function() return {civic_index} end")
+    lua.execute(
+        f"Players[0]:GetCulture().GetCivicCompletedThisTurn = function() return {civic_index} end"
+    )
     lua.execute(lq.build_policies_query())
     return lq.parse_policies_response(lines)
 
@@ -214,7 +238,11 @@ def _civic_status(civic_index, **state):
     "civic_index, state, why",
     [
         (7, {"civic": True, "cost": 0}, "civic completed"),  # a named civic
-        (-1, {"civic": True, "cost": 0}, "no unlock cost"),  # flag set, no civic behind it
+        (
+            -1,
+            {"civic": True, "cost": 0},
+            "no unlock cost",
+        ),  # flag set, no civic behind it
         (-1, {"civic": True, "govch": True, "cost": 0}, "government changed"),
         (7, {"civic": False, "cost": 0}, "no unlock cost"),
     ],

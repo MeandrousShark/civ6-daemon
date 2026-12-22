@@ -137,8 +137,12 @@ def test_builder_scan_labels_owner_skips_parks_and_flags_flooded():
     tasks = [ln for ln in lines if ln.startswith("TASK|")]
     assert "TASK|urgent|3,0|IMPROVEMENT_MINE|URANIUM|strategic|Shedet|-1|999" in tasks
     assert "TASK|flooded|-1,0|REPAIR|MINE|pillaged|Aquileia|-1|999" in tasks
-    assert "TASK|flooded|-2,0|IMPROVEMENT_MINE|URANIUM|strategic|Aquileia|-1|999" in tasks
-    assert any(t.startswith("TASK|normal|0,1|IMPROVEMENT_FARM||none|Aquileia|") for t in tasks)
+    assert (
+        "TASK|flooded|-2,0|IMPROVEMENT_MINE|URANIUM|strategic|Aquileia|-1|999" in tasks
+    )
+    assert any(
+        t.startswith("TASK|normal|0,1|IMPROVEMENT_FARM||none|Aquileia|") for t in tasks
+    )
     assert not any("|1,0|" in t or "|0,-1|" in t for t in tasks)
     assert len(tasks) == 4
 
@@ -146,7 +150,10 @@ def test_builder_scan_labels_owner_skips_parks_and_flags_flooded():
 def test_builder_scan_flood_and_park_calls_are_guarded():
     q = lq.build_builder_tasks_query()
     assert "pcall(function() return plot:IsNationalPark() end)" in q
-    assert "TerrainManager.IsFlooded(plot)" in q and "TerrainManager.IsSubmerged(plot)" in q
+    assert (
+        "TerrainManager.IsFlooded(plot)" in q
+        and "TerrainManager.IsSubmerged(plot)" in q
+    )
     assert "GetPlotPurchaseCity" in q
     assert "CanStartOperation(" not in q
 
@@ -275,9 +282,14 @@ def test_oil_scan_emits_alternatives_and_skips_a_locked_well():
         Players[0].GetTechs = function() return {HasTech = function(_, i) return i ~= 3 end} end
         """
     )
-    assert "TASK|urgent|1,0|IMPROVEMENT_OFFSHORE_OIL_RIG|OIL|strategic|Aquileia|-1|999" in lines
+    assert (
+        "TASK|urgent|1,0|IMPROVEMENT_OFFSHORE_OIL_RIG|OIL|strategic|Aquileia|-1|999"
+        in lines
+    )
     assert "ALT|OIL|IMPROVEMENT_OFFSHORE_OIL_RIG" in lines
-    lines = _scan_all('local a = AddCity(1, "Aquileia", 0, 0) AddPlot(1, 0, {city = a, res = 10})')
+    lines = _scan_all(
+        'local a = AddCity(1, "Aquileia", 0, 0) AddPlot(1, 0, {city = a, res = 10})'
+    )
     assert "TASK|urgent|1,0|IMPROVEMENT_OIL_WELL|OIL|strategic|Aquileia|-1|999" in lines
 
 
@@ -327,7 +339,9 @@ def test_placement_query_verdicts_in_gamecore_world():
 
 
 def test_alternatives_parser_keeps_only_alt_lines():
-    alts = lq.parse_resource_alternatives(["ALT|OIL|IMPROVEMENT_OFFSHORE_OIL_RIG", "junk", "ALT|X"])
+    alts = lq.parse_resource_alternatives(
+        ["ALT|OIL|IMPROVEMENT_OFFSHORE_OIL_RIG", "junk", "ALT|X"]
+    )
     assert alts == {"OIL": ["IMPROVEMENT_OFFSHORE_OIL_RIG"]}
 
 
@@ -410,7 +424,8 @@ def test_failed_placement_query_keeps_tasks_and_logs(caplog):
 
 def test_placement_is_one_extra_round_trip():
     conn = _PlaceConn(
-        FARM_IRON + ["TASK|high|2,0|IMPROVEMENT_PLANTATION|WINE|luxury|Aquileia|-1|999"],
+        FARM_IRON
+        + ["TASK|high|2,0|IMPROVEMENT_PLANTATION|WINE|luxury|Aquileia|-1|999"],
         ["PLACE|0|1|IMPROVEMENT_FARM", "PLACE|3|0|IMPROVEMENT_MINE", "PLACE|2|0|NONE"],
     )
     _placed(conn)
@@ -521,8 +536,12 @@ def test_swap_targets_lists_tiles_with_owner():
     lua.execute(lq.build_swap_tile_targets(2))
     assert lines == ["STILE|4,0|Aquileia|4", "---END---"]
     tiles = lq.parse_swappable_tiles(lines)
-    assert [(t.x, t.y, t.owner_city, t.owner_distance) for t in tiles] == [(4, 0, "Aquileia", 4)]
-    assert "(4,0): owned by Aquileia (4 tiles away)" in narrate_swappable_tiles(2, tiles)
+    assert [(t.x, t.y, t.owner_city, t.owner_distance) for t in tiles] == [
+        (4, 0, "Aquileia", 4)
+    ]
+    assert "(4,0): owned by Aquileia (4 tiles away)" in narrate_swappable_tiles(
+        2, tiles
+    )
 
 
 def test_swap_targets_none_is_a_normal_empty_result():
@@ -543,7 +562,9 @@ def test_swap_targets_query_failure_is_an_error():
     lua, lines = _swap_world()
     lua.execute("CityManager.GetCommandTargets = function() error('boom') end")
     lua.execute(lq.build_swap_tile(2, 4, 0))
-    assert lines[0].startswith("ERR:TARGETS_QUERY_FAILED") and lua.eval("#REQUESTS") == 0
+    assert (
+        lines[0].startswith("ERR:TARGETS_QUERY_FAILED") and lua.eval("#REQUESTS") == 0
+    )
 
 
 def test_swap_requests_command_for_valid_target():
@@ -648,7 +669,11 @@ def test_audit_lua_lists_out_of_range_tiles_with_candidates():
     assert set(by_xy) == {(4, 0), (4, 1)}
     r = by_xy[(4, 0)]
     assert (r.owner_city, r.owner_distance) == ("Aquileia", 4)
-    assert (r.candidate_city, r.candidate_city_id, r.candidate_distance) == ("Shedet", 2, 1)
+    assert (r.candidate_city, r.candidate_city_id, r.candidate_distance) == (
+        "Shedet",
+        2,
+        1,
+    )
     assert r.swappable is True and (r.food, r.production, r.gold) == (2, 1, 0)
     assert not r.is_water and not r.is_flooded
     w = by_xy[(4, 1)]
@@ -725,7 +750,9 @@ def test_city_names_with_pipes_are_sanitized_in_swap_output():
     lua.execute(lq.build_tile_swap_audit_query())
     rows = lq.parse_tile_swap_audit(lines)
     assert {(r.x, r.y) for r in rows} == {(4, 0), (4, 1)}
-    assert {r.owner_city for r in rows} == {"Aqui/leia"} and {r.candidate_city for r in rows} == {"She/det"}
+    assert {r.owner_city for r in rows} == {"Aqui/leia"} and {
+        r.candidate_city for r in rows
+    } == {"She/det"}
 
 
 def test_audit_failed_query_is_unknown_and_empty_targets_are_not():
@@ -770,8 +797,13 @@ def test_builder_scan_reports_submerged_water_tiles_separately():
     lua.execute(lq.build_builder_tasks_query())
     tasks = [ln for ln in lines if ln.startswith("TASK|")]
     assert "TASK|submerged|1,0|REPAIR|MINE|pillaged|Aqui/leia|-1|999" in tasks
-    assert "TASK|submerged|0,1|IMPROVEMENT_MINE|URANIUM|strategic|Aqui/leia|-1|999" in tasks
-    assert "TASK|flooded|0,2|IMPROVEMENT_MINE|URANIUM|strategic|Aqui/leia|-1|999" in tasks
+    assert (
+        "TASK|submerged|0,1|IMPROVEMENT_MINE|URANIUM|strategic|Aqui/leia|-1|999"
+        in tasks
+    )
+    assert (
+        "TASK|flooded|0,2|IMPROVEMENT_MINE|URANIUM|strategic|Aqui/leia|-1|999" in tasks
+    )
     assert len(tasks) == 3
 
 
@@ -803,5 +835,10 @@ def test_unworkable_sections_show_with_zero_builders_and_differ():
     assert "(53,7) MINE [Brundisium]" in out
     assert "SUBMERGED (lost to the sea, can't be improved):" in out
     assert "(1,2) FARM (pillaged) [Rome]" in out
-    assert out.index("FLOODED") < out.index("(53,7)") < out.index("SUBMERGED") < out.index("(1,2)")
+    assert (
+        out.index("FLOODED")
+        < out.index("(53,7)")
+        < out.index("SUBMERGED")
+        < out.index("(1,2)")
+    )
     assert narrate_builder_tasks([], []) == "No builders with charges available."

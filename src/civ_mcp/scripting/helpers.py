@@ -56,7 +56,10 @@ def hot_zone_hits(
     zones = _get(report, "hot_zones") or []
     if not pts or not zones:
         return set()
-    zs = ",".join(f"{{{int(_get(z, 'x'))},{int(_get(z, 'y'))},{int(_get(z, 'r'))}}}" for z in zones)
+    zs = ",".join(
+        f"{{{int(_get(z, 'x'))},{int(_get(z, 'y'))},{int(_get(z, 'r'))}}}"
+        for z in zones
+    )
     ps = ",".join(f"{{{x},{y}}}" for x, y in pts)
     code = f"""
 local zones = {{{zs}}}
@@ -115,7 +118,11 @@ def in_hot_zone(report: Any, x: int, y: int, civ: Any = None) -> bool:
 
 
 def wounded_exposed(report: Any) -> list:
-    return [w for w in (_get(report, "tripwires") or []) if _get(w, "kind") == "WOUNDED_EXPOSED"]
+    return [
+        w
+        for w in (_get(report, "tripwires") or [])
+        if _get(w, "kind") == "WOUNDED_EXPOSED"
+    ]
 
 
 # Fallback when a snapshot has no unit class data; the snapshot adds every
@@ -125,7 +132,11 @@ BUILDER_TYPES = frozenset({"UNIT_BUILDER", "UNIT_MILITARY_ENGINEER"})
 
 def cavalry_exposed(report: Any) -> list:
     """CAVALRY_EXPOSED tripwires: our cavalry within 2 tiles of a hostile anti-cavalry unit."""
-    return [w for w in (_get(report, "tripwires") or []) if _get(w, "kind") == "CAVALRY_EXPOSED"]
+    return [
+        w
+        for w in (_get(report, "tripwires") or [])
+        if _get(w, "kind") == "CAVALRY_EXPOSED"
+    ]
 
 
 def idle_builders(src: Any, builder_types: Iterable[str] | None = None) -> list:
@@ -140,7 +151,11 @@ def idle_builders(src: Any, builder_types: Iterable[str] | None = None) -> list:
         extra = (src.get("unit_classes") or {}).get("builder") or []
     else:
         units, extra = src or [], []
-    types = set(builder_types) if builder_types is not None else set(BUILDER_TYPES) | set(extra)
+    types = (
+        set(builder_types)
+        if builder_types is not None
+        else set(BUILDER_TYPES) | set(extra)
+    )
     out = []
     for u in units:
         charges = _get(u, "build_charges", _get(u, "charges", 0)) or 0
@@ -234,7 +249,9 @@ def parse_siege_verdict(lines: list[str]) -> bool | None:
 
 def siege_ring_gaps(civ: Any, cx: int, cy: int) -> list[tuple[int, int]]:
     """Ring tiles neither occupied by our military nor next to one of our ZoC units."""
-    return parse_siege_gaps(civ.lua(siege_ring_query(cx, cy), context="ingame", readonly=True))
+    return parse_siege_gaps(
+        civ.lua(siege_ring_query(cx, cy), context="ingame", readonly=True)
+    )
 
 
 def river_safe_tiles(civ: Any, tx: int, ty: int) -> list[tuple[int, int]]:
@@ -260,7 +277,9 @@ def move_and_verify(civ: Any, unit_id: int, x: int, y: int) -> str:
     Refuses (Abort) units listed in the plan's user_units.
     """
     require_not_user_unit(civ, unit_id)
-    res = civ.tool("unit_action", unit_id=unit_id, action="move", target_x=x, target_y=y)
+    res = civ.tool(
+        "unit_action", unit_id=unit_id, action="move", target_x=x, target_y=y
+    )
     if str(res).lstrip().startswith("Error"):
         raise Abort(f"move {unit_id} to ({x},{y}) failed: {str(res)[:160]}")
     return res

@@ -844,7 +844,9 @@ async def spy_action(
     async def _run():
         if action.lower() == "travel":
             return await gs.spy_travel(unit_index, target_x, target_y)
-        return await gs.spy_mission(unit_index, action.upper(), target_x, target_y, confirm)
+        return await gs.spy_mission(
+            unit_index, action.upper(), target_x, target_y, confirm
+        )
 
     result = await _logged(ctx, "spy_action", params, _run)
     _get_camera(ctx).push(target_x, target_y, f"spy {action}")
@@ -1344,7 +1346,10 @@ async def levy_military(ctx: Context, player_id: int) -> str:
     """
     gs = _get_game(ctx)
     return await _logged(
-        ctx, "levy_military", {"player_id": player_id}, lambda: gs.levy_military(player_id)
+        ctx,
+        "levy_military",
+        {"player_id": player_id},
+        lambda: gs.levy_military(player_id),
     )
 
 
@@ -1536,7 +1541,9 @@ def _parse_trade_resources(spec: str) -> list[dict]:
                     f"Invalid resource amount in {part!r}: use NAME:N with N a whole number of 1 or more"
                 )
             amount = int(amt)
-        items.append({"type": "RESOURCE", "name": name, "amount": amount, "duration": 30})
+        items.append(
+            {"type": "RESOURCE", "name": name, "amount": amount, "duration": 30}
+        )
     return items
 
 
@@ -2005,7 +2012,9 @@ async def unit_action(
                     return await gs.attack_unit(
                         unit_index, target_x, target_y, preview=preview, melee=True
                     )
-                return await gs.attack_unit(unit_index, target_x, target_y, preview=preview)
+                return await gs.attack_unit(
+                    unit_index, target_x, target_y, preview=preview
+                )
             case "fortify":
                 return await gs.fortify_unit(unit_index)
             case "skip":
@@ -2015,7 +2024,9 @@ async def unit_action(
             case "improve":
                 if not improvement:
                     return "Error: improve requires improvement name (e.g. IMPROVEMENT_FARM). To repair a pillaged improvement, use action='repair' instead."
-                return await gs.improve_tile(unit_index, improvement, target_x, target_y)
+                return await gs.improve_tile(
+                    unit_index, improvement, target_x, target_y
+                )
             case "repair":
                 return await gs.repair_improvement(unit_index)
             case "remove_improvement":
@@ -2145,7 +2156,9 @@ async def set_city_production(
         params["target_y"] = target_y
 
     async def _set(cid: int) -> str:
-        result = await gs.set_city_production(cid, item_type, item_name, target_x, target_y)
+        result = await gs.set_city_production(
+            cid, item_type, item_name, target_x, target_y
+        )
         if result.startswith("PRODUCING") and item_type.upper() == "UNIT":
             result += await gs.naval_city_warning(cid, item_name)
         return result
@@ -2832,7 +2845,9 @@ async def get_trade_destinations(ctx: Context, unit_id: int) -> str:
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def get_district_advisor(ctx: Context, city_id: int | str, district_type: str) -> str:
+async def get_district_advisor(
+    ctx: Context, city_id: int | str, district_type: str
+) -> str:
     """Show best tiles to place a district with adjacency bonuses.
 
     Args:
@@ -2845,7 +2860,9 @@ async def get_district_advisor(ctx: Context, city_id: int | str, district_type: 
     gs = _get_game(ctx)
 
     async def _run():
-        result = await gs.get_district_advisor(await gs.resolve_city_id(city_id), district_type)
+        result = await gs.get_district_advisor(
+            await gs.resolve_city_id(city_id), district_type
+        )
         if isinstance(result, str):
             return f"Error: {result}"  # propagate specific error reason
         narrated = nr.narrate_district_advisor(result, district_type)
@@ -2880,7 +2897,9 @@ async def get_wonder_advisor(ctx: Context, city_id: int | str, wonder_name: str)
     gs = _get_game(ctx)
 
     async def _run():
-        placements = await gs.get_wonder_advisor(await gs.resolve_city_id(city_id), wonder_name)
+        placements = await gs.get_wonder_advisor(
+            await gs.resolve_city_id(city_id), wonder_name
+        )
         if isinstance(placements, str):
             return f"Error: {placements}"  # propagate budget/error string
         narrated = nr.narrate_wonder_advisor(placements, wonder_name)

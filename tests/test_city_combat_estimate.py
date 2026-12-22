@@ -131,10 +131,16 @@ def _text(att_type: int = MAN_AT_ARMS, **kw) -> str:
 
 def test_city_target_reports_the_city_not_the_garrison_unit() -> None:
     lines = _lines()
-    assert lines[0] == "CITY_ESTIMATE|UNIT_MAN_AT_ARMS|DISTRICT_CITY_CENTER|Madrid|45|0|0|0|0|0|37|100|100|200|200|100"
+    assert (
+        lines[0]
+        == "CITY_ESTIMATE|UNIT_MAN_AT_ARMS|DISTRICT_CITY_CENTER|Madrid|45|0|0|0|0|0|37|100|100|200|200|100"
+    )
     assert not any(l.startswith("ESTIMATE|") for l in lines)
     text = _text()
-    assert "UNIT_MAN_AT_ARMS (CS:45, HP:100) vs CITY Madrid: def 37, walls 100/100, garrison 200/200" in text
+    assert (
+        "UNIT_MAN_AT_ARMS (CS:45, HP:100) vs CITY Madrid: def 37, walls 100/100, garrison 200/200"
+        in text
+    )
     assert "UNIT_WARRIOR" not in text
     assert "Engine sim:" not in text
 
@@ -160,8 +166,12 @@ def test_adjacent_ram_gives_melee_full_wall_damage() -> None:
     assert lines[0].split("|")[8] == "1"
     text = _text(adjacent=RAM)
     assert "walls up: ram adjacent, melee deals full damage to walls" in text
-    full = int(text.split("Est damage to walls: ~")[1].split()[0].split("(")[0].rstrip(";"))
-    plain = int(_text().split("Est damage to walls: ~")[1].split()[0].split("(")[0].rstrip(";"))
+    full = int(
+        text.split("Est damage to walls: ~")[1].split()[0].split("(")[0].rstrip(";")
+    )
+    plain = int(
+        _text().split("Est damage to walls: ~")[1].split()[0].split("(")[0].rstrip(";")
+    )
     assert full > plain
 
 
@@ -177,7 +187,9 @@ def test_adjacent_siege_tower_bypasses_the_walls() -> None:
     lines = _lines(adjacent=TOWER)
     assert lines[0].split("|")[9] == "1"
     text = _text(adjacent=TOWER)
-    assert "siege tower adjacent, melee bypasses the walls and hits the garrison" in text
+    assert (
+        "siege tower adjacent, melee bypasses the walls and hits the garrison" in text
+    )
     assert "Est damage to garrison:" in text
 
 
@@ -189,7 +201,9 @@ def test_siege_unit_deals_full_wall_damage_and_takes_no_return_damage() -> None:
 
 def test_land_ranged_unit_deals_half_to_walls_with_a_strength_penalty() -> None:
     lines = _lines(ARCHER)
-    assert lines[0].startswith("CITY_ESTIMATE|UNIT_ARCHER|DISTRICT_CITY_CENTER|Madrid|25|1|0|0|")
+    assert lines[0].startswith(
+        "CITY_ESTIMATE|UNIT_ARCHER|DISTRICT_CITY_CENTER|Madrid|25|1|0|0|"
+    )
     text = _text(ARCHER)
     assert "walls up: land ranged deals ~50% to walls (and -17 RS)" in text
     assert "Est damage to attacker" not in text
@@ -200,7 +214,14 @@ def test_a_unit_in_the_open_still_gets_the_per_unit_estimate() -> None:
     out: list[str] = []
     g = lua.globals()
     g.print = lambda *v: out.append("\t".join(str(x) for x in v))
-    g.ATT_TYPE, g.RAM_TYPE, g.RAM_ADJ, g.RAM_SAME, g.WALLS_HP, g.WALLS_MAX = MAN_AT_ARMS, RAM, False, False, 0, 0
+    g.ATT_TYPE, g.RAM_TYPE, g.RAM_ADJ, g.RAM_SAME, g.WALLS_HP, g.WALLS_MAX = (
+        MAN_AT_ARMS,
+        RAM,
+        False,
+        False,
+        0,
+        0,
+    )
     lua.execute(FAKE)
     lua.execute("Cities.GetPlotPurchaseCity = function() return nil end")
     lua.execute(lq.build_combat_estimate_query(1, 11, 10))
@@ -220,10 +241,14 @@ class _Conn:
     async def execute_write(self, lua: str, timeout: float = 5.0) -> list[str]:
         if "CITY_ESTIMATE" in lua or "ESTIMATE|" in lua:
             return self.est_lines
-        return ["OK:ATTACK_PREVIEW|MELEE_ATTACK|target:CITY_CENTER (Madrid) at (11,10)|enemy HP:200/200|your HP:100|from:10,10|city_owner:2"]
+        return [
+            "OK:ATTACK_PREVIEW|MELEE_ATTACK|target:CITY_CENTER (Madrid) at (11,10)|enemy HP:200/200|your HP:100|from:10,10|city_owner:2"
+        ]
 
 
-def test_preview_text_carries_the_city_estimate(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_preview_text_carries_the_city_estimate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     gs = GameState(_Conn(_lines()))  # type: ignore[arg-type]
     gs._local_player_id = 0
 

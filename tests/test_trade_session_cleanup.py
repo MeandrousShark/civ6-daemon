@@ -197,7 +197,9 @@ def test_cleanup_runs_when_the_trade_call_raises(no_sleep):
 
 
 def test_error_result_cleans_up_without_closing_the_view(no_sleep):
-    conn = _equalize_conn(error_on={"test": "ERR:NO_DEAL_OBJECT|Failed to get working deal"})
+    conn = _equalize_conn(
+        error_on={"test": "ERR:NO_DEAL_OBJECT|Failed to get working deal"}
+    )
     gs = GameState(conn)  # type: ignore[arg-type]
     out = asyncio.run(gs.test_trade(3, _DEAL, _DEAL))
     assert out.startswith("Error: NO_DEAL_OBJECT")
@@ -229,7 +231,9 @@ def test_end_turn_calls_the_own_session_sweep_before_the_view_close():
     from civ_mcp import end_turn
 
     src = inspect.getsource(end_turn.execute_end_turn)
-    assert src.index("close_own_sessions()") < src.index("_close_diplomacy_before_end_turn(gs)")
+    assert src.index("close_own_sessions()") < src.index(
+        "_close_diplomacy_before_end_turn(gs)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -245,11 +249,16 @@ def test_resource_amount_suffix_sets_the_deal_amount():
 
 def test_plain_resource_names_keep_amount_one():
     items = _parse_trade_resources("RESOURCE_SILK, RESOURCE_TEA:3 ,")
-    assert [(i["name"], i["amount"]) for i in items] == [("RESOURCE_SILK", 1), ("RESOURCE_TEA", 3)]
+    assert [(i["name"], i["amount"]) for i in items] == [
+        ("RESOURCE_SILK", 1),
+        ("RESOURCE_TEA", 3),
+    ]
     assert _parse_trade_resources("") == []
 
 
-@pytest.mark.parametrize("bad", ["RESOURCE_IRON:0", "RESOURCE_IRON:-2", "RESOURCE_IRON:x", "RESOURCE_IRON:"])
+@pytest.mark.parametrize(
+    "bad", ["RESOURCE_IRON:0", "RESOURCE_IRON:-2", "RESOURCE_IRON:x", "RESOURCE_IRON:"]
+)
 def test_bad_resource_amounts_are_rejected(bad):
     with pytest.raises(ValueError):
         _parse_trade_resources(bad)

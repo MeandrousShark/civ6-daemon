@@ -47,8 +47,14 @@ def _index_set(indices):
 
 
 def _run_lua(
-    tech_now=-1, civic_now=3, can_tech=(0,), can_civic=(), tech_err=False, pol_cost=None,
-    pol_changed=None, pol_chg_err=False,
+    tech_now=-1,
+    civic_now=3,
+    can_tech=(0,),
+    can_civic=(),
+    tech_err=False,
+    pol_cost=None,
+    pol_changed=None,
+    pol_chg_err=False,
 ):
     lupa = pytest.importorskip("lupa.lua51")
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
@@ -184,5 +190,7 @@ def test_free_policy_hint_needs_zero_cost_and_no_change_yet(extra, hinted):
 def test_gate_returns_the_idle_refusal():
     gs = FakeGS(FakeConn(["IDLE|-1|3|1|0"]))
     out = asyncio.run(_end_turn_gate(gs))
-    assert out is not None and out.startswith("Cannot end turn: no tech is being researched.")
+    assert out is not None and out.startswith(
+        "Cannot end turn: no tech is being researched."
+    )
     assert IDLE_SLOTS_LUA in gs.conn.luas

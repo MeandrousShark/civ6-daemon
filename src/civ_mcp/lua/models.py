@@ -295,7 +295,9 @@ class CityInfo:
     power_required: float = 0.0
     power_have: float = 0.0
     power_full: bool = True
-    power_sources: list[str] = field(default_factory=list)  # e.g. ["Coal Power Plant:4"]
+    power_sources: list[str] = field(
+        default_factory=list
+    )  # e.g. ["Coal Power Plant:4"]
     power_needs: list[str] = field(default_factory=list)  # e.g. ["Factory:2"]
 
 
@@ -958,7 +960,9 @@ class PolicySlot:
     )
     current_policy: str | None
     current_policy_name: str | None
-    obsolete_by: str = ""  # newer card(s) that make the slotted card obsolete, "?" if unnamed
+    obsolete_by: str = (
+        ""  # newer card(s) that make the slotted card obsolete, "?" if unnamed
+    )
     exclusive_to: list[str] = field(default_factory=list)  # government-exclusive card
 
 
@@ -1161,7 +1165,9 @@ class DistrictPlacement:
     adjacency: dict[str, int]  # yield_type -> bonus (e.g. {"science": 3})
     total_adjacency: int
     terrain_desc: str  # e.g. "Plains Hills"
-    regional_range: int = 0  # widest RegionalRange of the district's buildings (0 = not regional)
+    regional_range: int = (
+        0  # widest RegionalRange of the district's buildings (0 = not regional)
+    )
     covers: int = 0  # our cities within regional_range of this tile
     our_cities: int = 0
 
@@ -1438,7 +1444,9 @@ class WorldCongressStatus:
     proposals: list[CongressProposal]
     special_session: bool = False  # stage 2: emergency proposals
     session_blocked: bool = False  # the session end-turn blocker is still up
-    rival_favor: list[tuple[str, int]] = field(default_factory=list)  # (civ, favor) of met major rivals
+    rival_favor: list[tuple[str, int]] = field(
+        default_factory=list
+    )  # (civ, favor) of met major rivals
 
 
 # --- Scattered dataclasses (originally defined mid-file near their builders) ---

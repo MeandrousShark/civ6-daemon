@@ -29,7 +29,8 @@ def _governors(conditions: str):
 
 def _researcher(status: lq.GovernorStatus) -> lq.GovernorPromotion:
     return next(
-        p for p in status.appointed[0].available_promotions
+        p
+        for p in status.appointed[0].available_promotions
         if p.promotion_type == _RESEARCHER
     )
 
@@ -39,9 +40,7 @@ def test_promotion_waiting_for_a_later_era_is_marked_locked():
     assert f"PROMO_LOCK|{_RESEARCHER}|Atomic Era" in lines
     assert _researcher(status).locked_until == "Atomic Era"
     text = nr.narrate_governors(status)
-    assert (
-        f"      [LOCKED until Atomic Era] Researcher ({_RESEARCHER})" in text
-    )
+    assert f"      [LOCKED until Atomic Era] Researcher ({_RESEARCHER})" in text
 
 
 def test_era_already_reached_is_not_locked():

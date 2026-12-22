@@ -1613,7 +1613,9 @@ def parse_pins(lines: list[str]) -> list[dict]:
         if len(p) != 5 or p[0] != "PIN":
             continue
         try:
-            out.append({"x": int(p[1]), "y": int(p[2]), "icon": p[3], "name": p[4][:60]})
+            out.append(
+                {"x": int(p[1]), "y": int(p[2]), "icon": p[3], "name": p[4][:60]}
+            )
         except ValueError:
             continue
     return out

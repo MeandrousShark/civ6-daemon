@@ -27,8 +27,16 @@ def _snap(turn: int, *units: lq.UnitInfo) -> lq.TurnSnapshot:
 
 def _unit(uid: int, name: str = "Warrior") -> lq.UnitInfo:
     return lq.UnitInfo(
-        unit_id=uid, unit_index=uid, name=name, unit_type="UNIT_WARRIOR", x=5, y=6,
-        moves_remaining=2, max_moves=2, health=100, max_health=100,
+        unit_id=uid,
+        unit_index=uid,
+        name=name,
+        unit_type="UNIT_WARRIOR",
+        x=5,
+        y=6,
+        moves_remaining=2,
+        max_moves=2,
+        health=100,
+        max_health=100,
     )
 
 
@@ -120,7 +128,9 @@ def _paused_at_154(conn, resumed: bool) -> State:
     return gs
 
 
-def test_end_turn_after_a_special_session_resume_ends_the_current_turn(stubs, monkeypatch):
+def test_end_turn_after_a_special_session_resume_ends_the_current_turn(
+    stubs, monkeypatch
+):
     conn = Conn(155)
     gs = _paused_at_154(conn, resumed=True)
     out = _run(monkeypatch, conn, gs)
@@ -132,7 +142,9 @@ def test_end_turn_after_a_special_session_resume_ends_the_current_turn(stubs, mo
     assert gs._last_snapshot.turn == 156
 
 
-def test_without_a_resume_the_in_flight_request_is_reported_not_resent(stubs, monkeypatch):
+def test_without_a_resume_the_in_flight_request_is_reported_not_resent(
+    stubs, monkeypatch
+):
     conn = Conn(155)
     gs = _paused_at_154(conn, resumed=False)
     out = _run(monkeypatch, conn, gs)
@@ -140,7 +152,9 @@ def test_without_a_resume_the_in_flight_request_is_reported_not_resent(stubs, mo
     assert out.startswith("Turn 154 -> 155") and "Carried over" not in out
 
 
-def test_a_resume_that_has_not_advanced_yet_still_waits_for_the_transition(stubs, monkeypatch):
+def test_a_resume_that_has_not_advanced_yet_still_waits_for_the_transition(
+    stubs, monkeypatch
+):
     conn = Conn(154)
     gs = _paused_at_154(conn, resumed=True)
     conn.turn = 154  # AI turns still processing at the first poll
@@ -178,7 +192,9 @@ def test_vote_special_session_marks_the_resume(monkeypatch):
     assert gs._special_resumed is True
 
 
-def test_header_is_refreshed_when_a_diplomacy_path_advanced_the_turn(stubs, monkeypatch):
+def test_header_is_refreshed_when_a_diplomacy_path_advanced_the_turn(
+    stubs, monkeypatch
+):
     conn = Conn(145)
     gs = State(conn)  # type: ignore[arg-type]
     calls = {"after_probe": False}

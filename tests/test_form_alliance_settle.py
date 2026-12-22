@@ -19,7 +19,9 @@ def _civ(pid: int, name: str, state: str) -> str:
 
 
 class _Conn:
-    def __init__(self, proposal: list[str], states: list[str] | Exception, events: list[str]):
+    def __init__(
+        self, proposal: list[str], states: list[str] | Exception, events: list[str]
+    ):
         self.proposal = proposal
         self.states = states
         self.events = events
@@ -34,7 +36,9 @@ class _Conn:
         return self.states
 
 
-def _run(monkeypatch, proposal, states, other: int = 2) -> tuple[str, list[str], list[tuple]]:
+def _run(
+    monkeypatch, proposal, states, other: int = 2
+) -> tuple[str, list[str], list[tuple]]:
     events: list[str] = []
     sleeps: list[tuple] = []
 
@@ -68,26 +72,36 @@ def test_rejected_result_that_formed_reports_formed(monkeypatch) -> None:
 
 
 def test_accepted_result_reports_formed_after_the_reread(monkeypatch) -> None:
-    out, _, _ = _run(monkeypatch, ["OK:ACCEPTED|MILITARY alliance formed with Greece"], ALLIED)
+    out, _, _ = _run(
+        monkeypatch, ["OK:ACCEPTED|MILITARY alliance formed with Greece"], ALLIED
+    )
     assert out == "FORMED|MILITARY alliance formed with Greece"
 
 
 def test_the_type_is_named_only_when_the_reread_shows_it(monkeypatch) -> None:
     out, _, _ = _run(
-        monkeypatch, ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"], ALLIED_NO_TYPE
+        monkeypatch,
+        ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"],
+        ALLIED_NO_TYPE,
     )
     assert out == "FORMED|alliance formed with Greece"
 
 
 def test_the_reread_type_wins_over_the_requested_one(monkeypatch) -> None:
     states = [_civ(2, "Greece", "ALLIED"), "ALLIANCE|2|RESEARCH|1"]
-    out, _, _ = _run(monkeypatch, ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"], states)
+    out, _, _ = _run(
+        monkeypatch,
+        ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"],
+        states,
+    )
     assert out == "FORMED|RESEARCH alliance formed with Greece"
 
 
 def test_the_reread_waits_a_positive_time_before_reading(monkeypatch) -> None:
     _, events, sleeps = _run(
-        monkeypatch, ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"], ALLIED
+        monkeypatch,
+        ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"],
+        ALLIED,
     )
     assert sleeps and sleeps[0][1] > 0
     assert events.index("sleep") < events.index("states")
@@ -95,7 +109,9 @@ def test_the_reread_waits_a_positive_time_before_reading(monkeypatch) -> None:
 
 def test_not_allied_after_the_wait_keeps_the_proposal_result(monkeypatch) -> None:
     out, _, _ = _run(
-        monkeypatch, ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"], FRIENDS
+        monkeypatch,
+        ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"],
+        FRIENDS,
     )
     assert out == "REJECTED|Greece rejected the MILITARY alliance proposal"
 
@@ -112,7 +128,9 @@ def test_unclear_status_stays_unclear_when_still_not_allied(monkeypatch) -> None
 def test_an_alliance_with_another_civ_does_not_count(monkeypatch) -> None:
     states = [_civ(2, "Greece", "DECLARED_FRIEND"), _civ(3, "Egypt", "ALLIED")]
     out, _, _ = _run(
-        monkeypatch, ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"], states
+        monkeypatch,
+        ["OK:REJECTED|Greece rejected the MILITARY alliance proposal"],
+        states,
     )
     assert out == "REJECTED|Greece rejected the MILITARY alliance proposal"
 

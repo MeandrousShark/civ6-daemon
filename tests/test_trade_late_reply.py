@@ -142,7 +142,9 @@ def test_wrap_up_rechecks_right_before_the_close(tmp_path, monkeypatch):
     assert "close" not in conn.steps and conn.clears == 0
 
 
-def test_a_reply_arriving_during_the_view_close_delay_keeps_the_view_up(tmp_path, monkeypatch):
+def test_a_reply_arriving_during_the_view_close_delay_keeps_the_view_up(
+    tmp_path, monkeypatch
+):
     csv = _csv(tmp_path)
     conn = TradeConn()
     gs = _gs(conn, csv)
@@ -204,7 +206,9 @@ class StatesConn(TradeConn):
         return await super().execute_write(lua, timeout)
 
 
-def test_a_reply_arriving_during_ensure_game_states_blocks_the_trade_cleanup_view_close(tmp_path):
+def test_a_reply_arriving_during_ensure_game_states_blocks_the_trade_cleanup_view_close(
+    tmp_path,
+):
     csv = _csv(tmp_path)
     conn = StatesConn(csv)
     gs = _gs(conn, csv)
@@ -215,7 +219,9 @@ def test_a_reply_arriving_during_ensure_game_states_blocks_the_trade_cleanup_vie
     assert conn.state_calls == 0 and conn.ingame_closes == 0
 
 
-def test_a_reply_arriving_during_ensure_game_states_blocks_the_pre_end_turn_view_close(tmp_path):
+def test_a_reply_arriving_during_ensure_game_states_blocks_the_pre_end_turn_view_close(
+    tmp_path,
+):
     csv = _csv(tmp_path)
     conn = StatesConn(csv, on_call=1)
     gs = _gs(conn, csv)
@@ -242,7 +248,9 @@ def test_the_view_close_helper_rechecks_before_each_retry_and_the_fallback():
 
     async def guard_after_first():
         asked.append(1)
-        return len(asked) >= 2  # clean before the state close, pending before the fallback
+        return (
+            len(asked) >= 2
+        )  # clean before the state close, pending before the fallback
 
     out = asyncio.run(gl.close_diplomacy_view(conn, guard_after_first))  # type: ignore[arg-type]
     assert out.startswith("PENDING_REPLY")
@@ -250,7 +258,9 @@ def test_the_view_close_helper_rechecks_before_each_retry_and_the_fallback():
     assert not any("DiplomacyActionView" in w and "DAV" in w for w in conn.writes)
 
 
-def test_pre_end_turn_cleanup_refuses_when_the_reply_lands_inside_the_view_close(tmp_path):
+def test_pre_end_turn_cleanup_refuses_when_the_reply_lands_inside_the_view_close(
+    tmp_path,
+):
     csv = _csv(tmp_path)
     conn = StatesConn(csv, on_call=1)
     gs = _gs(conn, csv)

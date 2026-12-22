@@ -155,7 +155,10 @@ def test_military_unit_with_no_moves_left_next_to_an_enemy_is_warned() -> None:
             "EXPOSURE|0|1|UNIT_WARRIOR|41|10|2|Rome|4",
             "EXPOSED: nearest enemy UNIT_WARRIOR at (41,10), 2 tiles",
         ),
-        ("EXPOSURE|1|0|UNIT_TANK|41|10|2|-|99", "EXPOSED: nearest enemy UNIT_TANK at (41,10), 2 tiles"),
+        (
+            "EXPOSURE|1|0|UNIT_TANK|41|10|2|-|99",
+            "EXPOSED: nearest enemy UNIT_TANK at (41,10), 2 tiles",
+        ),
         ("EXPOSURE|1|2|UNIT_TANK|41|10|2|-|99", None),
         ("EXPOSURE|0|0|-|0|0|99|-|99", None),
         ("ERR:UNIT_NOT_FOUND", None),
@@ -166,7 +169,9 @@ def test_warning_text_and_threshold(line: str, expected: str | None) -> None:
 
 
 class _ExposureConn:
-    def __init__(self, exposure: list[str], move_result: str = "OK:MOVING_TO|41,10|from:40,10") -> None:
+    def __init__(
+        self, exposure: list[str], move_result: str = "OK:MOVING_TO|41,10|from:40,10"
+    ) -> None:
         self.exposure = exposure
         self.move_result = move_result
         self.writes: list[str] = []
@@ -200,7 +205,10 @@ def test_move_with_no_enemy_nearby_has_no_warning_line() -> None:
 
 
 def test_blocked_move_skips_the_exposure_check() -> None:
-    conn = _ExposureConn(["EXPOSURE|0|0|UNIT_SUBMARINE|42|10|2|-|99"], move_result="ERR:BLOCKED|No path to (41,10) this turn. No order was given.")
+    conn = _ExposureConn(
+        ["EXPOSURE|0|0|UNIT_SUBMARINE|42|10|2|-|99"],
+        move_result="ERR:BLOCKED|No path to (41,10) this turn. No order was given.",
+    )
     result = asyncio.run(GameState(conn).move_unit(7, 41, 10))  # type: ignore[arg-type]
     assert "EXPOSED" not in result
     assert not any('"EXPOSURE|"' in w for w in conn.writes)

@@ -73,10 +73,22 @@ def test_failed_captured_lookup_means_unknown():
     lua.execute(lq.build_spy_capacity_query())
     assert lines[0] == "SPYCAP|3|5|0"
     assert lq.parse_spy_capacity(lines) is None
-    base = {"turn": 5, "game_id": "g", "overview": {}, "cities": [], "units": [],
-            "threats": [], "civs": [], "distances": {}, "spies": None}
-    assert not [w for w in sn.build_report(base, None, None)["tripwires"]
-                if w["kind"] == "SPY_SLOT_OPEN"]
+    base = {
+        "turn": 5,
+        "game_id": "g",
+        "overview": {},
+        "cities": [],
+        "units": [],
+        "threats": [],
+        "civs": [],
+        "distances": {},
+        "spies": None,
+    }
+    assert not [
+        w
+        for w in sn.build_report(base, None, None)["tripwires"]
+        if w["kind"] == "SPY_SLOT_OPEN"
+    ]
 
 
 def test_get_spies_query_includes_capacity_line():
@@ -88,8 +100,17 @@ def test_get_spies_query_includes_capacity_line():
 
 def _spy():
     return m.SpyInfo(
-        unit_id=65537, unit_index=1, name="Ortensia", x=1, y=2, rank=1, xp=0, moves=2,
-        city_name="none", city_owner=-1, available_ops=[],
+        unit_id=65537,
+        unit_index=1,
+        name="Ortensia",
+        x=1,
+        y=2,
+        rank=1,
+        xp=0,
+        moves=2,
+        city_name="none",
+        city_owner=-1,
+        available_ops=[],
     )
 
 
@@ -102,8 +123,16 @@ def test_narrate_spies_shows_capacity():
 
 
 def test_spy_slot_open_tripwire():
-    base = {"turn": 5, "game_id": "g", "overview": {}, "cities": [], "units": [],
-            "threats": [], "civs": [], "distances": {}}
+    base = {
+        "turn": 5,
+        "game_id": "g",
+        "overview": {},
+        "cities": [],
+        "units": [],
+        "threats": [],
+        "civs": [],
+        "distances": {},
+    }
     rep = sn.build_report(dict(base, spies={"count": 2, "capacity": 4}), None, None)
     w = next(w for w in rep["tripwires"] if w["kind"] == "SPY_SLOT_OPEN")
     assert w["msg"] == "2/4 spies: 2 slots open, build or buy a spy"
@@ -131,8 +160,14 @@ class _Conn:
         if "NWME|" in code:
             if FAIL_SCAN:
                 return ["NWME|0", "NWMAP|10|8|0", "NWREV|ff", "NWFALLERR|boom"]
-            return ["NWME|0", "NWMAP|10|8|0", "NWCIV|0|1|0|0|Rome", "NWREV|ff",
-                    "NWFALL|3|3|0|10", "NWDONE"]
+            return [
+                "NWME|0",
+                "NWMAP|10|8|0",
+                "NWCIV|0|1|0|0|Rome",
+                "NWREV|ff",
+                "NWFALL|3|3|0|10",
+                "NWDONE",
+            ]
         if "STOCKPILE|" in code:
             return ["STOCKPILE|COAL|7|50|0|0|0", "STOCKPILE|OIL|0|50|0|0|0"]
         return []
@@ -148,9 +183,19 @@ class _GS:
 
     async def get_game_overview(self):
         return m.GameOverview(
-            turn=10, player_id=0, civ_name="Rome", leader_name="T", gold=1.0,
-            gold_per_turn=1.0, science_yield=1.0, culture_yield=1.0, faith=1.0,
-            current_research="X", current_civic="Y", num_cities=1, num_units=0,
+            turn=10,
+            player_id=0,
+            civ_name="Rome",
+            leader_name="T",
+            gold=1.0,
+            gold_per_turn=1.0,
+            science_yield=1.0,
+            culture_yield=1.0,
+            faith=1.0,
+            current_research="X",
+            current_civic="Y",
+            num_cities=1,
+            num_units=0,
         )
 
     async def get_units(self):
@@ -171,15 +216,29 @@ class _GS:
 
 def _city(**kw):
     base = dict(
-        city_id=1, name="Rome", x=1, y=1, population=5, food=0, production=0, gold=0,
-        science=0, culture=0, faith=0, housing=6, amenities=0, turns_to_grow=5,
+        city_id=1,
+        name="Rome",
+        x=1,
+        y=1,
+        population=5,
+        food=0,
+        production=0,
+        gold=0,
+        science=0,
+        culture=0,
+        faith=0,
+        housing=6,
+        amenities=0,
+        turns_to_grow=5,
     )
     base.update(kw)
     return m.CityInfo(**base)
 
 
 def test_capture_stores_spies_nukes_and_fuel_when_unpowered():
-    snap = asyncio.run(sn.capture(_GS(_city(power_required=4.0, power_have=1.0, power_full=False))))
+    snap = asyncio.run(
+        sn.capture(_GS(_city(power_required=4.0, power_have=1.0, power_full=False)))
+    )
     assert snap["spies"] == {"count": 1, "capacity": 2}
     assert snap["nukes"]["fallout"] == [[3, 3, 0, 10]]
     assert snap["fuel"] == {"COAL": 7, "OIL": 0}

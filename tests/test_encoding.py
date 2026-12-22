@@ -36,7 +36,9 @@ def test_version_fallback_reads_pyproject_as_utf8(monkeypatch, tmp_path) -> None
 
     pyproject = tmp_path / "pyproject.toml"
     pyproject.write_bytes(
-        '[project]\ndescription = "Civ \u2014 \u6e38\u620f"\nversion = "9.8.7"\n'.encode("utf-8")
+        '[project]\ndescription = "Civ \u2014 \u6e38\u620f"\nversion = "9.8.7"\n'.encode(
+            "utf-8"
+        )
     )
     monkeypatch.setattr(version, "__file__", str(tmp_path / "src/civ_mcp/version.py"))
     assert version._get_version() == "9.8.7"

@@ -27,8 +27,14 @@ class Gs:
 
 def _war(name: str = "Spain") -> SimpleNamespace:
     return SimpleNamespace(
-        is_at_war=True, other_player_id=3, other_civ_name=name, other_leader_name="Philip II",
-        dialogue_text="We are at war.", reason_text="", deal_summary="", buttons="",
+        is_at_war=True,
+        other_player_id=3,
+        other_civ_name=name,
+        other_leader_name="Philip II",
+        dialogue_text="We are at war.",
+        reason_text="",
+        deal_summary="",
+        buttons="",
     )
 
 
@@ -65,7 +71,9 @@ def test_war_dismissal_without_an_advance_asks_for_a_turn_check_first(monkeypatc
     assert "Reassess:" in msg
 
 
-def test_war_dismissal_that_advances_after_the_window_is_not_claimed_as_advanced(monkeypatch):
+def test_war_dismissal_that_advances_after_the_window_is_not_claimed_as_advanced(
+    monkeypatch,
+):
     # The window is 20s: a turn that moves after it is only visible to the next check.
     gs = Gs([_war()])
     _turns(monkeypatch, [100] * 10 + [101])

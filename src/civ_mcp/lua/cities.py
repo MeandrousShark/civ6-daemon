@@ -873,7 +873,9 @@ print("{SENTINEL}")
 """
 
 
-def build_district_purchase_readback(target_x: int, target_y: int, district_type: str) -> str:
+def build_district_purchase_readback(
+    target_x: int, target_y: int, district_type: str
+) -> str:
     """InGame read-only: the district on a tile after a purchase, as ``DISTRICT|state``.
 
     State is ``complete`` or ``placed_incomplete`` when the tile holds ``district_type``
@@ -2010,14 +2012,22 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
             )
     if current is not None and len(current) >= 5:
         try:
-            name, prog, cost, turns = current[1], int(current[2]), int(current[3]), int(current[4])
+            name, prog, cost, turns = (
+                current[1],
+                int(current[2]),
+                int(current[3]),
+                int(current[4]),
+            )
         except ValueError:
             return options
         match = next(
-            (o for o in options if o.category == "PROJECT" and o.item_name == name), None
+            (o for o in options if o.category == "PROJECT" and o.item_name == name),
+            None,
         )
         if match is None:
-            match = ProductionOption(category="PROJECT", item_name=name, cost=cost, turns=turns)
+            match = ProductionOption(
+                category="PROJECT", item_name=name, cost=cost, turns=turns
+            )
             options.append(match)
         match.progress = prog
         match.turns = turns  # the build queue's own estimate wins

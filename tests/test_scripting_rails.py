@@ -64,7 +64,9 @@ def test_spending_classification():
     assert is_spending("send_diplomatic_action", {"action": "RESIDENT_EMBASSY"})
     assert not is_spending("send_diplomatic_action", {"action": "DENOUNCE"})
     assert not is_spending("unit_action", {})
-    assert fixed_price("send_diplomatic_action", {"action": "DIPLOMATIC_DELEGATION"}) == 25
+    assert (
+        fixed_price("send_diplomatic_action", {"action": "DIPLOMATIC_DELEGATION"}) == 25
+    )
     assert fixed_price("send_diplomatic_action", {"action": "RESIDENT_EMBASSY"}) == 50
     assert fixed_price("purchase_item", {}) is None
 
@@ -185,9 +187,13 @@ def test_dry_run(tmp_path):
     q = asyncio.run(disp.handle(req("query", method="get_units"), st))
     assert q["ok"]
     assert app.calls == [("get_thing", 4)]
-    ro = asyncio.run(disp.handle(req("lua", code="a", context="ingame", readonly=True), st))
+    ro = asyncio.run(
+        disp.handle(req("lua", code="a", context="ingame", readonly=True), st)
+    )
     assert ro["ok"]
-    rw = asyncio.run(disp.handle(req("lua", code="b", context="ingame", readonly=False), st))
+    rw = asyncio.run(
+        disp.handle(req("lua", code="b", context="ingame", readonly=False), st)
+    )
     assert not rw["ok"] and rw["kind"] == "refused"
     assert app.game.conn.write == ["a"]
     res = end(disp, st)
@@ -216,7 +222,9 @@ def test_gold_cap_unknown_price_measures_actual(tmp_path):
     disp, app = make_dispatcher(tmp_path)
     st = ConnState()
     begin(disp, st, gold_cap=100)
-    unknown = dict(city_id=1, item_type="UNIT", item_name="UNIT_SCOUT")  # price 80, not listed
+    unknown = dict(
+        city_id=1, item_type="UNIT", item_name="UNIT_SCOUT"
+    )  # price 80, not listed
     assert tool(disp, st, "purchase_item", **unknown)["ok"]
     assert st.rails.gold_spent == 80
     assert tool(disp, st, "purchase_item", **unknown)["ok"]  # 80 < 100, unknown price
@@ -229,9 +237,17 @@ def test_gold_cap_fixed_delegation_price(tmp_path):
     disp, app = make_dispatcher(tmp_path)
     st = ConnState()
     begin(disp, st, gold_cap=40)
-    r = tool(disp, st, "send_diplomatic_action", other_player_id=2, action="RESIDENT_EMBASSY")
+    r = tool(
+        disp, st, "send_diplomatic_action", other_player_id=2, action="RESIDENT_EMBASSY"
+    )
     assert r["kind"] == "refused"
-    assert tool(disp, st, "send_diplomatic_action", other_player_id=2, action="DIPLOMATIC_DELEGATION")["ok"]
+    assert tool(
+        disp,
+        st,
+        "send_diplomatic_action",
+        other_player_id=2,
+        action="DIPLOMATIC_DELEGATION",
+    )["ok"]
     # delegation fake spends no gold, so measured spend is 0
     assert st.rails.gold_spent == 0
 
@@ -240,7 +256,9 @@ def test_no_cap_no_overview_calls(tmp_path):
     disp, app = make_dispatcher(tmp_path)
     st = ConnState()
     begin(disp, st)
-    assert tool(disp, st, "purchase_item", city_id=1, item_type="UNIT", item_name="UNIT_SCOUT")["ok"]
+    assert tool(
+        disp, st, "purchase_item", city_id=1, item_type="UNIT", item_name="UNIT_SCOUT"
+    )["ok"]
     assert st.rails.gold_spent == 0
 
 
@@ -268,7 +286,9 @@ def test_propose_trade_test_mode_allowed_and_free(tmp_path):
     disp, app = make_dispatcher(tmp_path)
     st = ConnState()
     begin(disp, st, gold_cap=1)
-    assert tool(disp, st, "propose_trade", other_player_id=2, mode="test", offer_gold=900)["ok"]
+    assert tool(
+        disp, st, "propose_trade", other_player_id=2, mode="test", offer_gold=900
+    )["ok"]
     assert st.rails.gold_spent == 0
 
 
@@ -278,7 +298,9 @@ def test_propose_trade_offer_gold_is_spending(tmp_path):
     begin(disp, st, allow_destructive=True, gold_cap=100)
     r = tool(disp, st, "propose_trade", other_player_id=2, mode="send", offer_gold=150)
     assert r["kind"] == "refused" and "gold cap" in r["error"]
-    assert tool(disp, st, "propose_trade", other_player_id=2, mode="send", offer_gold=60)["ok"]
+    assert tool(
+        disp, st, "propose_trade", other_player_id=2, mode="send", offer_gold=60
+    )["ok"]
     assert st.rails.gold_spent == 60
     assert not is_spending("propose_trade", {"mode": "send", "offer_gold": 0})
     assert fixed_price("propose_trade", {"offer_gold": 60}) == 60
@@ -310,7 +332,9 @@ def test_policy_change_counts_as_spending(tmp_path):
     assert is_spending("set_policies", {}) and is_spending("change_government", {})
     assert tool(disp, st, "set_policies", assignments="0=POLICY_X")["ok"]
     assert st.rails.gold_spent == 30
-    assert tool(disp, st, "set_policies", assignments="0=POLICY_Y")["ok"]  # 30 < 40, unknown price
+    assert tool(disp, st, "set_policies", assignments="0=POLICY_Y")[
+        "ok"
+    ]  # 30 < 40, unknown price
     assert st.rails.gold_spent == 60
     r = tool(disp, st, "set_policies", assignments="0=POLICY_Z")
     assert r["kind"] == "refused"
@@ -332,7 +356,9 @@ def test_write_lua_allowed_outside_dry_run(tmp_path):
     disp, app = make_dispatcher(tmp_path)
     st = ConnState()
     begin(disp, st)
-    r = asyncio.run(disp.handle(req("lua", code="x", context="gamecore", readonly=False), st))
+    r = asyncio.run(
+        disp.handle(req("lua", code="x", context="gamecore", readonly=False), st)
+    )
     assert r["ok"] and app.game.conn.read == ["x"]
     assert [a["name"] for a in end(disp, st)["actions"]] == ["q.lua"]
 

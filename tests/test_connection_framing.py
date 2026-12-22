@@ -78,7 +78,9 @@ class FakeTuner:
                     elif int(idx) == SLOW_STATE:
                         outs = self._run(code)
                         loop = asyncio.get_running_loop()
-                        loop.call_later(SLOW_DELAY, lambda: [writer.write(o) for o in outs])
+                        loop.call_later(
+                            SLOW_DELAY, lambda: [writer.write(o) for o in outs]
+                        )
                     else:
                         for out in self._run(code):
                             writer.write(out)
@@ -101,7 +103,6 @@ class FakeTuner:
         except lua51.LuaError as e:
             out.append(_frame(3, f"ERR:{e}"))
         return out
-
 
 
 @pytest.fixture
@@ -241,11 +242,15 @@ def test_silent_state_returns_nothing_even_with_stale_output(tuner_and_conn):
         tuner, conn = await tuner_and_conn()
         try:
             tuner.stale = [
-                "---CIVMCP-BEGIN:1-55---", "EraCompletePopup", "---END---",
+                "---CIVMCP-BEGIN:1-55---",
+                "EraCompletePopup",
+                "---END---",
                 "---CIVMCP-DONE:1-55---",
             ]
             lines = await conn.execute_in_state(
-                SILENT_STATE, 'print(ContextPtr:GetID()); print("---END---")', timeout=0.3
+                SILENT_STATE,
+                'print(ContextPtr:GetID()); print("---END---")',
+                timeout=0.3,
             )
             assert lines == []
             assert conn._unsettled
@@ -260,9 +265,14 @@ def test_late_error_from_timed_out_call_does_not_poison_next(tuner_and_conn):
     async def go():
         tuner, conn = await tuner_and_conn()
         try:
-            assert await conn.execute_in_state(SLOW_STATE, 'error("late")', timeout=0.3) == []
+            assert (
+                await conn.execute_in_state(SLOW_STATE, 'error("late")', timeout=0.3)
+                == []
+            )
             # The late ERR lands during the next call's drain, not in its result.
-            assert await conn.execute_read('print("next"); print("---END---")') == ["next"]
+            assert await conn.execute_read('print("next"); print("---END---")') == [
+                "next"
+            ]
             assert not conn._unsettled
         finally:
             await conn.disconnect()
@@ -375,10 +385,17 @@ def test_unmarked_complete_reply_is_used_on_a_clean_connection(tuner_and_conn):
         try:
             # Something answered without running our wrapper (no BEGIN/DONE).
             tuner.stale = ["unmarked", "---END---"]
-            assert await conn.execute_in_state(SILENT_STATE, "x", timeout=1.0) == ["unmarked"]
+            assert await conn.execute_in_state(SILENT_STATE, "x", timeout=1.0) == [
+                "unmarked"
+            ]
             assert not conn._unsettled
             # A foreign frame's body is never taken as ours.
-            tuner.stale = ["---CIVMCP-BEGIN:1-9---", "theirs", "---END---", "---CIVMCP-DONE:1-9---"]
+            tuner.stale = [
+                "---CIVMCP-BEGIN:1-9---",
+                "theirs",
+                "---END---",
+                "---CIVMCP-DONE:1-9---",
+            ]
             assert await conn.execute_in_state(SILENT_STATE, "x", timeout=0.6) == []
             # After that timeout the connection isn't clean, so no guessing.
             tuner.stale = ["late", "---END---"]
@@ -411,7 +428,9 @@ def test_bare_late_error_on_unclean_start_is_ignored_once_begin_arrives(tuner_an
         try:
             conn._unsettled = True
             tuner.stale_err = [], "ERR:Runtime Error: old"
-            assert await conn.execute_read('print("mine"); print("---END---")') == ["mine"]
+            assert await conn.execute_read('print("mine"); print("---END---")') == [
+                "mine"
+            ]
             # On an unclean start our own syntax error still raises.
             conn._unsettled = True
             with pytest.raises(LuaError):

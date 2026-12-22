@@ -22,7 +22,9 @@ def test_promote_heals_by_game_parameter_not_to_full():
 
 def test_promote_uses_the_ui_command_path():
     lua = build_promote_unit(3, "PROMOTION_TORTOISE")
-    assert "UnitManager.CanStartCommand(" in lua or "UnitManager.CanStartCommand," in lua
+    assert (
+        "UnitManager.CanStartCommand(" in lua or "UnitManager.CanStartCommand," in lua
+    )
     assert "UnitCommandResults.PROMOTIONS" in lua
     assert "UnitManager.RequestCommand(unit, UnitCommandTypes.PROMOTE, params)" in lua
     assert "params[UnitCommandTypes.PARAM_PROMOTION_TYPE] = value" in lua

@@ -59,7 +59,9 @@ def _rt():
 def test_space_race_lua_reports_projects_not_vp():
     lua, lines = _rt()
     # Rome: Satellite+Moon; Japan: all four; science VP (light years) stays 0 for Rome
-    lua.execute("ADV[0] = {[0]=1,[1]=1}; ADV[1] = {[0]=1,[1]=1,[2]=1,[3]=1}; LY[1] = {12, 50}")
+    lua.execute(
+        "ADV[0] = {[0]=1,[1]=1}; ADV[1] = {[0]=1,[1]=1,[2]=1,[3]=1}; LY[1] = {12, 50}"
+    )
     lua.execute(lq.build_space_race_query())
     rows = {r["player_id"]: r for r in lq.parse_space_race(lines)}
     assert rows[0]["done"] == [True, True, False, False] and rows[0]["count"] == 2
@@ -85,7 +87,9 @@ def test_space_project_helpers():
 
 # victory progress -------------------------------------------------------------
 
-PLAYER = "PLAYER|{pid}|{name}|100|{vp}|{need}|0|4|150|{techs}|5|1|12|false|2|25.5|18.5|30.0"
+PLAYER = (
+    "PLAYER|{pid}|{name}|100|{vp}|{need}|0|4|150|{techs}|5|1|12|false|2|25.5|18.5|30.0"
+)
 
 
 def _progress(lines):
@@ -104,10 +108,17 @@ def test_progress_parser_and_narration_show_projects():
         "SPACE|Spain|0|0/50",
     ]
     vp = _progress(lines)
-    assert [p.space_done for p in vp.players] == [[True, True, False, False], [True] * 4, None]
+    assert [p.space_done for p in vp.players] == [
+        [True, True, False, False],
+        [True] * 4,
+        None,
+    ]
     out = narrate_victory_progress(vp)
     assert "Rome: 2/4 projects (Satellite, Moon) | 3 spaceport(s) | 70 techs" in out
-    assert "Japan: 4/4 projects (Satellite, Moon, Mars, Exoplanet) | 2 spaceport(s) | 80 techs | Exoplanet ship 20/50 light years" in out
+    assert (
+        "Japan: 4/4 projects (Satellite, Moon, Mars, Exoplanet) | 2 spaceport(s) | 80 techs | Exoplanet ship 20/50 light years"
+        in out
+    )
     assert "Spain: projects unknown" in out
     assert " VP |" not in out and "0/50 VP" not in out
     # Japan leads the science section
@@ -148,8 +159,15 @@ class Conn:
 
 def _row(pid, name, flags, ly=0, me=False):
     done = lq.parse_space_flags(flags)
-    return {"player_id": pid, "name": name, "done": done, "count": sum(1 for d in done if d),
-            "lightyears": ly, "needed": 50, "me": me}
+    return {
+        "player_id": pid,
+        "name": name,
+        "done": done,
+        "count": sum(1 for d in done if d),
+        "lightyears": ly,
+        "needed": 50,
+        "me": me,
+    }
 
 
 def _events(rows, enabled=None):
@@ -163,10 +181,16 @@ def test_proximity_scan_warns_for_rival_projects():
     ev = _events([_row(1, "Japan", "1,1,1,0")])
     assert ev[0].priority == 1 and "Exoplanet Expedition is next" in ev[0].message
     ev = _events([_row(1, "Japan", "1,1,1,1", ly=7)])
-    assert ev[0].priority == 1 and "IMMINENT" in ev[0].message and "7/50 light years" in ev[0].message
+    assert (
+        ev[0].priority == 1
+        and "IMMINENT" in ev[0].message
+        and "7/50 light years" in ev[0].message
+    )
     assert _events([_row(1, "Japan", "0,0,0,0")]) == []
     assert _events([_row(1, "Japan", "?,?,?,?")]) == []
-    assert _events([_row(0, "Rome", "1,1,0,0", me=True)]) == []  # never warn about ourselves
+    assert (
+        _events([_row(0, "Rome", "1,1,0,0", me=True)]) == []
+    )  # never warn about ourselves
     assert _events([_row(1, "Japan", "1,1,0,0")], enabled=["VICTORY_SCORE"]) == []
     assert _events(RuntimeError("down")) == []
 
@@ -186,7 +210,11 @@ def test_space_query_marks_our_player():
 # fetching: some Lua states lack GetNumProjectsAdvanced ------------------------
 
 KNOWN = ["SPACEME|0", "SPACEDONE|0|Rome|1,1,0,0|0|50", "SPACEDONE|1|Japan|1,0,0,0|0|50"]
-UNKNOWN = ["SPACEME|0", "SPACEDONE|0|Rome|?,?,?,?|0|50", "SPACEDONE|1|Japan|?,?,?,?|0|50"]
+UNKNOWN = [
+    "SPACEME|0",
+    "SPACEDONE|0|Rome|?,?,?,?|0|50",
+    "SPACEDONE|1|Japan|?,?,?,?|0|50",
+]
 
 
 class MultiConn:
@@ -227,7 +255,9 @@ def test_fetch_falls_back_to_another_state_and_remembers_it():
 
 
 def test_fetch_returns_unknown_rows_when_no_state_has_the_api_and_backs_off():
-    conn = MultiConn({2: UNKNOWN, 5: UNKNOWN}, {1: "GameCore_Tuner", 2: "InGame", 5: "X"})
+    conn = MultiConn(
+        {2: UNKNOWN, 5: UNKNOWN}, {1: "GameCore_Tuner", 2: "InGame", 5: "X"}
+    )
     rows = asyncio.run(fetch_space_race(conn))
     assert not lq.space_flags_known(rows) and conn.calls == [2, 5]
     conn.calls.clear()
@@ -260,7 +290,9 @@ def test_victory_progress_merges_project_flags():
     assert vp.players[1].space_done[:2] == [True, False]
     assert [sp.status for sp in vp.space_projects] == ["completed", "completed"]
     out = narrate_victory_progress(vp)
-    assert "Rome: 2/4 projects (Satellite, Moon)" in out and "projects unknown" not in out
+    assert (
+        "Rome: 2/4 projects (Satellite, Moon)" in out and "projects unknown" not in out
+    )
 
 
 # snapshot tripwire ----------------------------------------------------------
@@ -268,14 +300,26 @@ def test_victory_progress_merges_project_flags():
 
 def _snap(me_done, rival_done, ly=0, turn=10):
     def row(pid, name, done):
-        return {"player_id": pid, "name": name, "done": done,
-                "count": sum(1 for d in done if d), "lightyears": ly if pid == 1 else 0,
-                "needed": 50}
+        return {
+            "player_id": pid,
+            "name": name,
+            "done": done,
+            "count": sum(1 for d in done if d),
+            "lightyears": ly if pid == 1 else 0,
+            "needed": 50,
+        }
 
     return {
-        "turn": turn, "game_id": "g", "overview": {"player_id": 0}, "units": [],
-        "cities": [], "threats": [], "civs": [], "distances": {"city_threat": [], "unit_threat": []},
-        "space": [row(0, "Rome", me_done), row(1, "Japan", rival_done)], "errors": [],
+        "turn": turn,
+        "game_id": "g",
+        "overview": {"player_id": 0},
+        "units": [],
+        "cities": [],
+        "threats": [],
+        "civs": [],
+        "distances": {"city_threat": [], "unit_threat": []},
+        "space": [row(0, "Rome", me_done), row(1, "Japan", rival_done)],
+        "errors": [],
     }
 
 
@@ -292,23 +336,44 @@ def test_space_race_tripwire_on_new_rival_project():
 def test_space_race_tripwire_ignores_us_and_unchanged_rivals():
     prev = _snap([True, False, False, False], [True, True, False, False], turn=9)
     cur = _snap([True, True, False, False], [True, True, False, False], turn=10)
-    assert not [w for w in sn.build_report(cur, prev, None)["tripwires"] if w["kind"] == "SPACE_RACE"]
-    assert not [w for w in sn.build_report(cur, None, None)["tripwires"] if w["kind"] == "SPACE_RACE"]
+    assert not [
+        w
+        for w in sn.build_report(cur, prev, None)["tripwires"]
+        if w["kind"] == "SPACE_RACE"
+    ]
+    assert not [
+        w
+        for w in sn.build_report(cur, None, None)["tripwires"]
+        if w["kind"] == "SPACE_RACE"
+    ]
 
 
 def test_space_race_tripwire_stays_on_for_mars_and_exoplanet():
     cur = _snap([False] * 4, [True, True, True, False])
-    msg = [w["msg"] for w in sn.build_report(cur, None, None)["tripwires"] if w["kind"] == "SPACE_RACE"]
+    msg = [
+        w["msg"]
+        for w in sn.build_report(cur, None, None)["tripwires"]
+        if w["kind"] == "SPACE_RACE"
+    ]
     assert msg == ["Japan has 3/4 space projects (Satellite, Moon, Mars)"]
     cur = _snap([False] * 4, [True, True, True, True], ly=12)
-    msg = [w["msg"] for w in sn.build_report(cur, None, None)["tripwires"] if w["kind"] == "SPACE_RACE"]
-    assert msg == ["Japan has 4/4 space projects (Satellite, Moon, Mars, Exoplanet), Exoplanet ship 12/50 light years"]
+    msg = [
+        w["msg"]
+        for w in sn.build_report(cur, None, None)["tripwires"]
+        if w["kind"] == "SPACE_RACE"
+    ]
+    assert msg == [
+        "Japan has 4/4 space projects (Satellite, Moon, Mars, Exoplanet), Exoplanet ship 12/50 light years"
+    ]
     # when a new project is also in the diff, only one wire per rival
     prev = _snap([False] * 4, [True, True, False, False], turn=9)
     cur = _snap([False] * 4, [True, True, True, False], turn=10)
-    wires = [w for w in sn.build_report(cur, prev, None)["tripwires"] if w["kind"] == "SPACE_RACE"]
+    wires = [
+        w
+        for w in sn.build_report(cur, prev, None)["tripwires"]
+        if w["kind"] == "SPACE_RACE"
+    ]
     assert len(wires) == 1 and "completed Mars" in wires[0]["msg"]
-
 
 
 # live float light years -------------------------------------------------------
@@ -338,7 +403,9 @@ def test_space_rows_keep_whole_and_float_numbers_distinct():
 
 def test_unparseable_space_row_is_logged(caplog):
     with caplog.at_level("WARNING"):
-        rows = lq.parse_space_race(["SPACEDONE|1|Japan|1,1,0,0|abc|33.5", "SPACEDONE|x"])
+        rows = lq.parse_space_race(
+            ["SPACEDONE|1|Japan|1,1,0,0|abc|33.5", "SPACEDONE|x"]
+        )
     assert rows == []
     assert "Unparseable SPACEDONE" in caplog.text and "Short SPACEDONE" in caplog.text
 

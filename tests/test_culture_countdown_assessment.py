@@ -72,14 +72,18 @@ def test_a_zero_countdown_is_not_a_countdown() -> None:
 
 
 def _out_without_rivals(turns: int) -> str:
-    return nr.narrate_victory_progress(_vp([_t(0, "Rome", 145, 40, turns=turns, us=True)]))
+    return nr.narrate_victory_progress(
+        _vp([_t(0, "Rome", 145, 40, turns=turns, us=True)])
+    )
 
 
 @pytest.mark.parametrize(
     ("turns", "score"),
     [(3, 95), (8, 85), (15, 70), (25, 20), (-1, 20)],
 )
-def test_the_countdown_floor_applies_when_rival_totals_are_missing(turns: int, score: int) -> None:
+def test_the_countdown_floor_applies_when_rival_totals_are_missing(
+    turns: int, score: int
+) -> None:
     line = _assessment(_out_without_rivals(turns), "Culture")
     assert _score(line) == score
     assert "No tourism data" in line

@@ -123,7 +123,10 @@ def _run(
     lua.execute("REQ = {}")
     lua.execute(
         "PATHS = {"
-        + ", ".join(f"[{idx}] = {{{', '.join(str(p) for p in path)}}}" for idx, path in paths.items())
+        + ", ".join(
+            f"[{idx}] = {{{', '.join(str(p) for p in path)}}}"
+            for idx, path in paths.items()
+        )
         + "}"
     )
     lua.execute("ZOC_TILES = {" + ", ".join(str(t) for t in zoc) + "}")
@@ -137,7 +140,9 @@ def test_heavy_cavalry_two_tiles_out_is_not_refused_by_the_zoc_guard() -> None:
     # Starts outside enemy ZOC; the approach tile (39,10) is in ZOC and reachable with moves to spare
     lines, requests = _run(CUIRASSIER, start_in_zoc=False, paths={1039: [1039]})
     assert requests == ["mv"]
-    assert any(l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines)
+    assert any(
+        l.startswith("OK:MELEE_ATTACK|target:UNIT_WARRIOR at (40,10)") for l in lines
+    )
     assert not any(l.startswith("ERR:NOT_REACHABLE|") for l in lines)
 
 
@@ -145,7 +150,10 @@ def test_heavy_cavalry_with_no_path_to_an_approach_tile_is_still_refused() -> No
     # Ignoring ZOC does not ignore reachability
     lines, requests = _run(CUIRASSIER, start_in_zoc=False, paths={})
     assert requests == []
-    assert any(l.startswith("ERR:NOT_REACHABLE|Target at (40,10) is 2 tiles away; no tile") for l in lines)
+    assert any(
+        l.startswith("ERR:NOT_REACHABLE|Target at (40,10) is 2 tiles away; no tile")
+        for l in lines
+    )
 
 
 def test_normal_unit_whose_approach_enters_zone_of_control_is_refused() -> None:

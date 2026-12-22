@@ -139,7 +139,9 @@ def _gs(write_lines: list[list[str]]) -> GameState:
 
 
 def test_travel_result_warns_that_the_spy_id_can_change() -> None:
-    gs = _gs([["OK:SPY_TRAVEL|Spy en route to (10,10). Travel completes at end of turn."]])
+    gs = _gs(
+        [["OK:SPY_TRAVEL|Spy en route to (10,10). Travel completes at end of turn."]]
+    )
     result = asyncio.run(gs.spy_travel(5, 10, 10))
     assert result.startswith("SPY_TRAVEL|Spy en route")
     assert "id can change" in result

@@ -37,7 +37,13 @@ UnitManager = {GetUnit = function() return unit end}
 """
 
 
-def _query(unit_type: int, *, cost: int = 20, resource: str | None = "RESOURCE_IRON", stock: int = 5) -> list[str]:
+def _query(
+    unit_type: int,
+    *,
+    cost: int = 20,
+    resource: str | None = "RESOURCE_IRON",
+    stock: int = 5,
+) -> list[str]:
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     g = lua.globals()
@@ -69,7 +75,12 @@ def test_unit_with_no_upgrade_reports_nothing_to_parse() -> None:
 
 
 def test_parse_ignores_other_lines() -> None:
-    assert lq.parse_upgrade_resource(["OK:UPGRADED|A -> B", "UPRES|A|B|3|1"]) == ("A", "B", 3, 1)
+    assert lq.parse_upgrade_resource(["OK:UPGRADED|A -> B", "UPRES|A|B|3|1"]) == (
+        "A",
+        "B",
+        3,
+        1,
+    )
     assert lq.parse_upgrade_resource(["UPRES|A|B|x|1"]) is None
 
 
@@ -100,7 +111,10 @@ RIFLE_LINE = "UPRES|UNIT_RIFLEMAN|RESOURCE_IRON|20|5"
 
 
 def test_refusal_names_the_resource_cost_and_our_stock(no_sleep) -> None:
-    conn = _Conn(["ERR:CANNOT_UPGRADE|UNIT_MUSKETMAN -> UNIT_RIFLEMAN | not enough iron"], [RIFLE_LINE])
+    conn = _Conn(
+        ["ERR:CANNOT_UPGRADE|UNIT_MUSKETMAN -> UNIT_RIFLEMAN | not enough iron"],
+        [RIFLE_LINE],
+    )
     out = asyncio.run(GameState(conn).upgrade_unit(17694746))  # type: ignore[arg-type]
     assert out == (
         "Error: CANNOT_UPGRADE|UNIT_MUSKETMAN -> UNIT_RIFLEMAN | not enough iron"
@@ -111,7 +125,10 @@ def test_refusal_names_the_resource_cost_and_our_stock(no_sleep) -> None:
 
 def test_success_also_shows_the_strategic_line_before_the_new_id(no_sleep) -> None:
     conn = _Conn(
-        ["UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|", "OK:UPGRADED|UNIT_MUSKETMAN -> UNIT_RIFLEMAN"],
+        [
+            "UPGRADE_BEFORE|5|6|17694746|UNIT_RIFLEMAN|",
+            "OK:UPGRADED|UNIT_MUSKETMAN -> UNIT_RIFLEMAN",
+        ],
         [RIFLE_LINE],
     )
     out = asyncio.run(GameState(conn).upgrade_unit(17694746))  # type: ignore[arg-type]
@@ -123,6 +140,8 @@ def test_success_also_shows_the_strategic_line_before_the_new_id(no_sleep) -> No
 
 
 def test_no_strategic_cost_adds_no_line(no_sleep) -> None:
-    conn = _Conn(["ERR:CANNOT_UPGRADE|UNIT_X -> UNIT_Y | no gold"], ["UPRES|UNIT_Y|-|0|0"])
+    conn = _Conn(
+        ["ERR:CANNOT_UPGRADE|UNIT_X -> UNIT_Y | no gold"], ["UPRES|UNIT_Y|-|0|0"]
+    )
     out = asyncio.run(GameState(conn).upgrade_unit(17694746))  # type: ignore[arg-type]
     assert out == "Error: CANNOT_UPGRADE|UNIT_X -> UNIT_Y | no gold"

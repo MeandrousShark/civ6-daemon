@@ -245,10 +245,18 @@ def _first(lines: list[str], prefix: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_city_held_only_by_a_great_general_is_struck_when_the_targeted_check_passes() -> None:
+def test_city_held_only_by_a_great_general_is_struck_when_the_targeted_check_passes() -> (
+    None
+):
     lines, requests = _run(
-        district="DISTRICT_CITY_CENTER", city_center=True, units=("GG",),
-        garrison=(200, 200), outer=100, plot_ok=True, generic_ok=True, visible=True,
+        district="DISTRICT_CITY_CENTER",
+        city_center=True,
+        units=("GG",),
+        garrison=(200, 200),
+        outer=100,
+        plot_ok=True,
+        generic_ok=True,
+        visible=True,
     )
     assert requests == ["aa"]
     attack = _first(lines, "OK:AIR_ATTACK|")
@@ -258,27 +266,47 @@ def test_city_held_only_by_a_great_general_is_struck_when_the_targeted_check_pas
     )
 
 
-def test_city_held_only_by_a_great_general_is_refused_when_the_targeted_check_fails() -> None:
+def test_city_held_only_by_a_great_general_is_refused_when_the_targeted_check_fails() -> (
+    None
+):
     # No fallback to the targetless check: a general's ability to strike does not make this city a legal target
     lines, requests = _run(
-        district="DISTRICT_CITY_CENTER", city_center=True, units=("GG",),
-        garrison=(200, 200), outer=100, plot_ok=False, generic_ok=True, visible=True,
+        district="DISTRICT_CITY_CENTER",
+        city_center=True,
+        units=("GG",),
+        garrison=(200, 200),
+        outer=100,
+        plot_ok=False,
+        generic_ok=True,
+        visible=True,
     )
     assert requests == []
     assert any(
-        l.startswith("ERR:ATTACK_BLOCKED|Cannot air-attack CITY_CENTER (JONKOPING) at (38,8).")
+        l.startswith(
+            "ERR:ATTACK_BLOCKED|Cannot air-attack CITY_CENTER (JONKOPING) at (38,8)."
+        )
         for l in lines
     )
 
 
-def test_city_held_only_by_a_great_general_is_refused_when_the_tile_is_not_visible() -> None:
+def test_city_held_only_by_a_great_general_is_refused_when_the_tile_is_not_visible() -> (
+    None
+):
     lines, requests = _run(
-        district="DISTRICT_CITY_CENTER", city_center=True, units=("GG",),
-        garrison=(200, 200), outer=100, plot_ok=False, generic_ok=True, visible=False,
+        district="DISTRICT_CITY_CENTER",
+        city_center=True,
+        units=("GG",),
+        garrison=(200, 200),
+        outer=100,
+        plot_ok=False,
+        generic_ok=True,
+        visible=False,
     )
     assert requests == []
     assert any(
-        l.startswith("ERR:ATTACK_BLOCKED|Cannot air-attack CITY_CENTER (JONKOPING) at (38,8).")
+        l.startswith(
+            "ERR:ATTACK_BLOCKED|Cannot air-attack CITY_CENTER (JONKOPING) at (38,8)."
+        )
         for l in lines
     )
 
@@ -321,7 +349,9 @@ def test_empty_industrial_zone_is_struck_for_pillage() -> None:
 
 def test_pre_strike_state_lists_buildings_that_are_already_pillaged() -> None:
     lines, requests = _run(
-        district="DISTRICT_INDUSTRIAL_ZONE", units=(), plot_ok=True,
+        district="DISTRICT_INDUSTRIAL_ZONE",
+        units=(),
+        plot_ok=True,
         pillaged_buildings=("BUILDING_WORKSHOP",),
     )
     assert requests == ["aa"]
@@ -332,14 +362,21 @@ def test_empty_industrial_zone_is_refused_when_the_engine_refuses_the_strike() -
     lines, requests = _run(district="DISTRICT_INDUSTRIAL_ZONE", units=(), plot_ok=False)
     assert requests == []
     assert any(
-        l.startswith("ERR:ATTACK_BLOCKED|Cannot air-attack DISTRICT_INDUSTRIAL_ZONE (JONKOPING)")
+        l.startswith(
+            "ERR:ATTACK_BLOCKED|Cannot air-attack DISTRICT_INDUSTRIAL_ZONE (JONKOPING)"
+        )
         for l in lines
     )
 
 
-def test_encampment_with_a_military_unit_strikes_the_district_and_its_garrison() -> None:
+def test_encampment_with_a_military_unit_strikes_the_district_and_its_garrison() -> (
+    None
+):
     lines, requests = _run(
-        district="DISTRICT_ENCAMPMENT", units=("ARMOR",), garrison=(100, 100), plot_ok=True,
+        district="DISTRICT_ENCAMPMENT",
+        units=("ARMOR",),
+        garrison=(100, 100),
+        plot_ok=True,
     )
     assert requests == ["aa"]
     assert _first(lines, "OK:AIR_ATTACK|").startswith(
@@ -348,9 +385,14 @@ def test_encampment_with_a_military_unit_strikes_the_district_and_its_garrison()
     assert "PRE_STATE|GARRISON|100|100" in lines
 
 
-def test_military_unit_on_a_district_without_garrison_hp_is_still_the_unit_target() -> None:
+def test_military_unit_on_a_district_without_garrison_hp_is_still_the_unit_target() -> (
+    None
+):
     lines, requests = _run(
-        district="DISTRICT_INDUSTRIAL_ZONE", units=("ARMOR",), garrison=(0, 0), plot_ok=True,
+        district="DISTRICT_INDUSTRIAL_ZONE",
+        units=("ARMOR",),
+        garrison=(0, 0),
+        plot_ok=True,
     )
     assert requests == ["aa"]
     assert _first(lines, "OK:AIR_ATTACK|").startswith(
@@ -360,7 +402,9 @@ def test_military_unit_on_a_district_without_garrison_hp_is_still_the_unit_targe
 
 
 def test_ranged_attackers_do_not_strike_empty_districts() -> None:
-    lines, requests = _run(attacker=ARCHER, district="DISTRICT_INDUSTRIAL_ZONE", units=())
+    lines, requests = _run(
+        attacker=ARCHER, district="DISTRICT_INDUSTRIAL_ZONE", units=()
+    )
     assert requests == []
     assert any(l.startswith("ERR:NO_ENEMY|No hostile unit at (38,8)") for l in lines)
 
@@ -417,11 +461,19 @@ def _strike(conn: _Conn, monkeypatch, no_popup) -> str:
 def test_strike_on_a_district_reports_what_got_pillaged(no_wait, monkeypatch) -> None:
     conn = _Conn(
         PRE_LINES + [DISTRICT_ATTACK],
-        [PRE + ["STATE|PILLAGED|BUILDING_FACTORY", "STATE|PILLAGED|BUILDING_COAL_POWER_PLANT"]],
+        [
+            PRE
+            + [
+                "STATE|PILLAGED|BUILDING_FACTORY",
+                "STATE|PILLAGED|BUILDING_COAL_POWER_PLANT",
+            ]
+        ],
     )
     out = _strike(conn, monkeypatch, no_wait)
     assert out.startswith("AIR_ATTACK|target:DISTRICT_INDUSTRIAL_ZONE (JONKOPING)")
-    assert "\n  Post-combat: pillaged: BUILDING_COAL_POWER_PLANT, BUILDING_FACTORY" in out
+    assert (
+        "\n  Post-combat: pillaged: BUILDING_COAL_POWER_PLANT, BUILDING_FACTORY" in out
+    )
     assert "no change seen" not in out
     assert conn.state_reads == 1
 
@@ -443,7 +495,9 @@ def test_strike_reports_no_change_when_nothing_moves(no_wait, monkeypatch) -> No
     assert "no change seen in ~1s" in out
 
 
-def test_city_strike_keeps_the_city_report_not_the_district_one(no_wait, monkeypatch) -> None:
+def test_city_strike_keeps_the_city_report_not_the_district_one(
+    no_wait, monkeypatch
+) -> None:
     attack = (
         "OK:AIR_ATTACK|target:CITY_CENTER (JONKOPING) at (38,8)|pre_hp:200/200"
         "|bomber HP:100|range:4 dist:2|from:36,8|city_owner:4"
@@ -493,7 +547,9 @@ def test_parse_district_state_reads_garrison_walls_and_pillage() -> None:
             "STATE|PILLAGED|BUILDING_FACTORY",
         ]
     )
-    assert state == lq.DistrictState((150, 200), (40, 100), frozenset({"BUILDING_FACTORY"}))
+    assert state == lq.DistrictState(
+        (150, 200), (40, 100), frozenset({"BUILDING_FACTORY"})
+    )
 
 
 def test_parse_district_state_without_a_garrison_line_is_none() -> None:
@@ -503,7 +559,9 @@ def test_parse_district_state_without_a_garrison_line_is_none() -> None:
 
 def test_parse_district_state_uses_the_prefix() -> None:
     lines = ["PRE_STATE|GARRISON|1|2", "STATE|GARRISON|9|9"]
-    assert lq.parse_district_state(lines, "PRE_STATE") == lq.DistrictState((1, 2), (0, 0), frozenset())
+    assert lq.parse_district_state(lines, "PRE_STATE") == lq.DistrictState(
+        (1, 2), (0, 0), frozenset()
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -531,10 +589,16 @@ end
 """
 
 
-def test_melee_attack_on_an_empty_district_with_garrison_hp_is_sent_as_a_move_attack() -> None:
+def test_melee_attack_on_an_empty_district_with_garrison_hp_is_sent_as_a_move_attack() -> (
+    None
+):
     lines, requests = _run(
-        attacker=ARMOR, district="DISTRICT_ENCAMPMENT", units=(), garrison=(100, 100),
-        plot_ok=False, extra_lua=_ground(ranged_ok=False, move_ok=True),
+        attacker=ARMOR,
+        district="DISTRICT_ENCAMPMENT",
+        units=(),
+        garrison=(100, 100),
+        plot_ok=False,
+        extra_lua=_ground(ranged_ok=False, move_ok=True),
     )
     assert requests == ["mv"]
     assert _first(lines, "OK:MELEE_ATTACK|") == (
@@ -546,19 +610,28 @@ def test_melee_attack_on_an_empty_district_with_garrison_hp_is_sent_as_a_move_at
 
 def test_melee_attack_on_a_district_the_engine_refuses_is_attack_blocked() -> None:
     lines, requests = _run(
-        attacker=ARMOR, district="DISTRICT_ENCAMPMENT", units=(), garrison=(100, 100),
-        plot_ok=False, extra_lua=_ground(ranged_ok=False, move_ok=False),
+        attacker=ARMOR,
+        district="DISTRICT_ENCAMPMENT",
+        units=(),
+        garrison=(100, 100),
+        plot_ok=False,
+        extra_lua=_ground(ranged_ok=False, move_ok=False),
     )
     assert requests == []
     assert any(
-        l.startswith("ERR:ATTACK_BLOCKED|Cannot attack DISTRICT_ENCAMPMENT (JONKOPING) at (38,8)")
+        l.startswith(
+            "ERR:ATTACK_BLOCKED|Cannot attack DISTRICT_ENCAMPMENT (JONKOPING) at (38,8)"
+        )
         for l in lines
     )
 
 
 def test_ranged_attack_on_a_district_with_garrison_hp_is_sent_to_the_district() -> None:
     lines, requests = _run(
-        attacker=ARCHER, district="DISTRICT_ENCAMPMENT", units=(), garrison=(100, 100),
+        attacker=ARCHER,
+        district="DISTRICT_ENCAMPMENT",
+        units=(),
+        garrison=(100, 100),
         extra_lua=_ground(ranged_ok=True, move_ok=False),
     )
     assert requests == ["ra"]
@@ -570,8 +643,12 @@ def test_ranged_attack_on_a_district_with_garrison_hp_is_sent_to_the_district() 
 
 def test_ground_attack_on_a_district_without_garrison_hp_is_still_no_enemy() -> None:
     lines, requests = _run(
-        attacker=ARMOR, district="DISTRICT_INDUSTRIAL_ZONE", units=(), garrison=(0, 0),
-        plot_ok=False, extra_lua=_ground(ranged_ok=False, move_ok=True),
+        attacker=ARMOR,
+        district="DISTRICT_INDUSTRIAL_ZONE",
+        units=(),
+        garrison=(0, 0),
+        plot_ok=False,
+        extra_lua=_ground(ranged_ok=False, move_ok=True),
     )
     assert requests == []
     assert any(l.startswith("ERR:NO_ENEMY|No hostile unit at (38,8)") for l in lines)
@@ -580,7 +657,9 @@ def test_ground_attack_on_a_district_without_garrison_hp_is_still_no_enemy() -> 
 class _GroundConn:
     """A melee strike on an empty district: the strike lines, district reads, then our unit's read."""
 
-    def __init__(self, strike_lines: list[str], states: list[list[str]], attacker: list[str]):
+    def __init__(
+        self, strike_lines: list[str], states: list[list[str]], attacker: list[str]
+    ):
         self.strike_lines = strike_lines
         self.states = states
         self.attacker = attacker
@@ -605,7 +684,10 @@ MELEE_DISTRICT = (
 ENCAMPMENT_PRE = ["PRE_STATE|GARRISON|100|100", "PRE_STATE|OUTER|0|0"]
 
 
-@pytest.mark.parametrize("header", [MELEE_DISTRICT, MELEE_DISTRICT.replace("OK:MELEE_ATTACK", "OK:RANGE_ATTACK")])
+@pytest.mark.parametrize(
+    "header",
+    [MELEE_DISTRICT, MELEE_DISTRICT.replace("OK:MELEE_ATTACK", "OK:RANGE_ATTACK")],
+)
 def test_ground_strike_on_a_district_reports_the_garrison_and_our_unit_not_a_kill(
     no_wait, monkeypatch, header: str
 ) -> None:
@@ -615,6 +697,11 @@ def test_ground_strike_on_a_district_reports_the_garrison_and_our_unit_not_a_kil
         ["ATTACKER|95/100|37,8", "CITY_OWNER|4"],
     )
     out = _strike(conn, monkeypatch, no_wait)
-    assert out.startswith(header[3:].split("|", 1)[0] + "|target:DISTRICT_ENCAMPMENT (JONKOPING)")
-    assert "Post-combat: garrison 60/100 (was 100/100); pillaged: nothing new; your HP now 95/100" in out
+    assert out.startswith(
+        header[3:].split("|", 1)[0] + "|target:DISTRICT_ENCAMPMENT (JONKOPING)"
+    )
+    assert (
+        "Post-combat: garrison 60/100 (was 100/100); pillaged: nothing new; your HP now 95/100"
+        in out
+    )
     assert "killed" not in out and "eliminated" not in out.lower()

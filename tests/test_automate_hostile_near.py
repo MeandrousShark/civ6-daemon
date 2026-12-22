@@ -75,7 +75,9 @@ def _run(
     g = lua.globals()
     g.print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute("REQ = {}; WAR = {" + ", ".join(f"[{w}] = true" for w in war) + "}")
-    lua.execute("HIDDEN = {" + ", ".join(f'["{x},{y}"] = true' for x, y in hidden) + "}")
+    lua.execute(
+        "HIDDEN = {" + ", ".join(f'["{x},{y}"] = true' for x, y in hidden) + "}"
+    )
     lua.execute(FAKE)
     if extra_lua:
         lua.execute(extra_lua)
@@ -149,7 +151,10 @@ def test_hostile_across_the_map_seam_within_four_tiles_blocks_automation() -> No
     # (72,10) is 3 tiles from (1,10) across the wrap, but 71 tiles by raw coordinates
     lines, requests = _run([(72, 10, 63, WARRIOR)], extra_lua=WRAP_DISTANCE)
     assert requests == []
-    assert "ERR:HOSTILE_NEAR|Not automated: hostile military within 4 tiles (UNIT_WARRIOR at (72,10))" in lines[0]
+    assert (
+        "ERR:HOSTILE_NEAR|Not automated: hostile military within 4 tiles (UNIT_WARRIOR at (72,10))"
+        in lines[0]
+    )
 
 
 def test_box_corner_outside_four_hex_tiles_does_not_block_automation() -> None:

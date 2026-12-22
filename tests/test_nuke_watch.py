@@ -102,14 +102,24 @@ end
 MI = {"w": 10, "wrap_x": False}
 
 
-def _watch(fallout=(), turns=10, owners=None, stock=None, wars=(), fog=(), plants=(),
-           error=False) -> dict:
+def _watch(
+    fallout=(),
+    turns=10,
+    owners=None,
+    stock=None,
+    wars=(),
+    fog=(),
+    plants=(),
+    error=False,
+) -> dict:
     """fallout: tiles (turns each) or {tile: turns}."""
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     lines: list[str] = []
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(FAKE)
-    items = fallout.items() if isinstance(fallout, dict) else [(t, turns) for t in fallout]
+    items = (
+        fallout.items() if isinstance(fallout, dict) else [(t, turns) for t in fallout]
+    )
     for (x, y), n in items:
         lua.execute(f"FALLOUT[{y * 10 + x}] = {n}")
     for x, y in fog:
@@ -131,7 +141,10 @@ def _watch(fallout=(), turns=10, owners=None, stock=None, wars=(), fog=(), plant
 
 def _ring(cx, cy, r):
     return [
-        (x, y) for x in range(10) for y in range(8) if nk.hex_distance((cx, cy), (x, y), MI) <= r
+        (x, y)
+        for x in range(10)
+        for y in range(8)
+        if nk.hex_distance((cx, cy), (x, y), MI) <= r
     ]
 
 
@@ -139,10 +152,14 @@ def _ring(cx, cy, r):
 
 
 def test_watch_reads_stock_wars_fallout_plants_and_revealed():
-    w = _watch(fallout=[(7, 5)], owners={(7, 5): 1}, wars=[(1, 0)], fog=[(0, 0)], plants=[1])
+    w = _watch(
+        fallout=[(7, 5)], owners={(7, 5): 1}, wars=[(1, 0)], fog=[(0, 0)], plants=[1]
+    )
     assert w["ok"] and w["me"] == 0 and w["map"] == {"w": 10, "h": 8, "wrap_x": False}
-    assert w["wmd"] == {"nuclear": {"radius": 1, "duration": 10},
-                        "thermo": {"radius": 2, "duration": 20}}
+    assert w["wmd"] == {
+        "nuclear": {"radius": 1, "duration": 10},
+        "thermo": {"radius": 2, "duration": 20},
+    }
     civs = {c["player_id"]: c for c in w["civs"]}
     assert set(civs) == {0, 1, 2}  # city-state is not a major
     assert (civs[1]["nuclear"], civs[1]["thermo"], civs[1]["met"]) == (2, 1, True)
@@ -173,7 +190,10 @@ def test_scan_error_marks_watch_failed():
     w = _watch(error=True)
     assert not w["ok"] and w["error"] and not nk.valid(w)
     assert not nk.valid(lq.parse_nuke_watch([]))
-    assert nk.classify(_watch(), w) == [] and nk.classify(w, _watch(fallout=_ring(6, 5, 1))) == []
+    assert (
+        nk.classify(_watch(), w) == []
+        and nk.classify(w, _watch(fallout=_ring(6, 5, 1))) == []
+    )
 
 
 # classification ---------------------------------------------------------------
@@ -182,9 +202,15 @@ def test_scan_error_marks_watch_failed():
 def test_thermonuclear_strike_with_attacker():
     prev = _watch()
     blast = _ring(6, 5, 2)
-    cur = _watch(fallout=blast, turns=20, owners={t: 1 for t in blast}, stock={1: (2, 0)})
+    cur = _watch(
+        fallout=blast, turns=20, owners={t: 1 for t in blast}, stock={1: (2, 0)}
+    )
     [e] = nk.classify(prev, cur)
-    assert e["class"] == "nuke" and e["label"] == "thermonuclear" and e["attackers"] == ["Japan"]
+    assert (
+        e["class"] == "nuke"
+        and e["label"] == "thermonuclear"
+        and e["attackers"] == ["Japan"]
+    )
     assert (e["x"], e["y"], e["radius"], e["tiles"]) == (6, 5, 2, len(blast))
     lines = nk.banner_lines([e], cur)
     assert lines[0] == nk.NUKE_BANNER
@@ -201,7 +227,9 @@ def test_stocks_compared_per_kind():
     # Japan fires a nuclear device and builds a thermonuclear one: the total is unchanged.
     cur = _watch(fallout=_ring(6, 5, 1), stock={1: (1, 2)})
     [e] = nk.classify(_watch(), cur)
-    assert e["class"] == "nuke" and e["attackers"] == ["Japan"] and e["label"] == "nuclear"
+    assert (
+        e["class"] == "nuke" and e["attackers"] == ["Japan"] and e["label"] == "nuclear"
+    )
 
 
 def test_unreadable_count_never_implicates():
@@ -246,7 +274,9 @@ def test_hit_in_our_borders_without_our_plant_sirens():
     [e] = nk.classify(_watch(), cur)
     assert e["class"] == "nuke" and e["ours"] and e["attackers"] == []
     lines = nk.banner_lines([e], cur)
-    assert lines[1] == f"!!! WE WERE HIT: {len(hit)} fallout tiles inside our borders !!!"
+    assert (
+        lines[1] == f"!!! WE WERE HIT: {len(hit)} fallout tiles inside our borders !!!"
+    )
     assert lines[2].startswith("Unknown attacker nuked Roma (Rome)")
     # our own plant next door: our reactor, not a strike
     cur = _watch(fallout=hit, owners={t: 0 for t in hit}, plants=[0])
@@ -297,13 +327,26 @@ def test_wrapped_distance_is_symmetric():
 
 
 def _prev(nukes=None):
-    return {"turn": 9, "nukes": nukes or _watch(), "cities": [], "units": [], "threats": []}
+    return {
+        "turn": 9,
+        "nukes": nukes or _watch(),
+        "cities": [],
+        "units": [],
+        "threats": [],
+    }
 
 
 def _snap(nukes):
     return {
-        "turn": 10, "game_id": "g", "overview": {"player_id": 0}, "cities": [], "units": [],
-        "threats": [], "civs": [], "distances": {}, "nukes": nukes,
+        "turn": 10,
+        "game_id": "g",
+        "overview": {"player_id": 0},
+        "cities": [],
+        "units": [],
+        "threats": [],
+        "civs": [],
+        "distances": {},
+        "nukes": nukes,
     }
 
 
@@ -329,7 +372,9 @@ def test_failed_scan_keeps_old_baseline():
 
 def test_end_turn_banner_and_events():
     base = _watch()
-    banner, events = _nuke_report(base, _watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)}))
+    banner, events = _nuke_report(
+        base, _watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)})
+    )
     assert banner.startswith(nk.NUKE_BANNER + "\nJapan nuked") and events == []
     assert _nuke_report(None, _watch(fallout=_ring(6, 5, 1)))[0] == ""
     acc = _watch(fallout=_ring(7, 5, 1), plants=[1])
@@ -348,7 +393,10 @@ def test_failed_fresh_scan_never_compares_a_cached_one():
         "Nuke watch unavailable this turn (fallout scan failed)"
     ]
     assert _nuke_report(good, _watch(error=True))[1][0].priority == 3
-    assert _nuke_report(good, _watch(fallout=blast, turns=9, stock={1: (1, 1)})) == ("", [])
+    assert _nuke_report(good, _watch(fallout=blast, turns=9, stock={1: (1, 1)})) == (
+        "",
+        [],
+    )
 
 
 def test_take_snapshot_failed_scan_is_none_and_keeps_baseline():
@@ -393,9 +441,17 @@ def test_accident_evidence_beats_stock_drop():
     assert e["class"] == "accident" and e["plant"] == [1, 8, 5]
     # an accident notification at the spot also wins; one far away does not
     note = [("NOTIFICATION_NUCLEAR_ACCIDENT_SEV3", 7, 5)]
-    assert nk.classify(_watch(), _watch(fallout=blast, stock={1: (1, 1)}), note)[0]["class"] == "accident"
+    assert (
+        nk.classify(_watch(), _watch(fallout=blast, stock={1: (1, 1)}), note)[0][
+            "class"
+        ]
+        == "accident"
+    )
     far = [("NOTIFICATION_NUCLEAR_ACCIDENT_SEV3", 0, 0)]
-    assert nk.classify(_watch(), _watch(fallout=blast, stock={1: (1, 1)}), far)[0]["class"] == "nuke"
+    assert (
+        nk.classify(_watch(), _watch(fallout=blast, stock={1: (1, 1)}), far)[0]["class"]
+        == "nuke"
+    )
 
 
 def test_touching_nuclear_and_thermonuclear_split():
@@ -431,10 +487,16 @@ def test_game_over_result_still_sirens():
 
     class Accident(GS):
         async def _take_snapshot(self):
-            return SimpleNamespace(nukes=_watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)}))
+            return SimpleNamespace(
+                nukes=_watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)})
+            )
 
         async def get_notifications(self):
-            return [SimpleNamespace(type_name="NOTIFICATION_NUCLEAR_ACCIDENT_SEV2", x=6, y=5)]
+            return [
+                SimpleNamespace(
+                    type_name="NOTIFICATION_NUCLEAR_ACCIDENT_SEV2", x=6, y=5
+                )
+            ]
 
     out = asyncio.run(_game_over_result(Accident(), "GAME OVER"))
     assert out.startswith("GAME OVER\nREACTOR ACCIDENT: ")
@@ -496,12 +558,16 @@ def test_entry_time_game_over_goes_through_the_siren():
 
         async def check_game_over(self):
             return SimpleNamespace(
-                victory_type="VICTORY_SCIENCE", is_defeat=True, winner_leader="L",
+                victory_type="VICTORY_SCIENCE",
+                is_defeat=True,
+                winner_leader="L",
                 winner_name="Japan",
             )
 
         async def _take_snapshot(self):
-            return SimpleNamespace(nukes=_watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)}))
+            return SimpleNamespace(
+                nukes=_watch(fallout=_ring(6, 5, 1), stock={1: (1, 1)})
+            )
 
         async def get_notifications(self):
             return []

@@ -14,28 +14,64 @@ from lua_stub import CAPTURE_PRINT, needs_lua, run_generated
 
 def _ov(turn=10):
     return lq.GameOverview(
-        turn=turn, player_id=0, civ_name="Rome", leader_name="Trajan", gold=100.0,
-        gold_per_turn=5.0, science_yield=10.0, culture_yield=4.0, faith=3.0,
-        current_research="TECH_X", current_civic="CIVIC_Y", num_cities=2, num_units=3,
-        era_name="Ancient", era_score=5, era_dark_threshold=9, era_golden_threshold=22,
+        turn=turn,
+        player_id=0,
+        civ_name="Rome",
+        leader_name="Trajan",
+        gold=100.0,
+        gold_per_turn=5.0,
+        science_yield=10.0,
+        culture_yield=4.0,
+        faith=3.0,
+        current_research="TECH_X",
+        current_civic="CIVIC_Y",
+        num_cities=2,
+        num_units=3,
+        era_name="Ancient",
+        era_score=5,
+        era_dark_threshold=9,
+        era_golden_threshold=22,
         enabled_victories={"VICTORY_SCORE"},
     )
 
 
 def _unit(uid, x, y, hp=100, cs=20, name="Warrior"):
     return lq.UnitInfo(
-        unit_id=uid, unit_index=uid % 65536, name=name, unit_type="UNIT_WARRIOR",
-        x=x, y=y, moves_remaining=2, max_moves=2, health=hp, max_health=100,
+        unit_id=uid,
+        unit_index=uid % 65536,
+        name=name,
+        unit_type="UNIT_WARRIOR",
+        x=x,
+        y=y,
+        moves_remaining=2,
+        max_moves=2,
+        health=hp,
+        max_health=100,
         combat_strength=cs,
     )
 
 
 def _city(cid, name, x, y, **kw):
     base = dict(
-        city_id=cid, name=name, x=x, y=y, population=3, food=0, production=0, gold=0,
-        science=0, culture=0, faith=0, housing=0, amenities=0, turns_to_grow=5,
-        currently_building="BUILDING_X", garrison_hp=200, garrison_max_hp=200,
-        wall_hp=100, wall_max_hp=100,
+        city_id=cid,
+        name=name,
+        x=x,
+        y=y,
+        population=3,
+        food=0,
+        production=0,
+        gold=0,
+        science=0,
+        culture=0,
+        faith=0,
+        housing=0,
+        amenities=0,
+        turns_to_grow=5,
+        currently_building="BUILDING_X",
+        garrison_hp=200,
+        garrison_max_hp=200,
+        wall_hp=100,
+        wall_max_hp=100,
     )
     base.update(kw)
     return lq.CityInfo(**base)
@@ -43,15 +79,30 @@ def _city(cid, name, x, y, **kw):
 
 def _threat(uid, x, y, owner=63, name="Barbarian", cs=20, rs=0):
     return lq.ThreatInfo(
-        unit_type="UNIT_SPEARMAN", x=x, y=y, hp=100, max_hp=100, combat_strength=cs,
-        ranged_strength=rs, distance=3, owner_id=owner, owner_name=name, unit_id=uid,
+        unit_type="UNIT_SPEARMAN",
+        x=x,
+        y=y,
+        hp=100,
+        max_hp=100,
+        combat_strength=cs,
+        ranged_strength=rs,
+        distance=3,
+        owner_id=owner,
+        owner_name=name,
+        unit_id=uid,
     )
 
 
 def _civ(pid, war=False, state="NEUTRAL", mil=100, met=True):
     return lq.CivInfo(
-        player_id=pid, civ_name=f"Civ{pid}", leader_name="L", has_met=met,
-        is_at_war=war, diplomatic_state=state, military_strength=mil, num_cities=4,
+        player_id=pid,
+        civ_name=f"Civ{pid}",
+        leader_name="L",
+        has_met=met,
+        is_at_war=war,
+        diplomatic_state=state,
+        military_strength=mil,
+        num_cities=4,
     )
 
 
@@ -94,7 +145,11 @@ class FakeGS:
         return self._a[3]
 
     async def get_notifications(self):
-        return [lq.GameNotification(type_name="NOTIFICATION_X", message="hi", turn=10, x=0, y=0)]
+        return [
+            lq.GameNotification(
+                type_name="NOTIFICATION_X", message="hi", turn=10, x=0, y=0
+            )
+        ]
 
 
 def test_capture_shapes_and_distances():
@@ -124,7 +179,11 @@ def test_capture_shapes_and_distances():
 
 def test_capture_no_threats_still_reads_map_info():
     gs = FakeGS(
-        [_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [], [], ["MAP|84|54|1", "---END---"]
+        [_unit(65536, 5, 5)],
+        [_city(1, "Rome", 4, 4)],
+        [],
+        [],
+        ["MAP|84|54|1", "---END---"],
     )
     snap = asyncio.run(sn.capture(gs))
     assert len(gs.conn.codes) == 1 and "GetGridSize" in gs.conn.codes[0]
@@ -139,7 +198,9 @@ def test_map_info_missing_defaults():
 
 
 def test_capture_distance_failure_is_recorded():
-    gs = FakeGS([_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [_threat(7, 8, 8)], [], [])
+    gs = FakeGS(
+        [_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [_threat(7, 8, 8)], [], []
+    )
 
     async def boom(code, timeout=5.0):
         raise RuntimeError("lua down")
@@ -183,16 +244,35 @@ def test_report_diff_kinds():
         turn=10,
         units=[_unit(65536, 5, 5, hp=60)],
         cities=[
-            _city(1, "Rome", 4, 4, garrison_hp=150, wall_hp=50, loyalty=80.0,
-                  loyalty_per_turn=-2.0, pillaged_districts=["DISTRICT_CAMPUS"]),
+            _city(
+                1,
+                "Rome",
+                4,
+                4,
+                garrison_hp=150,
+                wall_hp=50,
+                loyalty=80.0,
+                loyalty_per_turn=-2.0,
+                pillaged_districts=["DISTRICT_CAMPUS"],
+            ),
         ],
         threats=[_threat(7, 8, 8)],
         civs=[_civ(1, mil=130, war=True), _civ(2, state="UNFRIENDLY")],
     )
     rep = sn.build_report(cur, prev, (9, "Turn 9 events"))
     kinds = [d["kind"] for d in rep["ai_turn_diff"]]
-    for k in ("UNIT_LOST", "UNIT_DAMAGED", "CITY_LOST", "CITY_DAMAGED", "PILLAGED",
-              "LOYALTY", "NEW_WAR", "DIPLO_STATE", "NEW_THREAT", "RIVAL_MILITARY"):
+    for k in (
+        "UNIT_LOST",
+        "UNIT_DAMAGED",
+        "CITY_LOST",
+        "CITY_DAMAGED",
+        "PILLAGED",
+        "LOYALTY",
+        "NEW_WAR",
+        "DIPLO_STATE",
+        "NEW_THREAT",
+        "RIVAL_MILITARY",
+    ):
         assert k in kinds, k
     assert rep["end_turn_events"] == "Turn 9 events"
     wires = {w["kind"] for w in rep["tripwires"]}
@@ -208,13 +288,20 @@ def test_report_diff_skipped_for_stale_prev_and_events():
 def test_rival_growth_threshold_not_tripped_at_20_percent():
     prev = _snap(turn=9, civs=[_civ(1, mil=100)])
     cur = _snap(turn=10, civs=[_civ(1, mil=120)])
-    assert not [d for d in sn.build_report(cur, prev, None)["ai_turn_diff"] if d["kind"] == "RIVAL_MILITARY"]
+    assert not [
+        d
+        for d in sn.build_report(cur, prev, None)["ai_turn_diff"]
+        if d["kind"] == "RIVAL_MILITARY"
+    ]
 
 
 def test_enemy_near_city_and_hot_zones():
     cur = _snap(
-        threats=[_threat(7, 8, 8), _threat(8, 9, 9, owner=1, name="Civ1"),
-                 _threat(9, 3, 3, cs=0, rs=0)],
+        threats=[
+            _threat(7, 8, 8),
+            _threat(8, 9, 9, owner=1, name="Civ1"),
+            _threat(9, 3, 3, cs=0, rs=0),
+        ],
         civs=[_civ(1, war=False)],
         units=[_unit(65536, 5, 5, hp=40)],
         cities=[_city(1, "Rome", 4, 4, wall_hp=10)],
@@ -226,7 +313,11 @@ def test_enemy_near_city_and_hot_zones():
     rep = sn.build_report(cur, None, None)
     near = [w for w in rep["tripwires"] if w["kind"] == "ENEMY_NEAR_CITY"]
     # peaceful civ unit ignored; civilian-like (cs 0 rs 0) ignored; barb counted
-    assert len(near) == 1 and near[0]["distance"] == 3 and (near[0]["x"], near[0]["y"]) == (8, 8)
+    assert (
+        len(near) == 1
+        and near[0]["distance"] == 3
+        and (near[0]["x"], near[0]["y"]) == (8, 8)
+    )
     wounded = [w for w in rep["tripwires"] if w["kind"] == "WOUNDED_EXPOSED"]
     assert len(wounded) == 1 and wounded[0]["distance"] == 2
     assert any(w["kind"] == "CITY_DAMAGED" for w in rep["tripwires"])
@@ -237,11 +328,24 @@ def test_enemy_near_city_and_hot_zones():
 
 
 def test_loyalty_risk():
-    cur = _snap(cities=[_city(1, "Rome", 4, 4, loyalty=40.0, loyalty_per_turn=-3.0,
-                              turns_to_loyalty_flip=6)])
+    cur = _snap(
+        cities=[
+            _city(
+                1,
+                "Rome",
+                4,
+                4,
+                loyalty=40.0,
+                loyalty_per_turn=-3.0,
+                turns_to_loyalty_flip=6,
+            )
+        ]
+    )
     wires = sn.build_report(cur, None, None)["tripwires"]
     assert [w["kind"] for w in wires] == ["LOYALTY_RISK"]
-    cur = _snap(cities=[_city(1, "Rome", 4, 4, loyalty_per_turn=-3.0, turns_to_loyalty_flip=20)])
+    cur = _snap(
+        cities=[_city(1, "Rome", 4, 4, loyalty_per_turn=-3.0, turns_to_loyalty_flip=20)]
+    )
     assert sn.build_report(cur, None, None)["tripwires"] == []
 
 
@@ -266,8 +370,11 @@ def test_missing_overview_research_is_not_a_tripwire():
 
 def _era(cur, score, dark, left, lo=None, hi=None):
     cur["overview"].update(
-        era_score=score, era_dark_threshold=dark, era_turns_left=left,
-        era_min_turns_left=lo, era_max_turns_left=hi,
+        era_score=score,
+        era_dark_threshold=dark,
+        era_turns_left=left,
+        era_min_turns_left=lo,
+        era_max_turns_left=hi,
     )
     return sn.build_report(cur, None, None)
 
@@ -283,7 +390,10 @@ def test_era_dark_risk_countdown_message():
     assert wires[0]["msg"].startswith(
         "161 era score, 5 short of 166 (avoid Dark Age), era ends in 8 turns. Cheap moments: "
     )
-    assert "clear a barb camp +2/+3" in wires[0]["msg"] and "meet a civ +1" in wires[0]["msg"]
+    assert (
+        "clear a barb camp +2/+3" in wires[0]["msg"]
+        and "meet a civ +1" in wires[0]["msg"]
+    )
     text = sn.render(rep)
     assert text.splitlines()[1].startswith("!! ERA_DARK_RISK")
     assert "| ends in 8 turns" in text
@@ -294,9 +404,17 @@ def test_era_dark_risk_countdown_message():
 def test_era_dark_risk_window_message():
     wires = _era_wires(_era(_snap(), 161, 166, 0, lo=7, hi=27))
     assert len(wires) == 1
-    assert "(avoid Dark Age), era ends in 7-27 turns. Cheap moments: " in wires[0]["msg"]
-    assert "era ends in 5 turns" in _era_wires(_era(_snap(), 161, 166, 0, lo=5, hi=5))[0]["msg"]
-    assert "era ends in 0+ turns" in _era_wires(_era(_snap(), 161, 166, 0, lo=0, hi=None))[0]["msg"]
+    assert (
+        "(avoid Dark Age), era ends in 7-27 turns. Cheap moments: " in wires[0]["msg"]
+    )
+    assert (
+        "era ends in 5 turns"
+        in _era_wires(_era(_snap(), 161, 166, 0, lo=5, hi=5))[0]["msg"]
+    )
+    assert (
+        "era ends in 0+ turns"
+        in _era_wires(_era(_snap(), 161, 166, 0, lo=0, hi=None))[0]["msg"]
+    )
 
 
 def test_era_dark_risk_gating():
@@ -323,7 +441,9 @@ def test_render_era_window_in_header():
     assert "(dark<156, golden>=22, ends T167-T187)" in text
     assert "ends in" not in text
     assert "ends T" not in sn.render(_era(_snap(), 134, 156, 0))
-    assert "golden>=22, ends T15)" in sn.render(_era(_snap(turn=10), 134, 156, 0, lo=5, hi=5))
+    assert "golden>=22, ends T15)" in sn.render(
+        _era(_snap(turn=10), 134, 156, 0, lo=5, hi=5)
+    )
 
 
 def test_parse_overview_era_window():
@@ -332,10 +452,16 @@ def test_parse_overview_era_window():
     head = "42|0|Rome|Trajan|500.0|30.0|25.5|18.5|12.5|Pottery|Craftsmanship|2|1|100|45|5|10|35.5|5.5"
 
     def era(*fields):
-        return parse_overview_response([head, "ERA|Renaissance Era|134|156|170|" + "|".join(fields)])
+        return parse_overview_response(
+            [head, "ERA|Renaissance Era|134|156|170|" + "|".join(fields)]
+        )
 
     ov = era("0", "25", "45")
-    assert (ov.era_turns_left, ov.era_min_turns_left, ov.era_max_turns_left) == (0, 25, 45)
+    assert (ov.era_turns_left, ov.era_min_turns_left, ov.era_max_turns_left) == (
+        0,
+        25,
+        45,
+    )
     ov = era("0", "", "")
     assert ov.era_min_turns_left is None and ov.era_max_turns_left is None
     ov = parse_overview_response([head, "ERA|Renaissance Era|134|156|170|3"])
@@ -343,7 +469,9 @@ def test_parse_overview_era_window():
     from civ_mcp.lua.overview import build_overview_query
 
     code = build_overview_query()
-    assert "GetCurrentEraMinimumEndTurn" in code and "GetCurrentEraMaximumEndTurn" in code
+    assert (
+        "GetCurrentEraMinimumEndTurn" in code and "GetCurrentEraMaximumEndTurn" in code
+    )
 
 
 def test_capture_reads_space_race_and_survives_failure():
@@ -377,7 +505,10 @@ def test_store_roundtrip(tmp_path):
 def test_render_compact_and_tripwires_first():
     cur = _snap(
         threats=[_threat(7, 8, 8)],
-        cities=[_city(1, "Rome", 4, 4), _city(2, "Ostia", 9, 9, currently_building="NONE")],
+        cities=[
+            _city(1, "Rome", 4, 4),
+            _city(2, "Ostia", 9, 9, currently_building="NONE"),
+        ],
         dist={"city_threat": [[1, "63:7", 3]], "unit_threat": []},
     )
     text = sn.render(sn.build_report(cur, None, None))
@@ -408,9 +539,18 @@ def test_prev_two_turns_back_and_end_turn_text():
 
 def _typed(uid, x, y, utype, cs=20, charges=0, moves=2, name=None):
     return lq.UnitInfo(
-        unit_id=uid, unit_index=uid % 65536, name=name or utype, unit_type=utype,
-        x=x, y=y, moves_remaining=moves, max_moves=2, health=100, max_health=100,
-        combat_strength=cs, build_charges=charges,
+        unit_id=uid,
+        unit_index=uid % 65536,
+        name=name or utype,
+        unit_type=utype,
+        x=x,
+        y=y,
+        moves_remaining=moves,
+        max_moves=2,
+        health=100,
+        max_health=100,
+        combat_strength=cs,
+        build_charges=charges,
     )
 
 
@@ -456,12 +596,23 @@ def test_parse_huts_and_pins():
         ]
     )
     assert huts[0] == {
-        "x": 5, "y": 6, "unit_id": 65536, "unit_type": "UNIT_SCOUT", "distance": 2,
-        "scout_id": 65536, "scout_type": "UNIT_SCOUT", "scout_distance": 2,
+        "x": 5,
+        "y": 6,
+        "unit_id": 65536,
+        "unit_type": "UNIT_SCOUT",
+        "distance": 2,
+        "scout_id": 65536,
+        "scout_type": "UNIT_SCOUT",
+        "scout_distance": 2,
     }
     assert huts[1]["scout_id"] is None and huts[1]["distance"] == 7 and len(huts) == 2
     pins = lq_map.parse_pins(
-        ["PIN|3|4|ICON_MAP_PIN_STRENGTH|Settle here", "PIN|1|2|ICON_X|odd|name", "PIN|x|1|i|n", "junk"]
+        [
+            "PIN|3|4|ICON_MAP_PIN_STRENGTH|Settle here",
+            "PIN|1|2|ICON_X|odd|name",
+            "PIN|x|1|i|n",
+            "junk",
+        ]
     )
     assert pins == [
         {"x": 3, "y": 4, "icon": "ICON_MAP_PIN_STRENGTH", "name": "Settle here"},
@@ -511,7 +662,9 @@ Players = {[0] = {GetUnits = function() return {Members = function() return ipai
 
 
 def _hut_scan_lines(units: list[tuple[int, int, int]]) -> list[str]:
-    adds = "".join(f"UNITS[#UNITS + 1] = unit({uid}, {t}, {26 + d})\n" for uid, t, d in units)
+    adds = "".join(
+        f"UNITS[#UNITS + 1] = unit({uid}, {t}, {26 + d})\n" for uid, t, d in units
+    )
     lines = run_generated(_HUT_PRELUDE + adds, lq_map.build_huts_query())
     return [line for line in lines if line.startswith("HUT|")]
 
@@ -519,7 +672,9 @@ def _hut_scan_lines(units: list[tuple[int, int, int]]) -> list[str]:
 @needs_lua
 def test_hut_scan_lists_each_unit_once() -> None:
     # the nearest unit is the skirmisher (recon): it is not repeated as the scout
-    assert _hut_scan_lines([(3735566, 1, 5)]) == ["HUT|26|24|3735566|UNIT_SKIRMISHER|5|||"]
+    assert _hut_scan_lines([(3735566, 1, 5)]) == [
+        "HUT|26|24|3735566|UNIT_SKIRMISHER|5|||"
+    ]
     # a second scout further away is still the scout
     assert _hut_scan_lines([(3735566, 1, 5), (3735600, 1, 7)]) == [
         "HUT|26|24|3735566|UNIT_SKIRMISHER|5|3735600|UNIT_SKIRMISHER|7"
@@ -543,7 +698,10 @@ def test_capture_reads_classes_huts_pins_and_survives_failures():
     gs = FakeGS([_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [], [], [])
     _writes(
         gs,
-        UCLASS=["UCLASS|UNIT_BUILDER|BUILDER", "UCLASS|UNIT_HORSEMAN|PROMOTION_CLASS_LIGHT_CAVALRY"],
+        UCLASS=[
+            "UCLASS|UNIT_BUILDER|BUILDER",
+            "UCLASS|UNIT_HORSEMAN|PROMOTION_CLASS_LIGHT_CAVALRY",
+        ],
         IMPROVEMENT_GOODY_HUT=["HUT|7|7|65536|UNIT_WARRIOR|2|||"],
         GetMapPins=["PIN|2|3|ICON_A|camp"],
     )
@@ -566,14 +724,26 @@ def test_capture_reads_classes_huts_pins_and_survives_failures():
 
 
 def test_capture_turn_start_baseline_is_first_capture_of_the_turn():
-    gs = FakeGS([_typed(65536, 5, 5, "UNIT_BUILDER", cs=0, charges=3)], [_city(1, "Rome", 4, 4)], [], [], [])
+    gs = FakeGS(
+        [_typed(65536, 5, 5, "UNIT_BUILDER", cs=0, charges=3)],
+        [_city(1, "Rome", 4, 4)],
+        [],
+        [],
+        [],
+    )
     first = asyncio.run(sn.capture(gs))
     assert first["turn_start"] is None
     second = asyncio.run(sn.capture(gs))
     assert second["turn_start"] == {
         "turn": 10,
         "builders": [
-            {"unit_id": 65536, "unit_type": "UNIT_BUILDER", "x": 5, "y": 5, "build_charges": 3}
+            {
+                "unit_id": 65536,
+                "unit_type": "UNIT_BUILDER",
+                "x": 5,
+                "y": 5,
+                "build_charges": 3,
+            }
         ],
     }
     gs._a[0][0].x = 6  # moved later in the turn; baseline stays the first capture
@@ -590,11 +760,41 @@ def test_idle_builder_wire():
     start = {
         "turn": 9,
         "builders": [
-            {"unit_id": 65536, "unit_type": "UNIT_BUILDER", "x": 5, "y": 5, "build_charges": 3},
-            {"unit_id": 65537, "unit_type": "UNIT_BUILDER", "x": 6, "y": 6, "build_charges": 3},
-            {"unit_id": 65538, "unit_type": "UNIT_MILITARY_ENGINEER", "x": 7, "y": 7, "build_charges": 2},
-            {"unit_id": 65539, "unit_type": "UNIT_BUILDER", "x": 8, "y": 8, "build_charges": 1},
-            {"unit_id": 65540, "unit_type": "UNIT_MILITARY_ENGINEER", "x": 3, "y": 3, "build_charges": 2},
+            {
+                "unit_id": 65536,
+                "unit_type": "UNIT_BUILDER",
+                "x": 5,
+                "y": 5,
+                "build_charges": 3,
+            },
+            {
+                "unit_id": 65537,
+                "unit_type": "UNIT_BUILDER",
+                "x": 6,
+                "y": 6,
+                "build_charges": 3,
+            },
+            {
+                "unit_id": 65538,
+                "unit_type": "UNIT_MILITARY_ENGINEER",
+                "x": 7,
+                "y": 7,
+                "build_charges": 2,
+            },
+            {
+                "unit_id": 65539,
+                "unit_type": "UNIT_BUILDER",
+                "x": 8,
+                "y": 8,
+                "build_charges": 1,
+            },
+            {
+                "unit_id": 65540,
+                "unit_type": "UNIT_MILITARY_ENGINEER",
+                "x": 3,
+                "y": 3,
+                "build_charges": 2,
+            },
         ],
     }
     prev = _snap(
@@ -602,8 +802,12 @@ def test_idle_builder_wire():
         units=[
             _typed(65536, 5, 5, "UNIT_BUILDER", cs=0, charges=3),  # idle
             _typed(65537, 7, 6, "UNIT_BUILDER", cs=0, charges=3),  # moved
-            _typed(65538, 7, 7, "UNIT_MILITARY_ENGINEER", cs=0, charges=1),  # used a charge
-            _typed(65540, 3, 3, "UNIT_MILITARY_ENGINEER", cs=0, charges=2),  # railroad: not flagged
+            _typed(
+                65538, 7, 7, "UNIT_MILITARY_ENGINEER", cs=0, charges=1
+            ),  # used a charge
+            _typed(
+                65540, 3, 3, "UNIT_MILITARY_ENGINEER", cs=0, charges=2
+            ),  # railroad: not flagged
         ],  # 65539 is gone
     )
     prev["turn_start"] = start
@@ -639,7 +843,9 @@ _ROUTED = "ROUTE|524288|Rome|Paris|Domestic|1|0|0|0|0||0||F2|F1"
 
 
 def test_idle_trader_wire_names_the_trader_and_route_count():
-    snap = asyncio.run(sn.capture(_trader_gs(["IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"])))
+    snap = asyncio.run(
+        sn.capture(_trader_gs(["IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"]))
+    )
     json.dumps(snap)
     assert snap["trade"] == {
         "capacity": 3,
@@ -661,7 +867,9 @@ def test_idle_trader_wire_ignores_routed_traders_and_full_capacity():
         _typed(524288, 4, 4, "UNIT_TRADER", cs=0),
         _typed(524294, 24, 22, "UNIT_TRADER", cs=0),
     ]
-    both = _trader_gs([_ROUTED, "IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"], units=units)
+    both = _trader_gs(
+        [_ROUTED, "IDLE_TRADER|524294|24,22", "TRADE_STATUS|3|1|0"], units=units
+    )
     rep = sn.build_report(asyncio.run(sn.capture(both)), None, None)
     assert [w["units"][0]["unit_id"] for w in _wires(rep, "IDLE_TRADER")] == [524294]
     # the idle trader can't be routed when every slot is taken
@@ -698,7 +906,9 @@ def test_new_unit_wire_lists_military_only():
     )
     w = _wires(sn.build_report(cur, prev, None), "NEW_UNIT")
     assert len(w) == 1 and (w[0]["x"], w[0]["y"]) == (4, 4)
-    assert w[0]["units"] == [{"unit_id": 65540, "unit_type": "UNIT_ARCHER", "x": 4, "y": 4}]
+    assert w[0]["units"] == [
+        {"unit_id": 65540, "unit_type": "UNIT_ARCHER", "x": 4, "y": 4}
+    ]
     assert "Archer #65540" in w[0]["msg"] and "65541" not in w[0]["msg"]
     assert not _wires(sn.build_report(cur, None, None), "NEW_UNIT")
     same = _snap(turn=10, units=[_typed(65536, 5, 5, "UNIT_WARRIOR")])
@@ -738,7 +948,10 @@ def test_cavalry_exposed_wire():
     # at war with that civ: now the second horseman is exposed too
     cur["civs"] = [dict(c, is_at_war=True) for c in cur["civs"]]
     assert cur["civs"]
-    ids = {x["unit_id"] for x in _wires(sn.build_report(cur, None, None), "CAVALRY_EXPOSED")}
+    ids = {
+        x["unit_id"]
+        for x in _wires(sn.build_report(cur, None, None), "CAVALRY_EXPOSED")
+    }
     assert ids == {65536, 65537}
     # without class data nothing fires
     cur["unit_classes"] = {}
@@ -748,12 +961,30 @@ def test_cavalry_exposed_wire():
 def test_goody_hut_wire_and_render_lines():
     cur = _snap()
     cur["huts"] = [
-        {"x": 7, "y": 7, "unit_id": 65536, "unit_type": "UNIT_SCOUT", "distance": 3,
-         "scout_id": 65536, "scout_type": "UNIT_SCOUT", "scout_distance": 3},
-        {"x": 9, "y": 9, "unit_id": 65537, "unit_type": "UNIT_WARRIOR", "distance": 6,
-         "scout_id": None, "scout_type": None, "scout_distance": None},
+        {
+            "x": 7,
+            "y": 7,
+            "unit_id": 65536,
+            "unit_type": "UNIT_SCOUT",
+            "distance": 3,
+            "scout_id": 65536,
+            "scout_type": "UNIT_SCOUT",
+            "scout_distance": 3,
+        },
+        {
+            "x": 9,
+            "y": 9,
+            "unit_id": 65537,
+            "unit_type": "UNIT_WARRIOR",
+            "distance": 6,
+            "scout_id": None,
+            "scout_type": None,
+            "scout_distance": None,
+        },
     ]
-    cur["pins"] = [{"x": 3, "y": 4, "icon": "ICON_MAP_PIN_STRENGTH", "name": "Settle here"}]
+    cur["pins"] = [
+        {"x": 3, "y": 4, "icon": "ICON_MAP_PIN_STRENGTH", "name": "Settle here"}
+    ]
     rep = sn.build_report(cur, None, None)
     w = _wires(rep, "GOODY_HUT")
     assert len(w) == 1 and (w[0]["x"], w[0]["y"]) == (7, 7) and w[0]["distance"] == 3
@@ -770,13 +1001,24 @@ def test_report_carries_unit_classes_for_idle_builders_helper():
     from civ_mcp.scripting import helpers
 
     cur = _snap(units=[_typed(65536, 5, 5, "UNIT_MODDED_BUILDER", cs=0, charges=2)])
-    cur["unit_classes"] = {"cavalry": [], "anti_cavalry": [], "builder": ["UNIT_MODDED_BUILDER"]}
+    cur["unit_classes"] = {
+        "cavalry": [],
+        "anti_cavalry": [],
+        "builder": ["UNIT_MODDED_BUILDER"],
+    }
     rep = sn.build_report(cur, None, None)
     assert rep["unit_classes"]["builder"] == ["UNIT_MODDED_BUILDER"]
     cur["units"][0]["moves_remaining"] = 2
     assert len(helpers.idle_builders(cur)) == 1
     rep_units = [dict(u, charges=u["build_charges"], moves=2) for u in cur["units"]]
-    assert len(helpers.idle_builders({"units": rep_units, "unit_classes": rep["unit_classes"]})) == 1
+    assert (
+        len(
+            helpers.idle_builders(
+                {"units": rep_units, "unit_classes": rep["unit_classes"]}
+            )
+        )
+        == 1
+    )
 
 
 def test_game_state_clears_turn_start_baseline_on_forget_turn_state():
@@ -797,9 +1039,14 @@ def _fmt(u, formation):
 def test_diff_reports_a_merge_instead_of_a_lost_unit():
     prev = _snap(
         turn=9,
-        units=[_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), _typed(65537, 6, 5, "UNIT_MUGHAL_SOWAR")],
+        units=[
+            _typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"),
+            _typed(65537, 6, 5, "UNIT_MUGHAL_SOWAR"),
+        ],
     )
-    cur = _snap(turn=10, units=[_fmt(_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), "Corps")])
+    cur = _snap(
+        turn=10, units=[_fmt(_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), "Corps")]
+    )
     diff = sn.build_report(cur, prev, None)["ai_turn_diff"]
     assert [d["kind"] for d in diff] == ["UNIT_MERGED"]
     assert "merged into a corps/army" in diff[0]["msg"] and diff[0]["unit_id"] == 65537
@@ -808,21 +1055,35 @@ def test_diff_reports_a_merge_instead_of_a_lost_unit():
 def test_diff_merge_needs_a_nearby_formation_change():
     prev = _snap(
         turn=9,
-        units=[_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), _typed(65537, 9, 9, "UNIT_MUGHAL_SOWAR")],
+        units=[
+            _typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"),
+            _typed(65537, 9, 9, "UNIT_MUGHAL_SOWAR"),
+        ],
     )
-    cur = _snap(turn=10, units=[_fmt(_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), "Corps")])
-    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == ["UNIT_LOST"]
+    cur = _snap(
+        turn=10, units=[_fmt(_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), "Corps")]
+    )
+    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == [
+        "UNIT_LOST"
+    ]
     # same type next to it but the formation did not change: still lost
     cur = _snap(turn=10, units=[_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR")])
     prev = _snap(
         turn=9,
-        units=[_typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"), _typed(65537, 6, 5, "UNIT_MUGHAL_SOWAR")],
+        units=[
+            _typed(65536, 5, 5, "UNIT_MUGHAL_SOWAR"),
+            _typed(65537, 6, 5, "UNIT_MUGHAL_SOWAR"),
+        ],
     )
-    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == ["UNIT_LOST"]
+    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == [
+        "UNIT_LOST"
+    ]
 
 
 def test_diff_reports_a_spent_missionary_as_used_up():
-    prev = _snap(turn=9, units=[_typed(65536, 5, 5, "UNIT_MISSIONARY", cs=0, charges=1)])
+    prev = _snap(
+        turn=9, units=[_typed(65536, 5, 5, "UNIT_MISSIONARY", cs=0, charges=1)]
+    )
     cur = _snap(turn=10, units=[])
     diff = sn.build_report(cur, prev, None)["ai_turn_diff"]
     assert [d["kind"] for d in diff] == ["UNIT_USED"] and "used up" in diff[0]["msg"]
@@ -831,9 +1092,13 @@ def test_diff_reports_a_spent_missionary_as_used_up():
     diff = sn.build_report(cur, prev, None)["ai_turn_diff"]
     assert "UNIT_LOST" in [d["kind"] for d in diff]
     # charges left: a plain loss
-    prev = _snap(turn=9, units=[_typed(65536, 5, 5, "UNIT_MISSIONARY", cs=0, charges=2)])
+    prev = _snap(
+        turn=9, units=[_typed(65536, 5, 5, "UNIT_MISSIONARY", cs=0, charges=2)]
+    )
     cur = _snap(turn=10, units=[])
-    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == ["UNIT_LOST"]
+    assert [d["kind"] for d in sn.build_report(cur, prev, None)["ai_turn_diff"]] == [
+        "UNIT_LOST"
+    ]
 
 
 def test_cavalry_in_our_city_center_is_not_exposed():
@@ -843,7 +1108,10 @@ def test_cavalry_in_our_city_center_is_not_exposed():
             _typed(65537, 5, 5, "UNIT_HORSEMAN", name="Outside"),
         ],
         threats=[_threat(7, 8, 8)],
-        dist={"city_threat": [], "unit_threat": [[65536, "63:7", 1], [65537, "63:7", 2]]},
+        dist={
+            "city_threat": [],
+            "unit_threat": [[65536, "63:7", 1], [65537, "63:7", 2]],
+        },
     )
     cur["unit_classes"] = CLASSES
     w = _wires(sn.build_report(cur, None, None), "CAVALRY_EXPOSED")
@@ -869,14 +1137,24 @@ def test_parse_religion_watch():
         ],
         "units": [
             {
-                "owner_id": 3, "owner": "Kongo", "unit_type": "UNIT_APOSTLE", "x": 7, "y": 8,
-                "religion": "RELIGION_BUDDHISM", "city_id": 1, "distance": 2,
+                "owner_id": 3,
+                "owner": "Kongo",
+                "unit_type": "UNIT_APOSTLE",
+                "x": 7,
+                "y": 8,
+                "religion": "RELIGION_BUDDHISM",
+                "city_id": 1,
+                "distance": 2,
             }
         ],
     }
     assert lq_religion.parse_religion_watch(["RELFOUNDED|X"]) is None  # unfinished scan
     code = lq_religion.build_religion_watch_query()
-    assert "GetMajorityReligion" in code and "ReligiousStrength" in code and "---END---" in code
+    assert (
+        "GetMajorityReligion" in code
+        and "ReligiousStrength" in code
+        and "---END---" in code
+    )
 
 
 def _rel(founded, cities, units=()):
@@ -894,7 +1172,14 @@ def _with_rel(snap, rel):
 
 def test_capture_reads_the_religion_watch_and_survives_failure():
     gs = FakeGS([_unit(65536, 5, 5)], [_city(1, "Rome", 4, 4)], [], [], [])
-    _writes(gs, GetMajorityReligion=["RELFOUNDED|RELIGION_X", "RELCITY|1|RELIGION_X", "RELWATCH|1"])
+    _writes(
+        gs,
+        GetMajorityReligion=[
+            "RELFOUNDED|RELIGION_X",
+            "RELCITY|1|RELIGION_X",
+            "RELWATCH|1",
+        ],
+    )
     snap = asyncio.run(sn.capture(gs))
     json.dumps(snap)
     assert snap["religion"]["founded"] == "RELIGION_X"
@@ -904,12 +1189,18 @@ def test_capture_reads_the_religion_watch_and_survives_failure():
 
     gs.conn.execute_write = boom
     snap = asyncio.run(sn.capture(gs))
-    assert snap["religion"] is None and any(e.startswith("religion:") for e in snap["errors"])
+    assert snap["religion"] is None and any(
+        e.startswith("religion:") for e in snap["errors"]
+    )
 
 
 def test_own_city_converted_wire():
-    prev = _with_rel(_snap(turn=9), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")]))
-    cur = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_BUDDHISM")]))
+    prev = _with_rel(
+        _snap(turn=9), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")])
+    )
+    cur = _with_rel(
+        _snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_BUDDHISM")])
+    )
     w = _wires(sn.build_report(cur, prev, None), "OWN_CITY_CONVERTED")
     assert len(w) == 1 and w[0]["city_id"] == 1 and (w[0]["x"], w[0]["y"]) == (4, 4)
     assert "HINDUISM -> BUDDHISM" in w[0]["msg"] and "Rome" in w[0]["msg"]
@@ -917,7 +1208,9 @@ def test_own_city_converted_wire():
     cur = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "")]))
     assert len(_wires(sn.build_report(cur, prev, None), "OWN_CITY_CONVERTED")) == 1
     # no change, no prev, or an unreadable scan: quiet
-    same = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")]))
+    same = _with_rel(
+        _snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")])
+    )
     assert not _wires(sn.build_report(same, prev, None), "OWN_CITY_CONVERTED")
     assert not _wires(sn.build_report(cur, None, None), "OWN_CITY_CONVERTED")
     cur["religion"] = None
@@ -929,7 +1222,9 @@ def test_own_city_converted_to_a_rival_and_back():
     cur = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_ISLAM")]))
     assert len(_wires(sn.build_report(cur, prev, None), "OWN_CITY_CONVERTED")) == 1
     # a city returning to our religion, or a rival losing its majority, is not a wire
-    back = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")]))
+    back = _with_rel(
+        _snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")])
+    )
     prev = _with_rel(_snap(turn=9), _rel("RELIGION_HINDUISM", [(1, "RELIGION_ISLAM")]))
     assert not _wires(sn.build_report(back, prev, None), "OWN_CITY_CONVERTED")
     gone = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "")]))
@@ -945,12 +1240,21 @@ def test_own_city_converted_without_a_founded_religion():
 
 def test_rival_religious_unit_near_city_wire():
     unit = {
-        "owner_id": 3, "owner": "Kongo", "unit_type": "UNIT_APOSTLE", "x": 6, "y": 4,
-        "religion": "RELIGION_BUDDHISM", "city_id": 1, "distance": 2,
+        "owner_id": 3,
+        "owner": "Kongo",
+        "unit_type": "UNIT_APOSTLE",
+        "x": 6,
+        "y": 4,
+        "religion": "RELIGION_BUDDHISM",
+        "city_id": 1,
+        "distance": 2,
     }
     ours = dict(unit, religion="RELIGION_HINDUISM", y=5)
     far = dict(unit, distance=3)
-    cur = _with_rel(_snap(turn=10), _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")], [unit, ours, far]))
+    cur = _with_rel(
+        _snap(turn=10),
+        _rel("RELIGION_HINDUISM", [(1, "RELIGION_HINDUISM")], [unit, ours, far]),
+    )
     w = _wires(sn.build_report(cur, None, None), "RELIGIOUS_UNIT_NEAR")
     assert len(w) == 1 and (w[0]["x"], w[0]["y"]) == (6, 4) and w[0]["distance"] == 2
     assert "Kongo APOSTLE" in w[0]["msg"] and "from Rome" in w[0]["msg"]

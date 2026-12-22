@@ -72,9 +72,7 @@ def _fire(lua):
 
 
 def test_unpreferenced_resolutions_get_one_free_vote() -> None:
-    lua = _setup(
-        [{"hash": 111, "option": 2, "target": 2, "votes": 3}]
-    )
+    lua = _setup([{"hash": 111, "option": 2, "target": 2, "votes": 3}])
     ops = _fire(lua)
     votes = {o["type"]: o for o in ops if o["op"] == "VOTE"}
     assert votes[111]["votes"] == 3 and votes[111]["option"] == 2
@@ -86,7 +84,14 @@ def test_unpreferenced_resolutions_get_one_free_vote() -> None:
 
 def test_string_target_selects_a_non_player_resolution_target() -> None:
     lua = _setup(
-        [{"hash": 222, "option": 1, "target": "LOC_MINOR_CIV_RELIGIOUS_TRAIT_NAME", "votes": 1}]
+        [
+            {
+                "hash": 222,
+                "option": 1,
+                "target": "LOC_MINOR_CIV_RELIGIOUS_TRAIT_NAME",
+                "votes": 1,
+            }
+        ]
     )
     votes = {o["type"]: o for o in _fire(lua) if o["op"] == "VOTE"}
     assert votes[222]["sel"] == 1
@@ -152,12 +157,15 @@ def _session(votes, segment: str | None = "TURNSEG_WORLDCONGRESS_1", register=Tr
     lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
     lua.execute(FAKE_GAME.replace("local ops = {}", "ops = {}"))
     lua.execute(IN_SESSION)
-    lua.execute(f'SEGMENT = {"nil" if segment is None else repr("H:" + segment)}')
+    lua.execute(f"SEGMENT = {'nil' if segment is None else repr('H:' + segment)}")
     if register:
         lua.execute(lq.build_register_wc_voter(votes))
     lines.clear()
     lua.execute(lq.build_cast_wc_votes_now())
-    ops = [dict(o) for o in (lua.eval("OPS")[i] for i in range(1, len(lua.eval("OPS")) + 1))]
+    ops = [
+        dict(o)
+        for o in (lua.eval("OPS")[i] for i in range(1, len(lua.eval("OPS")) + 1))
+    ]
     return lua, lines, ops
 
 
@@ -165,12 +173,21 @@ def test_open_session_casts_queued_votes_and_resumes() -> None:
     lua, lines, ops = _session(
         [
             {"hash": 111, "option": 2, "target": 2, "votes": 3},
-            {"hash": 222, "option": 1, "target": "LOC_MINOR_CIV_RELIGIOUS_TRAIT_NAME", "votes": 1},
+            {
+                "hash": 222,
+                "option": 1,
+                "target": "LOC_MINOR_CIV_RELIGIOUS_TRAIT_NAME",
+                "votes": 1,
+            },
         ]
     )
     assert lines[0] == "OK:WC_VOTES_CAST|3|30"
     votes = {o["type"]: o for o in ops if o["op"] == "VOTE"}
-    assert votes[111]["votes"] == 3 and votes[111]["option"] == 2 and votes[111]["sel"] == 1
+    assert (
+        votes[111]["votes"] == 3
+        and votes[111]["option"] == 2
+        and votes[111]["sel"] == 1
+    )
     assert votes[222]["sel"] == 1  # string target resolved
     assert votes[333]["votes"] == 1  # unlisted: free vote
     assert [o["op"] for o in ops[-2:]] == ["SUBMIT", "ENDTURN"]  # like OnAccept
@@ -256,7 +273,11 @@ def test_query_lists_open_session_resolutions() -> None:
     assert status.is_in_session
     assert [r.resolution_hash for r in status.resolutions] == [111]
     assert not status.resolutions[0].is_passed
-    assert status.resolutions[0].possible_targets == ["0:Civ0 (you)", "2:Civ2", "3:Civ3"]
+    assert status.resolutions[0].possible_targets == [
+        "0:Civ0 (you)",
+        "2:Civ2",
+        "3:Civ3",
+    ]
 
 
 def test_query_outside_session_reports_passed_effects() -> None:

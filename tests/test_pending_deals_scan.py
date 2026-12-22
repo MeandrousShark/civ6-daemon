@@ -107,7 +107,10 @@ def test_refused_proposal_still_listed_when_session_open() -> None:
 
 
 def test_missing_pending_api_skips_the_filter() -> None:
-    assert [d.other_player_id for d in _scan("PENDING[1] = false; DealManager.HasPendingDeal = nil")] == [1]
+    assert [
+        d.other_player_id
+        for d in _scan("PENDING[1] = false; DealManager.HasPendingDeal = nil")
+    ] == [1]
 
 
 def test_items_are_readable() -> None:
@@ -131,4 +134,6 @@ def test_narration_marks_queued_deal_and_lists_cities() -> None:
     assert "no open diplomacy session" in text
     assert "Mutual:" in text and "Peace Treaty" in text
     assert "LOC_CITY_NAME_MBANZA" in text and "Gold (lump sum) x317" in text
-    assert "no open diplomacy session" not in nr.narrate_pending_deals(_scan("SESSIONS[1] = 4"))
+    assert "no open diplomacy session" not in nr.narrate_pending_deals(
+        _scan("SESSIONS[1] = 4")
+    )
