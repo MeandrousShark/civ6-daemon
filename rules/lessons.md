@@ -140,6 +140,14 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   (user): India paid 15 a turn for tea, then a silk offer at its older 16 a turn quote only
   opened an empty trade screen, three times (it could pay 4). Check: a fresh quote between two
   sales to the same civ, and no second try after "did not answer".
+- **A border troop warning answered NEGATIVE declares a surprise war.** Scotland T215: Tomyris said
+  "your troops tread too close to my borders" with a free Liberation War ready, and NEGATIVE sent
+  DECLARE_SURPRISE_WAR (150 grievances). Check: before answering, read the session's statement in
+  `DiplomacyManager.csv`; on WARNING_TOO_MANY_TROOPS_NEAR_ME declare the chosen war first, or answer
+  POSITIVE and pull back.
+- **Read a target city's walls and defense before declaring or staging a war.** Scotland T215: the
+  army reached Delhi with Mortars that did about 6 damage to 300 HP Renaissance walls at defense 83.
+  Check: an `attack preview=true` estimate, or the target's wall HP, before the first unit marches.
 - **World Congress:** queue votes the turn before the session (only `IsNew` rows count);
   vote YES on every non-hostile special-session proposal (World's Fair, Games, aid), and
   NEVER vote down a World's Fair (England T212, user);
