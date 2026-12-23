@@ -876,6 +876,7 @@ REACTIVE_TOOLS = {
     "promote_unit",
     "choose_pantheon",
     "choose_dedication",
+    "choose_spy_escape_route",
     "set_policies",
     "skip_remaining_units",
     "purchase_item",

@@ -853,6 +853,28 @@ async def spy_action(
     return result
 
 
+@mcp.tool()
+async def choose_spy_escape_route(ctx: Context, route: str = "FOOT") -> str:
+    """Pick the escape route for a caught spy by pressing the game popup's own button.
+
+    Args:
+        route: AERODROME, HARBOR, COMMERCIAL_HUB, or FOOT (on foot, always
+            available). Defaults to FOOT.
+
+    Only acts when end_turn reports that a spy needs an escape route; otherwise
+    it writes nothing. A route the city can't use (no district) is refused and
+    nothing is pressed. Not yet verified against a live game: take a fresh
+    autosave before calling it.
+    """
+    gs = _get_game(ctx)
+    return await _logged(
+        ctx,
+        "choose_spy_escape_route",
+        {"route": route},
+        lambda: gs.choose_spy_escape_route(route),
+    )
+
+
 @mcp.tool(annotations=READ_ONLY)
 async def get_cities(ctx: Context) -> str:
     """List all your cities with yields, population, production, growth, and loyalty.

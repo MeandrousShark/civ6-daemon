@@ -119,7 +119,8 @@ then `set_city_production` with target_x/y; wonders via `get_wonder_advisor`.
 research/civic (also refused when either slot is empty), governor, promotion
 (`get_unit_promotions` -> `promote_unit`), policy slot (`get_policies` -> `set_policies`),
 pantheon/religion, envoys, dedication, city capture (`city_action`), diplomacy, World
-Congress, spy escape route (the user picks it in the game UI). On a retry resend all five
+Congress, spy escape route (the user picks it in the game UI, or
+`choose_spy_escape_route`, not yet proven live). On a retry resend all five
 reflections.
 
 ## Diplomacy

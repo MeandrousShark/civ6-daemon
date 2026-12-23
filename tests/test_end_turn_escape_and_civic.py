@@ -63,7 +63,7 @@ def test_spy_escape_blocker_pauses_for_the_user(stubs):
     out = _run(conn)
     assert out == (
         "Turn paused: a spy needs an escape route. Ask the user to pick it in the "
-        "game UI, then call end_turn again."
+        "game UI, or call choose_spy_escape_route(route=...), then call end_turn again."
     )
 
 

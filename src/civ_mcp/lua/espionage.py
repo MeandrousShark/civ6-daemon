@@ -362,3 +362,83 @@ def build_spy_mission(
             f'print("{sentinel}")',
         ]
     )
+
+
+# Escape route popup (Base/Assets/UI/Popups/EspionageEscape.lua). Button N in that
+# popup picks the route named here; button 4 is the city center, on foot.
+ESCAPE_POPUP_STATE = "EspionageEscape"
+ESCAPE_ROUTE_BUTTONS: dict[str, int] = {
+    "AERODROME": 1,
+    "HARBOR": 2,
+    "COMMERCIAL_HUB": 3,
+    "FOOT": 4,
+}
+# The game's notification passes this placeholder to the open event (NotificationPanel.lua).
+_ESCAPE_OPEN_PARAM = 23
+_ESCAPE_ROUTE_NAMES_LUA = (
+    "{"
+    + ", ".join(lua_str(r) for r in sorted(ESCAPE_ROUTE_BUTTONS, key=ESCAPE_ROUTE_BUTTONS.get))
+    + "}"
+)
+
+
+def build_escape_popup_probe() -> str:
+    """EspionageEscape state, read only: is this the popup, and is it showing?
+
+    Prints ``ESC|VISIBLE``, ``ESC|HIDDEN`` or ``ESC|WRONG_STATE|<context id>``.
+    """
+    return f"""
+if type(OnButton4) ~= "function" or Controls == nil or Controls.Button4 == nil or ContextPtr:GetID() ~= "{ESCAPE_POPUP_STATE}" then {_bail_lua('"ESC|WRONG_STATE|" .. tostring(ContextPtr:GetID())')} end
+if ContextPtr:IsHidden() then {_bail("ESC|HIDDEN")} end
+{_bail("ESC|VISIBLE")}
+"""
+
+
+def build_escape_popup_open() -> str:
+    """InGame context: open the escape popup through its notification's LuaEvent."""
+    return f"""
+local ok, err = pcall(function() LuaEvents.NotificationPanel_OpenEspionageEscape({_ESCAPE_OPEN_PARAM}) end)
+if ok then print("ESC|OPENED") else print("ESC|OPEN_FAILED|" .. (tostring(err):gsub("|", "/"))) end
+print("{SENTINEL}")
+"""
+
+
+def build_escape_route_press(route: str) -> str:
+    """EspionageEscape state: press the button for ``route`` if the game enables it.
+
+    An unknown route prints ``ERR:UNKNOWN_ROUTE`` and nothing else. Otherwise it
+    checks the state and visibility first, then the wanted button. A wrong
+    state, a hidden popup or a disabled button returns without pressing. The
+    press calls the popup's own OnButtonN function. Prints ``ESC|PRESSED``,
+    ``ESC|DISABLED|<enabled routes>``, ``ESC|HIDDEN``, ``ESC|WRONG_STATE|<id>``
+    or ``ESC|ERROR|<message>``.
+    """
+    button = ESCAPE_ROUTE_BUTTONS.get(route)
+    if button is None:
+        return _bail(
+            f"ERR:UNKNOWN_ROUTE|Unknown escape route {route}. "
+            f"Use one of: {', '.join(ESCAPE_ROUTE_BUTTONS)}"
+        )
+    return f"""
+if type(OnButton{button}) ~= "function" or Controls == nil or Controls.Button{button} == nil or ContextPtr:GetID() ~= "{ESCAPE_POPUP_STATE}" then {_bail_lua('"ESC|WRONG_STATE|" .. tostring(ContextPtr:GetID())')} end
+if ContextPtr:IsHidden() then {_bail("ESC|HIDDEN")} end
+local buttons = {{Controls.Button1, Controls.Button2, Controls.Button3, Controls.Button4}}
+local names = {_ESCAPE_ROUTE_NAMES_LUA}
+local enabled = {{}}
+for i = 1, 4 do
+    if buttons[i] ~= nil and not buttons[i]:IsDisabled() then enabled[#enabled + 1] = names[i] end
+end
+if buttons[{button}] == nil or buttons[{button}]:IsDisabled() then {_bail_lua('"ESC|DISABLED|" .. table.concat(enabled, ",")')} end
+local ok, err = pcall(OnButton{button})
+if not ok then {_bail_lua('"ESC|ERROR|" .. (tostring(err):gsub("|", "/"))')} end
+print("ESC|PRESSED")
+print("{SENTINEL}")
+"""
+
+
+def parse_escape_popup(lines: list[str]) -> tuple[str, list[str]]:
+    """Return (status, fields) from the last ``ESC|`` line, or ("NO_REPLY", []) if none."""
+    rows = [line.split("|")[1:] for line in lines if line.startswith("ESC|")]
+    if not rows:
+        return "NO_REPLY", []
+    return rows[-1][0], rows[-1][1:]

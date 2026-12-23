@@ -1593,12 +1593,13 @@ async def execute_end_turn(gs: GameState) -> str:
                     hard_blockers.append((blocking_type, blocking_msg))
                     continue
 
-                # --- Spy escape route: the user picks it in the game UI ---
+                # --- Spy escape route: the user picks it (or choose_spy_escape_route) ---
                 # Choosing it from Lua crashed the game (T141), so stop here.
                 if blocking_type == "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE":
                     return (
                         "Turn paused: a spy needs an escape route. Ask the user to pick "
-                        "it in the game UI, then call end_turn again."
+                        "it in the game UI, or call choose_spy_escape_route(route=...), "
+                        "then call end_turn again."
                     )
 
                 # --- Unrecognized blocker → always hard ---

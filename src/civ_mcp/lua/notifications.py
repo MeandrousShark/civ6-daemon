@@ -312,5 +312,5 @@ BLOCKING_TOOL_MAP: dict[str, str] = {
     "ENDTURN_BLOCKING_CONSIDER_RAZE_CITY": "Use city_action(city_id=..., action='keep') or 'raze'/'liberate'",
     "ENDTURN_BLOCKING_CONSIDER_DISLOYAL_CITY": "Use city_action(city_id=..., action='keep') or 'reject'",
     "ENDTURN_BLOCKING_GIVE_INFLUENCE_TOKEN": "Use get_city_states() then send_envoy(player_id=...)",
-    "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE": "Ask the user to pick the spy's escape route in the game UI",
+    "ENDTURN_BLOCKING_SPY_CHOOSE_ESCAPE_ROUTE": "Ask the user to pick the spy's escape route in the game UI, or use choose_spy_escape_route(route=...)",
 }

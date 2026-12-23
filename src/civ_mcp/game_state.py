@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from civ_mcp import lua as lq
+from civ_mcp import spy_escape
 from civ_mcp.lua import spy_sources
 from civ_mcp.lua.cities import build_floodplain_guard, parse_floodplain_guard
 from civ_mcp.lua.diplomacy import (
@@ -348,6 +349,9 @@ class GameState:
         if result.startswith("SPY_MISSION|"):
             return result + note
         return result
+
+    async def choose_spy_escape_route(self, route: str) -> str:
+        return await spy_escape.choose_escape_route(self.conn, route)
 
     async def _stale_spy_error(self, unit_index: int) -> str:
         """Explain a spy id that no longer resolves, by name when we saw it before."""

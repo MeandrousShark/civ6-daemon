@@ -163,8 +163,14 @@ from civ_mcp.lua.economy import (  # noqa: F401
     parse_trade_routes_response,
 )
 from civ_mcp.lua.espionage import (  # noqa: F401
+    ESCAPE_POPUP_STATE,
+    ESCAPE_ROUTE_BUTTONS,
+    build_escape_popup_open,
+    build_escape_popup_probe,
+    build_escape_route_press,
     build_get_spies_query,
     build_spy_capacity_query,
+    parse_escape_popup,
     parse_spy_capacity,
     build_spy_mission,
     build_spy_travel,
