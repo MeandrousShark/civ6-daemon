@@ -1742,13 +1742,16 @@ async def set_policies(ctx: Context, assignments: str) -> str:
 
 @mcp.tool()
 async def respond_to_diplomacy(
-    ctx: Context, other_player_id: int, response: str
+    ctx: Context, other_player_id: int, response: str, confirm_war: bool = False
 ) -> str:
     """Respond to a pending diplomacy encounter.
 
     Args:
         other_player_id: The player ID of the other civilization (from get_pending_diplomacy)
         response: "POSITIVE" (friendly) or "NEGATIVE" (dismissive)
+        confirm_war: Default False. A NEGATIVE to an AI's unanswered
+            WARNING_TOO_MANY_TROOPS_NEAR_ME opener this turn declares a surprise
+            war, so it is refused (Error: WOULD_DECLARE_WAR). True sends it anyway.
 
     First meetings typically have 2-3 rounds. The tool automatically detects
     and closes goodbye-phase sessions (where dialogue text stops changing).
@@ -1758,8 +1761,12 @@ async def respond_to_diplomacy(
     return await _logged(
         ctx,
         "respond_to_diplomacy",
-        {"other_player_id": other_player_id, "response": response},
-        lambda: gs.diplomacy_respond(other_player_id, response),
+        {
+            "other_player_id": other_player_id,
+            "response": response,
+            "confirm_war": confirm_war,
+        },
+        lambda: gs.diplomacy_respond(other_player_id, response, confirm_war),
     )
 
 

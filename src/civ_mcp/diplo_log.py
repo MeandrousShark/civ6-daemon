@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,6 +52,31 @@ class PendingStatement:
     statement: str
     subtype: str
     response: str
+
+
+@dataclass(frozen=True)
+class LogRow:
+    turn: int
+    frm: int
+    to: int
+    initiator: int
+    statement: str
+    subtype: str
+    response: str
+    message: str
+
+
+def _rows(text: str) -> Iterator[LogRow]:
+    """Parsed rows in file order; the header and malformed lines are skipped."""
+    for line in text.splitlines():
+        parts = [p.strip() for p in line.split(",", 7)]
+        if len(parts) < 8:
+            continue
+        try:
+            turn, frm, to, initiator = (int(p) for p in parts[:4])
+        except ValueError:
+            continue
+        yield LogRow(turn, frm, to, initiator, parts[4], parts[5], parts[6], parts[7])
 
 
 def candidate_log_paths(
@@ -131,28 +157,20 @@ def unprocessed_requests(text: str, me: int, turn: int) -> list[QueuedRequest]:
     """
     requested: set[tuple[int, str]] = set()
     pending: dict[tuple[int, str], QueuedRequest] = {}
-    for line in text.splitlines():
-        parts = [p.strip() for p in line.split(",", 7)]
-        if len(parts) < 8:
+    for row in _rows(text):
+        if row.to != me or row.frm == me:
             continue
-        try:
-            row_turn, frm, to, initiator = (int(p) for p in parts[:4])
-        except ValueError:
-            continue
-        statement, response, message = parts[4], parts[6], parts[7]
-        if to != me or frm == me:
-            continue
-        key = (frm, statement)
-        if message == _REQUEST_B:
+        key = (row.frm, row.statement)
+        if row.message == _REQUEST_B:
             requested.add(key)
         elif (
-            message == _PENDING
-            and initiator == frm
-            and response == "INITIAL"
+            row.message == _PENDING
+            and row.initiator == row.frm
+            and row.response == "INITIAL"
             and key in requested
         ):
-            pending.setdefault(key, QueuedRequest(row_turn, frm, statement))
-        elif message == _PROCESSING and initiator == frm:
+            pending.setdefault(key, QueuedRequest(row.turn, row.frm, row.statement))
+        elif row.message == _PROCESSING and row.initiator == row.frm:
             pending.pop(key, None)
             requested.discard(key)
     return [r for r in pending.values() if r.turn == turn]
@@ -172,23 +190,23 @@ def pending_ai_statements(text: str, me: int, turn: int) -> list[PendingStatemen
     we send and rows between two AIs are skipped.
     """
     waiting: dict[tuple, int] = {}
-    for line in text.splitlines():
-        parts = [p.strip() for p in line.split(",", 7)]
-        if len(parts) < 8:
-            continue
-        try:
-            row_turn, frm, to, initiator = (int(p) for p in parts[:4])
-        except ValueError:
-            continue
+    for row in _rows(text):
         # Replies to an exchange we started (initiator = us); statements an AI
         # opened toward us wait for our answer by design.
-        if to != me or frm == me or initiator != me:
+        if row.to != me or row.frm == me or row.initiator != me:
             continue
-        statement, subtype, response, message = parts[4], parts[5], parts[6], parts[7]
-        key = (row_turn, frm, to, initiator, statement, subtype, response)
-        if message == _PENDING and response != "INITIAL":
+        key = (
+            row.turn,
+            row.frm,
+            row.to,
+            row.initiator,
+            row.statement,
+            row.subtype,
+            row.response,
+        )
+        if row.message == _PENDING and row.response != "INITIAL":
             waiting[key] = waiting.get(key, 0) + 1
-        elif message == _PROCESSING and waiting.get(key):
+        elif row.message == _PROCESSING and waiting.get(key):
             waiting[key] -= 1
     return [
         PendingStatement(key[0], key[1], key[4], key[5], key[6])
@@ -196,6 +214,32 @@ def pending_ai_statements(text: str, me: int, turn: int) -> list[PendingStatemen
         for _ in range(count)
         if key[0] == turn
     ]
+
+
+def latest_unanswered_opener(text: str, me: int, player: int, turn: int) -> str | None:
+    """The newest AI opener toward ``me`` on ``turn`` if we have not answered it.
+
+    An opener is an INITIAL row from ``player`` to us. A row of ours with the
+    same statement type and a real response, after that opener, answers it.
+    Returns the opener's statement type, or None when there is no opener or
+    the newest one was answered.
+    """
+    latest: str | None = None
+    answered = False
+    for row in _rows(text):
+        if row.turn != turn:
+            continue
+        if row.frm == player and row.to == me and row.response == "INITIAL":
+            latest, answered = row.statement, False
+        elif (
+            latest is not None
+            and row.frm == me
+            and row.to == player
+            and row.statement == latest
+            and row.response != "INITIAL"
+        ):
+            answered = True
+    return None if answered else latest
 
 
 def describe_pending(rows: list[PendingStatement]) -> str:
@@ -255,6 +299,10 @@ class DiplomacyLogWatch:
             log.debug("Diplomacy log unreadable", exc_info=True)
             return None
         return data.decode("utf-8", errors="replace")
+
+    def tail_text(self) -> str | None:
+        """The log's tail whatever the mark; None when it can't be read."""
+        return self._new_text(whole=True)
 
     def unprocessed_requests(self, me: int, turn: int) -> list[QueuedRequest]:
         """Queued AI requests seen since ``mark``; [] when the log can't be read."""

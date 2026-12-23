@@ -32,7 +32,12 @@ from civ_mcp.lua.diplomacy import (
 )
 from civ_mcp.city_ref import as_city_id, resolve_city_in, resolve_city_ref
 from civ_mcp.connection import GameConnection
-from civ_mcp.diplo_log import DiplomacyLogWatch, PendingStatement, describe_pending
+from civ_mcp.diplo_log import (
+    DiplomacyLogWatch,
+    PendingStatement,
+    describe_pending,
+    latest_unanswered_opener,
+)
 from civ_mcp.run_id import safe_filename_part
 from civ_mcp.unit_fate import (
     hostile_near,
@@ -1824,7 +1829,53 @@ class GameState:
         lines = await self.conn.execute_write(lua)
         return lq.parse_diplomacy_sessions(lines)
 
-    async def diplomacy_respond(self, other_player_id: int, response: str) -> str:
+    async def diplomacy_respond(
+        self, other_player_id: int, response: str, confirm_war: bool = False
+    ) -> str:
+        note = ""
+        if response.upper() == "NEGATIVE" and not confirm_war:
+            refusal, note = await self._negative_war_check(other_player_id)
+            if refusal:
+                return refusal
+        result = await self._send_diplomacy_response(other_player_id, response)
+        return result + note
+
+    async def _negative_war_check(self, other_player_id: int) -> tuple[str, str]:
+        """Check whether a NEGATIVE to ``other_player_id`` would declare a war.
+
+        Returns (refusal, note). The refusal is set when the AI's newest opener
+        toward us this turn is WARNING_TOO_MANY_TROOPS_NEAR_ME and we have not
+        answered it. The note is set when the log or the turn can't be read;
+        the reply then goes out as before.
+        """
+        try:
+            check = lq.parse_diplo_queue_check(
+                await self.conn.execute_write(lq.build_diplo_queue_check())
+            )
+            text = self._diplo_log.tail_text()
+        except Exception:
+            log.debug("Surprise war check failed", exc_info=True)
+            check, text = None, None
+        if check is None or check.turn < 1 or text is None:
+            return "", _UNCHECKED_NOTE
+        opener = latest_unanswered_opener(
+            text, check.player, other_player_id, check.turn
+        )
+        if opener != _TROOPS_WARNING:
+            return "", ""
+        refusal = (
+            f"Error: WOULD_DECLARE_WAR|NEGATIVE to player {other_player_id}'s "
+            f"{_TROOPS_WARNING} on turn {check.turn} declares a surprise war "
+            "(150 grievances). Either declare a cheaper war first (get_war_options "
+            "shows the costs), or answer POSITIVE and move units away from the "
+            "border. To send NEGATIVE anyway, call respond_to_diplomacy with "
+            "confirm_war=True."
+        )
+        return refusal, ""
+
+    async def _send_diplomacy_response(
+        self, other_player_id: int, response: str
+    ) -> str:
         # Capture dialogue text BEFORE response to detect goodbye phase
         pre_sessions = await self.get_diplomacy_sessions()
         pre_text = ""
@@ -4053,6 +4104,11 @@ _SESSION_RECLOSE_S = 1.5
 _SESSION_WAIT_S = 3.0
 _QUEUE_SETTLE_POLLS = 6
 _QUEUE_SETTLE_S = 0.4
+_TROOPS_WARNING = "WARNING_TOO_MANY_TROOPS_NEAR_ME"
+_UNCHECKED_NOTE = (
+    "\nNote: statement type not checked "
+    "(DiplomacyManager.csv or the turn was unreadable)."
+)
 
 _DAV_WARN_PREFIXES = (
     "SESSION_CHECK_FAILED",
