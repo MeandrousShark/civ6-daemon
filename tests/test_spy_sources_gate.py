@@ -38,6 +38,12 @@ def test_offensive_mission_refused_when_no_sources_are_active() -> None:
     assert conn.mission_calls() == []
 
 
+def test_fabricate_scandal_launches_without_sources() -> None:
+    conn = _Conn(["SOURCES|OK|0|La Venta"])
+    assert _run(conn, "FABRICATE_SCANDAL") == "SPY_MISSION|launched"
+    assert len(conn.mission_calls()) == 1
+
+
 def test_offensive_mission_launches_when_sources_are_active() -> None:
     conn = _Conn(["SOURCES|OK|4|Gaul"])
     assert _run(conn, "SIPHON_FUNDS") == "SPY_MISSION|launched"

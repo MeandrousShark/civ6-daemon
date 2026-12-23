@@ -13,8 +13,9 @@ from civ_mcp.lua._helpers import SENTINEL
 
 # Missions that don't depend on a Gain Sources boost in the target city. LISTENING_POST has
 # no Offensive flag in the game data; the other unflagged missions are still gated.
+# FABRICATE_SCANDAL only targets city-states, where the game doesn't offer GAIN_SOURCES.
 NO_SOURCES_NEEDED = frozenset(
-    {"TRAVEL", "COUNTERSPY", "GAIN_SOURCES", "LISTENING_POST"}
+    {"TRAVEL", "COUNTERSPY", "GAIN_SOURCES", "LISTENING_POST", "FABRICATE_SCANDAL"}
 )
 
 
