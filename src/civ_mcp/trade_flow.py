@@ -52,6 +52,11 @@ WRAP_PENDING_POLLS = 15
 QUEUE_SETTLE_POLLS = 6
 QUEUE_SETTLE_S = 0.4
 ALLIANCE_SETTLE_S = 1.0  # the state read can land before the game settles
+PEACE_SETTLE_S = 1.0  # same for the war-state re-read after a peace proposal
+TRADE_COUNTER_HINT = "Send the trade again with these terms to take it."
+PEACE_COUNTER_HINT = (
+    "No peace was made. Check the diplomacy screen before proposing peace again."
+)
 UNANSWERED_NOTE = (
     "The AI did not answer in time, but the state re-read shows the alliance formed."
 )
@@ -342,6 +347,7 @@ class ForeignSessionError(TradeFlowError):
 class _Flow:
     session_id: int | None = None
     skip_cleanup: bool = False
+    name: str = ""
 
 
 async def _open_session(
@@ -703,7 +709,9 @@ async def _send_step(gs: GameState, build: Callable[[], str], what: str) -> list
     )
 
 
-def _counter_result(name: str, lines: list[str]) -> str:
+def _counter_result(
+    name: str, lines: list[str], hint: str = TRADE_COUNTER_HINT
+) -> str:
     we_give = [line.split("|", 1)[1] for line in lines if line.startswith("WEGIVE|")]
     they_give = [
         line.split("|", 1)[1] for line in lines if line.startswith("THEYGIVE|")
@@ -717,7 +725,7 @@ def _counter_result(name: str, lines: list[str]) -> str:
         )
     return (
         f"COUNTER|{name} did not accept the proposal as made and countered; nothing "
-        f"was accepted.{terms}\nSend the trade again with these terms to take it."
+        f"was accepted.{terms}\n{hint}"
     )
 
 
@@ -729,6 +737,7 @@ async def _accept_answer(
     before: TradeSnapshot | None,
     built: list[str],
     accept: bool = True,
+    counter_hint: str = TRADE_COUNTER_HINT,
 ) -> str | None:
     """Accept the AI's answer (the deal screen's Accept) only if it is our deal.
 
@@ -763,11 +772,11 @@ async def _accept_answer(
             "accept; nothing was accepted and the new session was left alone"
         )
     if any(line.startswith("TERMS_DIFFER|") for line in accept_lines):
-        return _counter_result(name, accept_lines)
+        return _counter_result(name, accept_lines, counter_hint)
     if any(line == "NO_INCOMING" for line in accept_lines):
         # The only reply that means "nothing to accept". An ADJUSTED answer with
         # nothing readable is still a counter, never an error or a proposal.
-        return None if accept else _counter_result(name, [])
+        return None if accept else _counter_result(name, [], counter_hint)
     if not any(line.startswith("ACCEPT_SENT|") for line in accept_lines):
         # Empty output (a timed-out read) or anything unrecognized: the state is
         # unknown, so nothing further is proposed or accepted.
@@ -1063,3 +1072,157 @@ async def _alliance_outcome(
             "diplomacy screen before proposing again"
         )
     return outcome + (f"\n{note}" if note else "")
+
+
+UNANSWERED_PEACE_NOTE = (
+    "The AI did not answer in time, but the state re-read shows peace."
+)
+
+
+async def propose_peace(gs: GameState, player: int) -> str:
+    """Propose white peace in paced steps, after the checks (build_propose_peace_check).
+
+    The session is closed only once the AI's answer is processed. Returns
+    ACCEPTED| or REJECTED| from the diplomatic state re-read, or Error: ... ,
+    with any cleanup warning appended.
+    """
+    flow = _Flow()
+    verdict, error = "", ""
+    try:
+        verdict = await _peace(gs, player, flow)
+    except ForeignSessionError as e:
+        flow.skip_cleanup = True
+        return f"Error: {e}"
+    except _Unanswered as e:
+        error = f"Error: {e}"
+        verdict = "UNANSWERED"
+    except TradeFlowError as e:
+        error = f"Error: {e}"
+    finally:
+        warning = (
+            ""
+            if flow.skip_cleanup
+            else await _wrap_up(gs, player, close_view=True, session_id=flow.session_id)
+        )
+    if error and verdict != "UNANSWERED":
+        return error + warning
+    name = flow.name
+    at_peace = await _at_peace(gs, player)
+    if verdict == "UNANSWERED":
+        if at_peace:
+            return (
+                f"ACCEPTED|Peace established with {name}\n"
+                f"{UNANSWERED_PEACE_NOTE}{warning}"
+            )
+        return error + warning
+    if at_peace:
+        return f"ACCEPTED|Peace established with {name}{warning}"
+    if verdict == "ACCEPTED":
+        return (
+            f"Error: {name} accepted the peace proposal, but the state re-read does "
+            "not show peace yet; check get_diplomacy before proposing again" + warning
+        )
+    return f"REJECTED|{name} rejected your peace offer{warning}"
+
+
+def _raise_on_peace_refusal(lines: list[str]) -> None:
+    """The send chunk sends nothing unless the deal is exactly our peace agreement."""
+    extra = [ln.split("|", 1)[1] for ln in lines if ln.startswith("EXTRA|")]
+    if extra:
+        raise TradeFlowError(
+            "the deal held items other than the white peace agreement ("
+            + ", ".join(extra)
+            + "); nothing was sent"
+        )
+    if "NO_PEACE_ITEM" in lines:
+        raise TradeFlowError(
+            "the game did not add the white peace agreement to the deal; "
+            "nothing was sent"
+        )
+
+
+def _counter_error(name: str, answer: str | None) -> TradeFlowError:
+    """The AI's counter as an Error, listing its terms when they were readable."""
+    if answer is not None and answer.startswith("COUNTER|"):
+        return TradeFlowError(answer.split("|", 1)[1])
+    return TradeFlowError(f"{name} countered the peace proposal; nothing was accepted")
+
+
+async def _peace(gs: GameState, player: int, flow: _Flow) -> str:
+    """Steps 1 to 6 of the peace proposal. Returns ACCEPTED, REJECTED or FAILED.
+
+    The proposal is a MAKE_DEAL deal holding the locked white-peace agreement,
+    as the game's own peace button sends it. Our acceptance is sent only for
+    the AI's acceptance, and only for the deal as built. A counter is never
+    accepted: it is raised as an Error that lists its terms. Raises _Unanswered
+    when no answer is processed in time.
+    """
+    name = await _open_session(gs, player, flow, what="peace")
+    flow.name = name
+    session_id = flow.session_id
+    assert session_id is not None
+    lines = await _send_step(
+        gs,
+        lambda: lq.build_peace_propose(player, session_id),
+        "the peace proposal",
+    )
+    _raise_on_peace_refusal(lines)
+    sent = lq.parse_sent(lines)
+    if sent is None:
+        raise TradeFlowError("the peace proposal was not sent")
+    built = lq.parse_terms(lines)
+    if not built:
+        raise TradeFlowError(
+            "the game did not report the peace deal it built; nothing was accepted"
+        )
+    sent_raw, sent_seq = sent
+    poll, verdict = await _poll_events(
+        gs,
+        player,
+        sent_seq,
+        lambda evs: classify_response(evs, player, sent_raw, session_id),
+        ANSWER_POLLS,
+    )
+    if verdict is None:
+        acts = incoming_deal_acts(poll.events, player, session_id)
+        extra = f" (the game's incoming-deal event said {acts[-1]})" if acts else ""
+        raise _Unanswered(
+            f"{name} did not answer the peace proposal in time{extra}; "
+            "the peace was not confirmed"
+        )
+    if verdict == "ADJUSTED":
+        answer = await _accept_answer(
+            gs,
+            player,
+            session_id,
+            name,
+            None,
+            built,
+            accept=False,
+            counter_hint=PEACE_COUNTER_HINT,
+        )
+        raise _counter_error(name, answer)
+    if verdict == "ACCEPTED":
+        answer = await _accept_answer(
+            gs,
+            player,
+            session_id,
+            name,
+            None,
+            built,
+            counter_hint=PEACE_COUNTER_HINT,
+        )
+        if answer is not None and answer.startswith("COUNTER|"):
+            raise _counter_error(name, answer)
+    return verdict
+
+
+async def _at_peace(gs: GameState, player: int) -> bool:
+    """One war-state read after the settle wait: True when we are at peace."""
+    await asyncio.sleep(PEACE_SETTLE_S)
+    try:
+        lines = await gs.conn.execute_write(lq.build_check_war_state(player))
+    except Exception:
+        log.debug("Peace state re-read failed", exc_info=True)
+        return False
+    return any("AT_PEACE" in ln for ln in lines)

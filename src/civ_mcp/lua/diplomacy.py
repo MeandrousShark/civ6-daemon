@@ -1116,12 +1116,11 @@ print("{SENTINEL}")
 """
 
 
-def build_propose_peace(other_player_id: int) -> str:
-    """Propose white peace to a civilization we're at war with (InGame context).
+def build_propose_peace_check(other_player_id: int) -> str:
+    """Check that a white peace proposal may be sent; sends nothing (InGame context).
 
-    Session type is "MAKE_PEACE" (not "PROPOSE_PEACE_DEAL" which silently fails).
-    After sending the deal, close the session with NEGATIVE+CloseSession loop.
-    The caller then closes the diplomacy screen with build_close_diplomacy_view.
+    The first step of ``trade_flow.propose_peace``: prints ``OK:CHECKED`` when
+    every check passes, otherwise the ERR: line.
     """
     return f"""
 local me = Game.GetLocalPlayer()
@@ -1130,14 +1129,7 @@ local pDiplo = Players[me]:GetDiplomacy()
 if not pDiplo:IsAtWarWith(target) then {_bail("ERR:NOT_AT_WAR|Not at war with player " + str(other_player_id))} end
 local canPeace = pDiplo:CanMakePeaceWith(target)
 if not canPeace then {_bail("ERR:CANNOT_MAKE_PEACE|10-turn war cooldown or other restriction")} end
-local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription())
-DiplomacyManager.RequestSession(me, target, "MAKE_PEACE")
-local sid = DiplomacyManager.FindOpenSessionID(me, target)
-if not sid or sid < 0 then {_bail("ERR:NO_SESSION|Failed to open peace deal session")} end
-DealManager.ClearWorkingDeal(DealDirection.OUTGOING, me, target)
-DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, me, target)
-{_lua_close_diplo_session()}
-print("OK:PROPOSED|" .. name)
+print("OK:CHECKED")
 print("{SENTINEL}")
 """
 

@@ -275,6 +275,8 @@ class CityInfo:
     pillaged_districts: list[str] = field(default_factory=list)
     pillaged_buildings: list[str] = field(default_factory=list)
     districts: list[str] = field(default_factory=list)
+    # Subset of districts still being built, e.g. DISTRICT_CAMPUS@59,15
+    incomplete_districts: list[str] = field(default_factory=list)
     loyalty: float = 100.0
     loyalty_max: float = 100.0
     loyalty_per_turn: float = 0.0
@@ -505,6 +507,10 @@ class CitySnapshot:
     loyalty_per_turn: float = 0.0
     x: int = -1
     y: int = -1
+    # Built buildings and districts that are not pillaged, by type name
+    intact: frozenset[str] = frozenset()
+    # Buildings and districts the city has but that are pillaged
+    pillaged: frozenset[str] = frozenset()
 
 
 @dataclass

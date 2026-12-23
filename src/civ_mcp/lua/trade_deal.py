@@ -801,6 +801,55 @@ print("{SENTINEL}")
 """
 
 
+def build_peace_propose(other_player_id: int, session_id: int | None = None) -> str:
+    """Step 3 (peace): add the locked white-peace agreement and send it (InGame).
+
+    The deal is the one the game's own peace button sends: our MAKE_PEACE
+    agreement, locked, then Validate, which may add the AI's mirrored one. Any
+    other item, or no agreement from us, prints ``EXTRA|key`` or ``NO_PEACE_ITEM``
+    and nothing is sent. Our own session and the pending-deal guard apply as for
+    the alliance (ERR:SESSION_CHANGED or PENDING_DEAL, nothing sent). Prints
+    ``TERMS|keys`` (the deal as built, read back before sending) and
+    ``SENT|action|seq``.
+    """
+    expect = "nil" if session_id is None else str(lua_int(session_id, "session id"))
+    return f"""
+local me = Game.GetLocalPlayer()
+local target = {lua_int(other_player_id, "player id")}
+{_LUA_TERM_KEY}
+local sid = DiplomacyManager.FindOpenSessionID(me, target)
+if not sid or sid < 0 then {_bail("ERR:NO_SESSION|No open session with that player")} end
+{_LUA_OWN_SESSION}if not ownSession or ({expect} and sid ~= {expect}) then {_bail("ERR:SESSION_CHANGED|The open session is not the one we opened (replaced, or not started by us); nothing was sent and it was left alone")} end
+local pendingDeal = false
+pcall(function() pendingDeal = DealManager.HasPendingDeal(me, target) end)
+if pendingDeal then print("PENDING_DEAL") print("{SENTINEL}") return end
+DealManager.ClearWorkingDeal(DealDirection.OUTGOING, me, target)
+local deal = DealManager.GetWorkingDeal(DealDirection.OUTGOING, me, target)
+if not deal then {_bail("ERR:NO_DEAL_OBJECT|Failed to get working deal")} end
+local ours = deal:AddItemOfType(DealItemTypes.AGREEMENTS, me)
+if ours then ours:SetSubType(DealAgreementTypes.MAKE_PEACE) ours:SetLocked(true) end
+local validated = pcall(function() deal:Validate() end)
+if not validated then {_bail("ERR:VALIDATE_FAILED|The game could not validate the peace deal; nothing was sent")} end
+local ks, extra, mine, theirsSeen = {{}}, {{}}, 0, false
+for item in deal:Items() do
+    ks[#ks + 1] = termKey(item)
+    local fromID = item:GetFromPlayerID()
+    local isPeace = item:GetType() == DealItemTypes.AGREEMENTS and item:GetSubType() == DealAgreementTypes.MAKE_PEACE
+    if isPeace and fromID == me and mine == 0 then mine = 1
+    elseif isPeace and fromID == target and not theirsSeen then theirsSeen = true
+    else extra[#extra + 1] = termKey(item) end
+end
+print("TERMS|" .. table.concat(ks, ";"))
+if mine ~= 1 then print("NO_PEACE_ITEM") end
+for _, key in ipairs(extra) do print("EXTRA|" .. key) end
+if mine ~= 1 or #extra > 0 then print("{SENTINEL}") return end
+local sentSeq = __civmcp_dipl_seq or 0
+DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, me, target)
+print("SENT|" .. tostring(DealProposalAction.PROPOSED) .. "|" .. sentSeq)
+print("{SENTINEL}")
+"""
+
+
 def build_trade_diag(other_player_id: int) -> str:
     """Read-only state of a trade whose AI reply is stuck: ``DIAG|...`` one line."""
     return f"""

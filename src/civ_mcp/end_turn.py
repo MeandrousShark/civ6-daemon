@@ -1698,7 +1698,9 @@ async def execute_end_turn(gs: GameState) -> str:
     carried: list[lq.TurnEvent] = []
     if stale_from is not None and stale_snap is not None and snap_before is not None:
         if snap_before is not stale_snap:
-            carried = gs._diff_snapshots(stale_snap, snap_before)
+            carried = gs._diff_snapshots(
+                stale_snap, snap_before, None, gs._production_touched
+            )
             gs._last_snapshot = snap_before
     # Last good fallout scan; the post-turn scan is compared against it.
     nuke_base = getattr(gs, "_nuke_baseline", None)
@@ -2162,7 +2164,11 @@ async def execute_end_turn(gs: GameState) -> str:
     except Exception:
         log.debug("Threat scan failed", exc_info=True)
     if snap_before and snap_after:
-        events = gs._diff_snapshots(snap_before, snap_after, scanned_threats)
+        events = gs._diff_snapshots(
+            snap_before, snap_after, scanned_threats, gs._production_touched
+        )
+    # The turn's production changes are used up once its diff has run
+    gs._production_touched = set()
 
     # Query active notifications
     notifications: list[lq.GameNotification] = []

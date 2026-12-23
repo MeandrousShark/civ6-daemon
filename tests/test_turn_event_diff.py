@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import civ_mcp.lua as lq
-from civ_mcp.game_state import GameState
+from civ_mcp.game_state import GameState, _intact_items
 
 
 def _unit(uid: int, name: str, utype: str, charges: int = 0) -> lq.UnitInfo:
@@ -204,3 +204,221 @@ def test_missionary_with_charges_left_is_still_reported_killed() -> None:
     before = _snap(_unit(1, "Missionary", "UNIT_MISSIONARY", charges=3))
     events = GameState._diff_snapshots(before, _snap())
     assert events[0].priority == 1 and "was killed" in events[0].message
+
+
+def _built(
+    cid: int,
+    name: str,
+    building: str,
+    intact: tuple[str, ...] = (),
+    pillaged: tuple[str, ...] = (),
+) -> lq.CitySnapshot:
+    return lq.CitySnapshot(
+        city_id=cid,
+        name=name,
+        population=1,
+        currently_building=building,
+        x=59,
+        y=15,
+        intact=frozenset(intact),
+        pillaged=frozenset(pillaged),
+    )
+
+
+def _info(**kw) -> lq.CityInfo:
+    base = dict(
+        city_id=7,
+        name="Stirling",
+        x=59,
+        y=15,
+        population=3,
+        food=0.0,
+        production=0.0,
+        gold=0.0,
+        science=0.0,
+        culture=0.0,
+        faith=0.0,
+        housing=0.0,
+        amenities=0,
+        turns_to_grow=0,
+    )
+    base.update(kw)
+    return lq.CityInfo(**base)
+
+
+def _city_messages(before: lq.TurnSnapshot, after: lq.TurnSnapshot) -> list[str]:
+    events = GameState._diff_snapshots(before, after)
+    return [e.message for e in events if e.category == "city"]
+
+
+def test_mid_turn_swap_without_a_completion_is_not_finished() -> None:
+    # Gov Science at turn start, switched to a Factory repair; nothing completed
+    before = _snap(cities=(_built(7, "Stirling", "BUILDING_GOV_SCIENCE"),))
+    after = _snap(cities=(_built(7, "Stirling", "BUILDING_FACTORY"),))
+    assert _city_messages(before, after) == []
+
+
+def test_idle_city_given_a_unit_is_not_finished_nothing() -> None:
+    before = _snap(cities=(_built(8, "Edinburgh", "nothing"),))
+    after = _snap(cities=(_built(8, "Edinburgh", "UNIT_BUILDER"),))
+    assert _city_messages(before, after) == []
+
+
+def test_completed_building_with_an_empty_queue_says_now_nothing() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "BUILDING_GRANARY"),))
+    after = _snap(cities=(_built(7, "Stirling", "nothing", ("BUILDING_GRANARY",)),))
+    assert _city_messages(before, after) == [
+        "Stirling finished building BUILDING_GRANARY. Now: nothing."
+    ]
+
+
+def test_completed_building_names_the_next_item() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "BUILDING_GRANARY"),))
+    after = _snap(
+        cities=(_built(7, "Stirling", "BUILDING_LIBRARY", ("BUILDING_GRANARY",)),)
+    )
+    assert _city_messages(before, after) == [
+        "Stirling finished building BUILDING_GRANARY. Now: BUILDING_LIBRARY."
+    ]
+
+
+def test_pillaged_repair_switched_and_finished_mid_turn_is_repaired() -> None:
+    # The Factory was pillaged at turn start; the repair finished after a swap
+    before = _snap(
+        cities=(
+            _built(
+                7,
+                "Stirling",
+                "BUILDING_GOV_SCIENCE",
+                pillaged=("BUILDING_FACTORY",),
+            ),
+        )
+    )
+    after = _snap(cities=(_built(7, "Stirling", "nothing", ("BUILDING_FACTORY",)),))
+    assert _city_messages(before, after) == [
+        "Stirling repaired BUILDING_FACTORY. Now: nothing."
+    ]
+
+
+def test_a_new_building_is_finished_not_repaired() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "BUILDING_FACTORY"),))
+    after = _snap(cities=(_built(7, "Stirling", "nothing", ("BUILDING_FACTORY",)),))
+    assert _city_messages(before, after) == [
+        "Stirling finished building BUILDING_FACTORY. Now: nothing."
+    ]
+
+
+def test_a_placed_district_is_reported_once_it_is_finished() -> None:
+    placed = _info(
+        districts=["DISTRICT_CAMPUS@59,15"],
+        incomplete_districts=["DISTRICT_CAMPUS@59,15"],
+    )
+    done = _info(districts=["DISTRICT_CAMPUS@59,15"])
+    before = _snap(
+        cities=(
+            _built(7, "Stirling", "DISTRICT_CAMPUS", tuple(_intact_items(placed))),
+        )
+    )
+    still = _snap(
+        cities=(
+            _built(7, "Stirling", "DISTRICT_CAMPUS", tuple(_intact_items(placed))),
+        )
+    )
+    assert _city_messages(before, still) == []
+    finished = _snap(
+        cities=(_built(7, "Stirling", "nothing", tuple(_intact_items(done))),)
+    )
+    assert _city_messages(still, finished) == [
+        "Stirling finished building DISTRICT_CAMPUS. Now: nothing."
+    ]
+
+
+def test_a_district_placed_mid_turn_is_not_reported() -> None:
+    placed = _info(
+        districts=["DISTRICT_CAMPUS@59,15"],
+        incomplete_districts=["DISTRICT_CAMPUS@59,15"],
+    )
+    before = _snap(cities=(_built(7, "Stirling", "nothing"),))
+    after = _snap(
+        cities=(_built(7, "Stirling", "DISTRICT_CAMPUS", tuple(_intact_items(placed))),)
+    )
+    assert _city_messages(before, after) == []
+
+
+def test_a_project_swapped_by_us_this_turn_is_not_reported() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "PROJECT_LAUNCH_EARTH_SATELLITE"),))
+    after = _snap(cities=(_built(7, "Stirling", "BUILDING_FACTORY"),))
+    events = GameState._diff_snapshots(before, after, None, {7})
+    assert [e.message for e in events if e.category == "city"] == []
+
+
+def test_finished_district_is_reported() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "DISTRICT_CAMPUS"),))
+    after = _snap(cities=(_built(7, "Stirling", "nothing", ("DISTRICT_CAMPUS",)),))
+    assert _city_messages(before, after) == [
+        "Stirling finished building DISTRICT_CAMPUS. Now: nothing."
+    ]
+
+
+def test_finished_project_is_still_reported_from_the_queue() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "PROJECT_LAUNCH_EARTH_SATELLITE"),))
+    after = _snap(cities=(_built(7, "Stirling", "nothing"),))
+    assert _city_messages(before, after) == [
+        "Stirling finished building PROJECT_LAUNCH_EARTH_SATELLITE. Now: nothing."
+    ]
+
+
+def test_corrupted_queue_after_a_completion_says_so() -> None:
+    before = _snap(cities=(_built(7, "Stirling", "BUILDING_GRANARY"),))
+    after = _snap(
+        cities=(_built(7, "Stirling", "CORRUPTED_QUEUE", ("BUILDING_GRANARY",)),)
+    )
+    assert _city_messages(before, after) == [
+        "Stirling finished building BUILDING_GRANARY. "
+        "Now: nothing (queue invalidated - set new production)."
+    ]
+
+
+def test_completed_unit_is_reported_only_as_a_new_unit() -> None:
+    before = _snap(cities=(_built(8, "Edinburgh", "UNIT_BUILDER"),))
+    after = _snap(
+        _unit(9, "Builder", "UNIT_BUILDER"),
+        cities=(_built(8, "Edinburgh", "nothing"),),
+    )
+    events = GameState._diff_snapshots(before, after)
+    assert [e.message for e in events] == [
+        "New unit: Builder (UNIT_BUILDER) at (59,15)."
+    ]
+
+
+def test_a_placed_district_and_a_wonder_district_are_not_intact() -> None:
+    city = _info(
+        buildings=["PYRAMIDS"],
+        districts=["DISTRICT_CAMPUS@59,15", "DISTRICT_WONDER@59,15"],
+        incomplete_districts=["DISTRICT_CAMPUS@59,15"],
+    )
+    assert _intact_items(city) == {"BUILDING_PYRAMIDS"}
+
+
+def test_intact_items_skip_pillaged_and_strip_district_coordinates() -> None:
+    city = lq.CityInfo(
+        city_id=7,
+        name="Stirling",
+        x=59,
+        y=15,
+        population=3,
+        food=0.0,
+        production=0.0,
+        gold=0.0,
+        science=0.0,
+        culture=0.0,
+        faith=0.0,
+        housing=0.0,
+        amenities=0,
+        turns_to_grow=0,
+        buildings=["GRANARY", "FACTORY"],
+        pillaged_buildings=["BUILDING_FACTORY"],
+        districts=["DISTRICT_CAMPUS@59,15", "DISTRICT_THEATER_SQUARE@60,16"],
+        pillaged_districts=["DISTRICT_THEATER_SQUARE"],
+    )
+    assert _intact_items(city) == {"BUILDING_GRANARY", "DISTRICT_CAMPUS"}

@@ -81,6 +81,8 @@ class GameState:
         self.conn = connection
         self.spatial: SpatialTracker | None = None
         self._last_snapshot: lq.TurnSnapshot | None = None
+        # Cities whose production we set since the last end_turn diff
+        self._production_touched: set[int] = set()
         self._nuke_baseline: dict | None = None  # last valid fallout scan
         self._game_identity: tuple[str, int] | None = None  # (civ_type, seed)
         self._diary_written_turn: int | None = (
@@ -1565,6 +1567,8 @@ class GameState:
         target_y: int | None = None,
     ) -> str:
         itype = item_type.upper()
+        # Recorded before the write: a failed attempt is treated the same way
+        self._production_touched = {*getattr(self, "_production_touched", ()), city_id}
 
         lua = lq.build_produce_item(city_id, item_type, item_name, target_x, target_y)
         lines = await self.conn.execute_write(lua)
@@ -2300,22 +2304,15 @@ class GameState:
             return None
 
     async def propose_peace(self, other_player_id: int) -> str:
-        lua = lq.build_propose_peace(other_player_id)
-        lines = await self.conn.execute_write(lua)
-        result = _action_result(lines)
-        if result.startswith("Error"):
-            return result
-        await self._close_diplomacy_view_after(other_player_id)
-        # War state is async — verify with a second round-trip
-        verify_lines = await self.conn.execute_write(
-            lq.build_check_war_state(other_player_id)
+        from civ_mcp import trade_flow
+
+        # The checks send nothing; only a passing check starts the paced flow.
+        lines = await self.conn.execute_write(
+            lq.build_propose_peace_check(other_player_id)
         )
-        at_peace = any("AT_PEACE" in l for l in verify_lines)
-        name = result.split("|", 1)[1] if "|" in result else f"player {other_player_id}"
-        if at_peace:
-            return f"ACCEPTED|Peace established with {name}"
-        else:
-            return f"REJECTED|{name} rejected your peace offer"
+        if "OK:CHECKED" not in lines:
+            return _action_result(lines)
+        return await trade_flow.propose_peace(self, other_player_id)
 
     async def form_alliance(self, other_player_id: int, alliance_type: str) -> str:
         from civ_mcp import trade_flow
@@ -3478,6 +3475,9 @@ class GameState:
                     loyalty_per_turn=c.loyalty_per_turn,
                     x=c.x,
                     y=c.y,
+                    intact=_intact_items(c),
+                    pillaged=frozenset(c.pillaged_buildings)
+                    | frozenset(c.pillaged_districts),
                 )
                 for c in cities
             },
@@ -3492,6 +3492,7 @@ class GameState:
         before: lq.TurnSnapshot,
         after: lq.TurnSnapshot,
         threats: list[lq.ThreatInfo] | None = None,
+        production_touched: set[int] | frozenset[int] = frozenset(),
     ) -> list[lq.TurnEvent]:
         """Compare two snapshots and generate events."""
         events: list[lq.TurnEvent] = []
@@ -3652,15 +3653,32 @@ class GameState:
                             message=f"{ca.name} grew to population {ca.population}.",
                         )
                     )
+                now = ca.currently_building
+                if now in ("NONE", "nothing"):
+                    now = "nothing"
+                elif now == "CORRUPTED_QUEUE":
+                    now = "nothing (queue invalidated - set new production)"
+                # A queue change alone proves nothing: the player may have swapped
+                # the item. A building or district counts only once it is there.
+                for item in sorted(ca.intact - cb.intact):
+                    if item in cb.pillaged:
+                        verb = "repaired"
+                    else:
+                        verb = "finished building"
+                    events.append(
+                        lq.TurnEvent(
+                            priority=2,
+                            category="city",
+                            message=f"{ca.name} {verb} {item}. Now: {now}.",
+                        )
+                    )
+                # Projects leave no mark on the city, so only the queue shows them.
+                # Skipped when we changed this city's production during the turn.
                 if (
-                    cb.currently_building != "NONE"
+                    cb.currently_building.startswith("PROJECT_")
                     and ca.currently_building != cb.currently_building
+                    and cid not in production_touched
                 ):
-                    now = ca.currently_building
-                    if now in ("NONE", "nothing"):
-                        now = "nothing"
-                    elif now == "CORRUPTED_QUEUE":
-                        now = "nothing (queue invalidated — set new production)"
                     events.append(
                         lq.TurnEvent(
                             priority=2,
@@ -4180,6 +4198,23 @@ def _hex_distance(x1: int, y1: int, x2: int, y2: int) -> int:
 
     a, b = cube(x1, y1), cube(x2, y2)
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2]))
+
+
+def _intact_items(c: lq.CityInfo) -> frozenset[str]:
+    """Buildings and districts the city has and is not pillaged, as type names.
+
+    Unfinished districts are left out. The wonder district is left out too: a
+    wonder counts once its BUILDING_ entry is there.
+    """
+    pillaged = set(c.pillaged_buildings) | set(c.pillaged_districts)
+    placed = set(c.incomplete_districts)
+    names = [f"BUILDING_{b}" for b in c.buildings]
+    names += [
+        d.split("@")[0]
+        for d in c.districts
+        if d not in placed and d.split("@")[0] != "DISTRICT_WONDER"
+    ]
+    return frozenset(n for n in names if n not in pillaged)
 
 
 _ATTACK_POLL_STEP = 0.25

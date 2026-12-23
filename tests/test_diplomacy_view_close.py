@@ -36,7 +36,8 @@ _DEAL = [{"type": "GOLD", "amount": 10}]
         lq.build_propose_trade(1, _DEAL, _DEAL),
         lq.build_test_trade(1, _DEAL, _DEAL),
         lq.build_form_alliance(1, "RESEARCH"),
-        lq.build_propose_peace(1),
+        lq.build_propose_peace_check(1),
+        lq.build_peace_propose(1, 9),
         lq.build_found_city(5),
     ],
 )

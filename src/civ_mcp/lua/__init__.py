@@ -110,7 +110,7 @@ from civ_mcp.lua.diplomacy import (  # noqa: F401
     build_form_alliance,
     build_nuke_watch_query,
     build_pending_deals_query,
-    build_propose_peace,
+    build_propose_peace_check,
     build_respond_to_deal,
     build_send_diplo_action,
     build_war_close_session,
@@ -129,6 +129,7 @@ from civ_mcp.lua.diplomacy import (  # noqa: F401
 from civ_mcp.lua.trade_deal import (  # noqa: F401
     build_alliance_propose,
     build_diplo_queue_check,
+    build_peace_propose,
     build_inspect_trade,
     build_propose_trade,
     build_trade_diag,

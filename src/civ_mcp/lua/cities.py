@@ -90,10 +90,14 @@ for i, c in Players[me]:GetCities():Members() do
     end
     local pillDistricts = {}
     local distLocs = {}
+    local distPlaced = {}
     for _, d in c:GetDistricts():Members() do
         local dInfo = GameInfo.Districts[d:GetType()]
         if dInfo and dInfo.DistrictType ~= "DISTRICT_CITY_CENTER" then
-            table.insert(distLocs, dInfo.DistrictType .. "@" .. d:GetX() .. "," .. d:GetY())
+            local loc = dInfo.DistrictType .. "@" .. d:GetX() .. "," .. d:GetY()
+            table.insert(distLocs, loc)
+            local okC, done = pcall(function() return d:IsComplete() end)
+            if okC and done == false then table.insert(distPlaced, loc) end
         end
         if d:IsPillaged() then
             if dInfo then table.insert(pillDistricts, dInfo.DistrictType) end
@@ -170,6 +174,9 @@ for i, c in Players[me]:GetCities():Members() do
     end
     if #allBuildings > 0 then
         print("CITYBLDG|" .. c:GetID() .. "|" .. table.concat(allBuildings, ","))
+    end
+    if #distPlaced > 0 then
+        print("CITYPLACED|" .. c:GetID() .. "|" .. table.concat(distPlaced, ";"))
     end
 end
 for i = 1, #cityCoords do for j = i + 1, #cityCoords do
@@ -1926,6 +1933,15 @@ def parse_cities_response(lines: list[str]) -> tuple[list[CityInfo], list[str]]:
                 cid = int(p[1])
                 if cid in city_by_id:
                     city_by_id[cid].buildings = [b for b in p[2].split(",") if b]
+            continue
+        if line.startswith("CITYPLACED|"):
+            p = line.split("|")
+            if len(p) >= 3:
+                cid = int(p[1])
+                if cid in city_by_id:
+                    city_by_id[cid].incomplete_districts = [
+                        d for d in p[2].split(";") if d
+                    ]
             continue
         parts = line.split("|")
         if len(parts) < 14:
