@@ -20,6 +20,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+# Wait between the turn advancing and the after-turn snapshot
+POST_TURN_SETTLE_S = 1.5
+
 # Passes when a WC vote handler is registered, or one already voted this turn
 # (it removes itself after voting).
 WC_HANDLER_CHECK_LUA = (
@@ -2137,9 +2140,11 @@ async def execute_end_turn(gs: GameState) -> str:
                 ),
             )
 
-    # Take post-turn snapshot and diff
+    # Take post-turn snapshot and diff. The turn number moves before the last
+    # completions land, so a snapshot read at once misses them.
     snap_after = None
     try:
+        await asyncio.sleep(POST_TURN_SETTLE_S)
         snap_after = await gs._take_snapshot()
         gs._last_snapshot = snap_after
     except Exception:
