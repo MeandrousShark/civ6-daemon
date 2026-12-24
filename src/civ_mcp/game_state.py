@@ -2775,7 +2775,8 @@ class GameState:
             owner = lq.parse_tile_owner(
                 await self.conn.execute_write(lq.build_tile_owner_query(x, y))
             )
-            if owner is not None and owner[0] == want:
+            # -1 means no city owns it; a real id may carry the high bits too
+            if owner is not None and owner[0] >= 0 and owner[0] % 65536 == want:
                 return f"SWAPPED|({x},{y})|{before}->{owner[1] or target}"
         now = owner[1] if owner is not None else "unknown"
         return (

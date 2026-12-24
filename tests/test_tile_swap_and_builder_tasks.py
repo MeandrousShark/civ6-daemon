@@ -783,6 +783,13 @@ def test_swap_verified_when_owner_changes(no_sleep):
     assert res == "SWAPPED|(4,0)|Aquileia->Shedet"
 
 
+def test_swap_verified_when_the_game_reports_the_full_city_id(no_sleep):
+    # Live T238: the read back gave the full id and the swap was called failed
+    conn = FakeConn(REQ, ["OWNER|131073|Aquileia", f"OWNER|{2 + 65536 * 3}|Shedet"])
+    res = asyncio.run(GameState(conn).swap_tile(2 + 65536 * 3, 4, 0))  # type: ignore[arg-type]
+    assert res == "SWAPPED|(4,0)|Aquileia->Shedet"
+
+
 def test_swap_not_applied_is_an_error(no_sleep):
     conn = FakeConn(REQ, ["OWNER|1|Aquileia"])
     res = asyncio.run(GameState(conn).swap_tile(2, 4, 0))  # type: ignore[arg-type]
