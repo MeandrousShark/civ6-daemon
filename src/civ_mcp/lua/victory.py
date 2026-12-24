@@ -316,10 +316,11 @@ for i = 0, 62 do
                         {{"PROJECT_LAUNCH_EARTH_SATELLITE", "TECH_ROCKETRY"}},
                         {{"PROJECT_LAUNCH_MOON_LANDING", "TECH_SATELLITES"}},
                         {{"PROJECT_LAUNCH_MARS_COLONY", "TECH_NUCLEAR_FUSION"}},
+                        {{"PROJECT_LAUNCH_MARS_BASE", "TECH_NANOTECHNOLOGY"}},
                     }}
                 end
                 if GameInfo.Projects["PROJECT_LAUNCH_EXOPLANET_EXPEDITION"] then
-                    table.insert(spaceChain, {{"PROJECT_LAUNCH_EXOPLANET_EXPEDITION", "TECH_OFFWORLD_MISSION"}})
+                    table.insert(spaceChain, {{"PROJECT_LAUNCH_EXOPLANET_EXPEDITION", "TECH_SMART_MATERIALS"}})
                 end
                 local pTechs = p:GetTechs()
                 local completedCount = 0
@@ -328,6 +329,7 @@ for i = 0, 62 do
                     local projRow = GameInfo.Projects[projType]
                     if projRow then
                         local projName = Locale.Lookup(projRow.Name)
+                        techType = projRow.PrereqTech or techType
                         local techRow = GameInfo.Technologies[techType]
                         local hasTech = techRow and pTechs:HasTech(techRow.Index) or false
                         local status = "locked"

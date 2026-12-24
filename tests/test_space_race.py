@@ -426,3 +426,15 @@ def test_fetch_with_live_float_rows_uses_primary_state():
     rows = asyncio.run(fetch_space_race(conn))
     assert len(rows) == 5 and conn.calls == [2]
     assert lq.space_threat_events(rows) is not None
+
+
+def test_space_chain_lists_the_expansion_mars_project():
+    # Gathering Storm names it MARS_BASE; MARS_COLONY does not exist there
+    lua = lq.build_victory_progress_query()
+    assert '{"PROJECT_LAUNCH_MARS_BASE", "TECH_NANOTECHNOLOGY"}' in lua
+
+
+def test_space_chain_reads_the_tech_from_the_project_row():
+    lua = lq.build_victory_progress_query()
+    assert "techType = projRow.PrereqTech or techType" in lua
+    assert '"PROJECT_LAUNCH_EXOPLANET_EXPEDITION", "TECH_SMART_MATERIALS"' in lua
