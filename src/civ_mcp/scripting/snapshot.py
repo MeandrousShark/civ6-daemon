@@ -40,6 +40,7 @@ from civ_mcp.lua.governance import (
     parse_society_lines,
     policy_change_free,
 )
+from civ_mcp.lua.great_people import GREAT_WORK_UNIT_TYPES
 from civ_mcp.lua.levers import (
     LEVERS_TIMEOUT,
     build_levers_query,
@@ -1977,7 +1978,12 @@ def _era_changed_wire(cur: dict, prev: dict) -> list[dict]:
 
 
 def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
-    """GREAT_PERSON_IDLE: a Great Person on the same tile with full moves last turn."""
+    """GREAT_PERSON_IDLE: a Great Person on the same tile as last turn.
+
+    Writers, artists and musicians count whatever their moves: the player skips
+    them each turn, and one still on its tile has works left. Others need full
+    moves last turn.
+    """
     prev_units = {u["unit_id"]: u for u in prev.get("units") or []}
     idle = []
     for u in cur.get("units") or []:
@@ -1991,7 +1997,8 @@ def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
             or (p["x"], p["y"]) != (u["x"], u["y"])
         ):
             continue
-        if (p.get("moves_remaining") or 0) < (p.get("max_moves") or 0):
+        moved = (p.get("moves_remaining") or 0) < (p.get("max_moves") or 0)
+        if moved and ut not in GREAT_WORK_UNIT_TYPES:
             continue  # moved or acted last turn
         idle.append(u)
     if not idle:
@@ -2002,12 +2009,19 @@ def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
         for u in idle[:8]
     )
     more = f" (+{n - 8} more)" if n > 8 else ""
+    works = any(u.get("unit_type") in GREAT_WORK_UNIT_TYPES for u in idle)
+    note = (
+        "; a writer, artist or musician still on the map has works left "
+        "(it disappears when spent): activate it on a free slot, one work per turn"
+        if works
+        else ""
+    )
     return [
         {
             "kind": "GREAT_PERSON_IDLE",
             "msg": f"{n} {'Great Person' if n == 1 else 'Great People'} sat idle last turn: "
             f"{shown}{more}; "
-            "activate each one or move it to a free slot",
+            "activate each one or move it to a free slot" + note,
             "x": idle[0]["x"],
             "y": idle[0]["y"],
             "units": [_unit_ref(u) for u in idle],

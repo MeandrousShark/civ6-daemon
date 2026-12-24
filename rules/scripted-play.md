@@ -47,7 +47,8 @@ Each one names what it found; the response:
 - `GOVERNMENT_AVAILABLE`: compare slots and bonus now; switch when a civic completes, or
   write in the plan why not.
 - `GOVERNOR_POINT_IDLE`: appoint or promote a governor now.
-- `GREAT_PERSON_IDLE`: activate it or move it to a free slot.
+- `GREAT_PERSON_IDLE`: activate it or move it to a free slot. A writer, artist or musician still on
+  the map has works left (2-3 each, one per turn).
 - `NEW_UNIT`: marching orders before any skip. `IDLE_BUILDER`: a job this turn.
 - `IDLE_TRADER`: a route this turn.
 - `GOODY_HUT`: nearest scout or spare unit. `SPY_SLOT_OPEN`: build or buy a spy.

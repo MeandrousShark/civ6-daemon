@@ -9,6 +9,7 @@ import math
 from typing import TYPE_CHECKING
 
 from civ_mcp import lua as lq
+from civ_mcp.lua.great_people import GREAT_WORK_UNIT_TYPES
 from civ_mcp.lua.units import _damage_range
 
 if TYPE_CHECKING:
@@ -213,7 +214,10 @@ def narrate_units(
             route_flag = (
                 f" [ON ROUTE: {tr.route_origin} -> {tr.route_dest} ({route_type})]"
             )
-        charges = f" charges:{u.build_charges}" if u.build_charges > 0 else ""
+        if u.unit_type in GREAT_WORK_UNIT_TYPES:
+            charges = " works left"
+        else:
+            charges = f" charges:{u.build_charges}" if u.build_charges > 0 else ""
         religion_flag = ""
         if u.religion:
             short = u.religion.replace("RELIGION_", "")

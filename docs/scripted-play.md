@@ -161,7 +161,8 @@ the Python fallback distance checks use.
   `OWN_CITY_CONVERTED` (a city's majority religion changed away from our
   founded religion or to a rival religion; needs both scans to have read),
   `GREAT_PERSON_IDLE` (a GP other than a General/Admiral on the same tile with
-  full moves since last turn) and `ERA_CHANGED` (high priority: dedication,
+  full moves since last turn; a writer, artist or musician counts at any
+  moves, since it disappears once spent) and `ERA_CHANGED` (high priority: dedication,
   empty policy slots, idle research/civic). Printed first.
 - **Watch scan** (one extra InGame read): `EMPTY_POLICY_SLOT` (says whether
   changes are free), `GOVERNOR_POINT_IDLE` (unspent governor points: appoint or

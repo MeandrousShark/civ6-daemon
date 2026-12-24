@@ -306,6 +306,13 @@ _SLOT_CLASS_TYPE = {
     "GREAT_PERSON_CLASS_MUSICIAN": "GREATWORKSLOT_MUSIC",
 }
 _SLOT_TILE_LIMIT = 6
+# One work per activation; the unit is removed when its last work is created,
+# so one still on the map has works left (GetActionCharges() reads 0 for them).
+GREAT_WORK_UNIT_TYPES = (
+    "UNIT_GREAT_WRITER",
+    "UNIT_GREAT_ARTIST",
+    "UNIT_GREAT_MUSICIAN",
+)
 
 
 def _gp_class_lua() -> str:
@@ -394,6 +401,7 @@ def build_activate_great_person(unit_index: int) -> str:
 local uInfo = GameInfo.Units[unit:GetType()]
 local uName = uInfo and uInfo.UnitType or "UNKNOWN"
 {_gp_class_lua()}
+local worksClass = gpClassName == "GREAT_PERSON_CLASS_WRITER" or gpClassName == "GREAT_PERSON_CLASS_ARTIST" or gpClassName == "GREAT_PERSON_CLASS_MUSICIAN"
 local ux, uy = unit:GetX(), unit:GetY()
 
 -- Great Prophets use a different activation path
@@ -466,12 +474,14 @@ if not can then
         local gpClass = gpClassName ~= "" and gpClassName or nil
         if gpClass then
             classStr = " class=" .. gpClass
-            if gpClass == "GREAT_PERSON_CLASS_WRITER" or gpClass == "GREAT_PERSON_CLASS_ARTIST" or gpClass == "GREAT_PERSON_CLASS_MUSICIAN" then
+            if worksClass then
                 classHint = " Hint: Must be on a district or wonder with an empty Great Work slot of the matching type."
             end
         end
     end)
-    {_bail_lua('"ERR:CANNOT_ACTIVATE|" .. Locale.Lookup(unit:GetName()) .. " (" .. uName .. ")" .. classStr .. " at (" .. ux .. "," .. uy .. ") charges=" .. charges .. "." .. reqStr .. tilesStr .. classHint')}
+    local chargeText = " charges=" .. charges .. "."
+    if worksClass then chargeText = " works left: yes (the unit disappears when spent; one work per turn)." end
+    {_bail_lua('"ERR:CANNOT_ACTIVATE|" .. Locale.Lookup(unit:GetName()) .. " (" .. uName .. ")" .. classStr .. " at (" .. ux .. "," .. uy .. ")" .. chargeText .. reqStr .. tilesStr .. classHint')}
 end
 -- Track charges before activation to compute remaining.
 -- GetActionCharges() is stale same-frame (async C++ activation), so we
@@ -482,6 +492,7 @@ UnitManager.RequestCommand(unit, cmdHash, {{}})
 local remCharges = chargesBefore - 1
 local chargeStr = ""
 if remCharges > 0 then chargeStr = " charges_remaining=" .. remCharges .. " — activate again to use next charge" end
+if worksClass then chargeStr = chargeStr .. ". If it is still on the map next turn, it has more works (one per turn)." end
 print("OK:GP_ACTIVATED|" .. Locale.Lookup(unit:GetName()) .. " (" .. uName .. ") at " .. ux .. "," .. uy .. chargeStr)
 print("{SENTINEL}")
 """

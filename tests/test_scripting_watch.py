@@ -217,6 +217,69 @@ def test_great_person_idle_skips_a_recycled_id():
     assert not _wires(sn.build_report(cur, prev, None), "GREAT_PERSON_IDLE")
 
 
+def test_great_work_units_fire_on_their_tile_whatever_their_moves():
+    # Skipped every turn, so 0 moves: writers, artists and musicians still count.
+    units = [
+        _unit(601, "UNIT_GREAT_WRITER", 4, 4, moves=0, max_moves=4, name="Goethe"),
+        _unit(602, "UNIT_GREAT_MUSICIAN", 5, 5, moves=0, max_moves=4),
+    ]
+    prev = _capture(_GS(turn=9, units=units))
+    cur = _capture(_GS(turn=10, units=units))
+    w = _wires(sn.build_report(cur, prev, None), "GREAT_PERSON_IDLE")
+    assert len(w) == 1 and w[0]["msg"].startswith("2 Great People sat idle")
+    assert "Goethe #601 (4,4)" in w[0]["msg"]
+    assert "still on the map has works left" in w[0]["msg"]
+    assert "one work per turn" in w[0]["msg"]
+
+
+def test_great_work_unit_that_moved_does_not_fire():
+    prev = _capture(
+        _GS(turn=9, units=[_unit(603, "UNIT_GREAT_ARTIST", 4, 4, moves=0, max_moves=4)])
+    )
+    cur = _capture(
+        _GS(turn=10, units=[_unit(603, "UNIT_GREAT_ARTIST", 4, 5, moves=4, max_moves=4)])
+    )
+    assert not _wires(sn.build_report(cur, prev, None), "GREAT_PERSON_IDLE")
+
+
+def test_other_great_people_keep_the_full_moves_rule_and_no_works_note():
+    prev = _capture(
+        _GS(
+            turn=9,
+            units=[
+                _unit(604, "UNIT_GREAT_SCIENTIST", 4, 4, moves=0, max_moves=4),
+                _unit(605, "UNIT_GREAT_ENGINEER", 5, 5, moves=4, max_moves=4),
+            ],
+        )
+    )
+    cur = _capture(
+        _GS(
+            turn=10,
+            units=[
+                _unit(604, "UNIT_GREAT_SCIENTIST", 4, 4, moves=4, max_moves=4),
+                _unit(605, "UNIT_GREAT_ENGINEER", 5, 5, moves=4, max_moves=4),
+            ],
+        )
+    )
+    w = _wires(sn.build_report(cur, prev, None), "GREAT_PERSON_IDLE")
+    assert len(w) == 1 and w[0]["msg"].startswith("1 Great Person sat idle")
+    assert "works left" not in w[0]["msg"]
+    cur = _capture(
+        _GS(
+            turn=10,
+            units=[_unit(604, "UNIT_GREAT_SCIENTIST", 4, 4, moves=0, max_moves=4)],
+        )
+    )
+    assert not _wires(sn.build_report(cur, prev, None), "GREAT_PERSON_IDLE")
+
+
+def test_great_person_idle_needs_a_turn_gap_so_same_turn_snapshots_never_fire():
+    units = [_unit(606, "UNIT_GREAT_WRITER", 4, 4, moves=0, max_moves=4)]
+    same_turn = _capture(_GS(turn=10, units=units))
+    cur = _capture(_GS(turn=10, units=units))
+    assert not _wires(sn.build_report(cur, same_turn, None), "GREAT_PERSON_IDLE")
+
+
 # --- EMPTY_POLICY_SLOT ------------------------------------------------------
 
 
