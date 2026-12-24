@@ -194,6 +194,12 @@ engine-computed, so read the live price in the outpost popup.
 
 - Science: Earth Satellite, Moon Landing, Mars Colony, Exoplanet Expedition, then travel.
   Spaceport needs flat land.
+  - Science endgame (Scotland, T242-264): the ship flies 50 light years at 1 a turn, +1 per laser.
+    Offworld Mission unlocks lasers and needs the other future techs, so research them during the ship build.
+    Have 3 Spaceports ready. A ground laser adds 5 power demand; an orbital one costs 30 aluminum.
+  - Royal Society: one Builder a turn on each Spaceport tile, `project_production` (100-450 production).
+    Stock 5-charge Builders beforehand and end their move next to the tile.
+  - Time a civic to finish when lasers unlock: the switch to Synthetic Technocracy is then free.
 - Culture: our total visiting tourists beat every other civ's domestic count, so eliminating the
   civ with the most domestic tourists lowers the bar. Open borders and trade routes +25% per civ;
   Environmentalism +25%, Heritage Tourism, Online Communities, luxury monopolies (+301% in game 3).
@@ -201,6 +207,7 @@ engine-computed, so read the live price in the outpost popup.
 - Religion: if a rival nears majority everywhere, take its holy city; Inquisitors defend.
 - Domination: original capitals of major civs only (`get_victory_progress` lists them).
 - Diplomatic: 20 DVP; the AI votes against the leader.
+  - Aid Requests pay the winner 2 DVP. One `PROJECT_SEND_AID` scores 200 in every open one; 1 gold = 1 point.
   - Winning-side vote +1 DVP. DVP resolution: A +2 to target, B -2.
   - Border Control Treaty: always 2 votes on A for ourselves; it wins every time (user). Queue
     `{"hash": -2026419498, "option": 1, "target": 0, "votes": 2}` before every session.

@@ -102,6 +102,8 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   60 HP off a healthy warrior parked at (63,20). Check: the parking tile's feature is not
   FLOODPLAINS; civilians too.
 - **Re-issue multi-turn moves each turn** for units not under plan marches. Rome T27.
+- **A missing unit id doesn't mean the unit died.** Scotland T258: the Ironclad was reported lost, but
+  the user had upgraded it to a Destroyer, which gives a new id. Check: `get_units` at its last tile.
 - **Drive scouts by hand.** Auto-explore walks into camps and stalls near foreign units.
 - **`unit_action attack` always attacks; never call it just to read the estimate.** Use
   `preview=true`. England T57 (galley traded 37 HP for 20 into a fresh galley). Check:
