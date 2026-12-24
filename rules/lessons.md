@@ -96,8 +96,8 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   (two Tanks 2-3 tiles from Uppsala). Check: the move's `EXPOSED:` line.
 - **Never chain an action onto a move without checking the unit arrived.** England T215 (a farm
   demolished on the wrong tile), T219 (El Greco painted in the wrong museum after a blocked
-  move). Check: the unit's x,y equals the target before `improve`, `remove_improvement` or
-  `activate`.
+  move); Babylon T79 (a settler stopped one tile short and founded next to a volcano). Check: the
+  unit's x,y equals the target before `improve`, `remove_improvement`, `activate` or `found_city`.
 - **Never end a unit's turn on a floodplain when another tile will do.** Scotland T30: a flood took
   60 HP off a healthy warrior parked at (63,20). Check: the parking tile's feature is not
   FLOODPLAINS; civilians too.
@@ -142,6 +142,9 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   (user): India paid 15 a turn for tea, then a silk offer at its older 16 a turn quote only
   opened an empty trade screen, three times (it could pay 4). Check: a fresh quote between two
   sales to the same civ, and no second try after "did not answer".
+- **A test-mode trade quote runs high; ask about 25% less when sending.** Babylon T100-109: Mali's
+  horse quotes were refused at full price and cleared about a quarter lower. Check: the first send
+  is at most 75% of the quote.
 - **A border troop warning answered NEGATIVE declares a surprise war.** Scotland T215: Tomyris said
   "your troops tread too close to my borders" with a free Liberation War ready, and NEGATIVE sent
   DECLARE_SURPRISE_WAR (150 grievances). Check: before answering, read the session's statement in
