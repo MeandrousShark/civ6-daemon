@@ -1558,6 +1558,9 @@ class GameState:
         lines = await self.conn.execute_write(lua)
         return _action_result(lines)
 
+    def _mark_production_touched(self, city_id: int) -> None:
+        self._production_touched = {*getattr(self, "_production_touched", ()), city_id}
+
     async def set_city_production(
         self,
         city_id: int,
@@ -1566,10 +1569,28 @@ class GameState:
         target_x: int | None = None,
         target_y: int | None = None,
     ) -> str:
-        itype = item_type.upper()
-        # Recorded before the write: a failed attempt is treated the same way
-        self._production_touched = {*getattr(self, "_production_touched", ()), city_id}
+        try:
+            result = await self._set_city_production(
+                city_id, item_type, item_name, target_x, target_y
+            )
+        except Exception:
+            # The write may have landed before the connection failed
+            self._mark_production_touched(city_id)
+            raise
+        # A refused or unconfirmed set leaves the queue as it was
+        if result.startswith("PRODUCING|"):
+            self._mark_production_touched(city_id)
+        return result
 
+    async def _set_city_production(
+        self,
+        city_id: int,
+        item_type: str,
+        item_name: str,
+        target_x: int | None = None,
+        target_y: int | None = None,
+    ) -> str:
+        itype = item_type.upper()
         lua = lq.build_produce_item(city_id, item_type, item_name, target_x, target_y)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
@@ -4200,15 +4221,24 @@ def _hex_distance(x1: int, y1: int, x2: int, y2: int) -> int:
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2]))
 
 
+# Placeholders the engine adds for space projects (Buildings.xml InternalOnly,
+# Projects.xml VisualBuildingType). The project's queue change reports them.
+_INTERNAL_BUILDINGS = frozenset(
+    {"BUILDING_SMALL_ROCKET", "BUILDING_MEDIUM_ROCKET", "BUILDING_LARGE_ROCKET"}
+)
+
+
 def _intact_items(c: lq.CityInfo) -> frozenset[str]:
     """Buildings and districts the city has and is not pillaged, as type names.
 
     Unfinished districts are left out. The wonder district is left out too: a
-    wonder counts once its BUILDING_ entry is there.
+    wonder counts once its BUILDING_ entry is there. Internal placeholders are
+    left out (see _INTERNAL_BUILDINGS).
     """
     pillaged = set(c.pillaged_buildings) | set(c.pillaged_districts)
     placed = set(c.incomplete_districts)
     names = [f"BUILDING_{b}" for b in c.buildings]
+    names = [n for n in names if n not in _INTERNAL_BUILDINGS]
     names += [
         d.split("@")[0]
         for d in c.districts

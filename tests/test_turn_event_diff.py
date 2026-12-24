@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 import civ_mcp.lua as lq
 from civ_mcp.game_state import GameState, _intact_items
 
@@ -422,3 +424,20 @@ def test_intact_items_skip_pillaged_and_strip_district_coordinates() -> None:
         pillaged_districts=["DISTRICT_THEATER_SQUARE"],
     )
     assert _intact_items(city) == {"BUILDING_GRANARY", "DISTRICT_CAMPUS"}
+
+
+@pytest.mark.parametrize("rocket", ["SMALL_ROCKET", "MEDIUM_ROCKET", "LARGE_ROCKET"])
+def test_a_space_project_placeholder_is_not_intact(rocket: str) -> None:
+    assert _intact_items(_info(buildings=[rocket, "GRANARY"])) == {"BUILDING_GRANARY"}
+
+
+def test_a_space_project_finishing_is_reported_as_the_project() -> None:
+    # The placeholder appears on completion; the project's queue change is the report
+    before = _snap(cities=(_built(7, "Stirling", "PROJECT_LAUNCH_EARTH_SATELLITE"),))
+    done = _info(buildings=["SMALL_ROCKET"])
+    after = _snap(
+        cities=(_built(7, "Stirling", "nothing", tuple(_intact_items(done))),)
+    )
+    assert _city_messages(before, after) == [
+        "Stirling finished building PROJECT_LAUNCH_EARTH_SATELLITE. Now: nothing."
+    ]

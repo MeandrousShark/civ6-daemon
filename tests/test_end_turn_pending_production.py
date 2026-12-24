@@ -112,7 +112,8 @@ def _paused_on_219(
 ) -> State:
     """T219 paused for a diplomacy session; the game moved on to T220 meanwhile.
 
-    Start of T219: Stirling on Gov Science (with ``pillaged`` buildings), Edinburgh empty.
+    Start of T219: Stirling on Gov Science (with ``pillaged`` buildings),
+    Edinburgh empty.
     """
     conn.turn = 220
     gs = State(conn)  # type: ignore[arg-type]
@@ -177,14 +178,81 @@ def test_a_project_we_switched_this_turn_is_not_reported_finished(stubs, monkeyp
     assert gs._production_touched == set()
 
 
-def test_set_city_production_records_the_city() -> None:
-    class OkConn(Conn):
-        async def execute_write(self, lua, timeout=5.0):
-            return ["OK:PRODUCING|BUILDING_GRANARY"]
+class SetConn(Conn):
+    """A production set with scripted write and readback replies."""
 
-    gs = GameState(OkConn(220))  # type: ignore[arg-type]
+    def __init__(self, write, read=(), raises=None):
+        super().__init__(220)
+        self.write = list(write)
+        self.read = list(read)
+        self.raises = raises
+
+    async def execute_write(self, lua, timeout=5.0):
+        if self.raises is not None:
+            raise self.raises
+        return self.write
+
+    async def execute_read(self, lua, timeout=5.0):
+        return self.read
+
+
+def test_set_city_production_records_the_city() -> None:
+    conn = SetConn(["OK:PRODUCING|BUILDING_GRANARY"], ["CONFIRMED|6 turns"])
+    gs = GameState(conn)  # type: ignore[arg-type]
     asyncio.run(gs.set_city_production(7, "BUILDING", "BUILDING_GRANARY"))
     assert gs._production_touched == {7}
+
+
+def test_a_refused_set_does_not_mark_the_city() -> None:
+    refusal = "ERR:CANNOT_PRODUCE|PROJECT_LAUNCH_MOON_LANDING cannot be produced"
+    conn = SetConn([refusal])
+    gs = GameState(conn)  # type: ignore[arg-type]
+    out = asyncio.run(
+        gs.set_city_production(7, "PROJECT", "PROJECT_LAUNCH_MOON_LANDING")
+    )
+    assert out.startswith("Error: CANNOT_PRODUCE")
+    assert gs._production_touched == set()
+
+
+def test_a_set_the_game_did_not_persist_does_not_mark_the_city() -> None:
+    conn = SetConn(["OK:PRODUCING|BUILDING_GRANARY"], ["NOT_SET|unknown"])
+    gs = GameState(conn)  # type: ignore[arg-type]
+    out = asyncio.run(gs.set_city_production(7, "BUILDING", "BUILDING_GRANARY"))
+    assert out.startswith("Error: SILENT_FAILURE")
+    assert gs._production_touched == set()
+
+
+def test_a_set_that_fails_mid_write_still_marks_the_city() -> None:
+    conn = SetConn([], raises=ConnectionError("lost"))
+    gs = GameState(conn)  # type: ignore[arg-type]
+    with pytest.raises(ConnectionError):
+        asyncio.run(gs.set_city_production(7, "BUILDING", "BUILDING_GRANARY"))
+    assert gs._production_touched == {7}
+
+
+def test_a_refused_set_before_the_resume_does_not_hide_a_completion(
+    stubs, monkeypatch
+):
+    # The live case: a refused set during the pause must not hide the Satellite
+    refusal = "ERR:CANNOT_PRODUCE|PROJECT_LAUNCH_MOON_LANDING cannot be produced"
+    conn = SetConn([refusal])
+    gs = State(conn)  # type: ignore[arg-type]
+    gs._last_snapshot = _snap(
+        219, _city(7, "Stirling", "PROJECT_LAUNCH_EARTH_SATELLITE")
+    )
+    gs._pending_end_turn = True
+    gs._pending_end_turn_from = 219
+    out = asyncio.run(
+        gs.set_city_production(7, "PROJECT", "PROJECT_LAUNCH_MOON_LANDING")
+    )
+    assert out.startswith("Error: CANNOT_PRODUCE")
+    conn.write = []
+    gs.live_snapshot = _snap(220, _city(7, "Stirling", "nothing"))
+    out = _resume(monkeypatch, conn, gs)
+    assert (
+        "Stirling finished building PROJECT_LAUNCH_EARTH_SATELLITE. Now: nothing."
+        in out
+    )
 
 
 def test_the_turn_start_item_completing_is_still_reported(stubs, monkeypatch):
