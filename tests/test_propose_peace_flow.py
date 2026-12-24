@@ -474,3 +474,127 @@ def test_a_failed_check_reports_the_error_and_sends_nothing(code: str) -> None:
     out = _run(conn)
     assert out == "Error: " + code[len("ERR:") :]
     assert conn.steps == ["check"]
+
+
+# ---------------------------------------------------------------------------
+# The at-war guard: peace is proposed at war, trades and alliances keep it
+# ---------------------------------------------------------------------------
+
+AT_WAR_BAIL = "ERR:AT_WAR|Cannot trade while at war"
+
+
+def test_the_peace_session_builders_have_no_at_war_bail() -> None:
+    for lua in (
+        lq.build_trade_prepare(3, allow_war=True),
+        lq.build_trade_request_session(3, allow_war=True),
+    ):
+        assert "IsAtWarWith" not in lua
+        assert AT_WAR_BAIL not in lua
+        assert "HasMet(target)" in lua
+        assert "ERR:NOT_MET" in lua
+
+
+def test_the_trade_session_builders_keep_the_at_war_bail() -> None:
+    for lua in (
+        lq.build_trade_prepare(3),
+        lq.build_trade_request_session(3),
+    ):
+        assert "if pDiplo:IsAtWarWith(target) then" in lua
+        assert AT_WAR_BAIL in lua
+
+
+def test_the_rest_of_the_peace_path_has_no_at_war_bail() -> None:
+    for lua in (
+        lq.build_trade_events(3, 0),
+        lq.build_peace_propose(3, 9),
+        lq.build_trade_accept(3, 9, ["US|AGREEMENT|0|?|0"]),
+        lq.build_close_own_session(3, 9),
+        lq.build_clear_trade_deal(3),
+        lq.build_incoming_deal_read(3),
+    ):
+        assert "IsAtWarWith" not in lua
+        assert AT_WAR_BAIL not in lua
+
+
+def test_the_peace_check_is_the_one_builder_that_needs_war() -> None:
+    lua = lq.build_propose_peace_check(3)
+    assert "IsAtWarWith" in lua
+    assert "ERR:NOT_AT_WAR" in lua
+
+
+REQUEST_ENV = r"""
+local me = 0
+Game = {GetLocalPlayer = function() return me end}
+Players = {[0] = {GetDiplomacy = function()
+    return {HasMet = function() return true end,
+            IsAtWarWith = function() return AT_WAR end}
+end}}
+CALLS = {}
+DiplomacyManager = {
+    FindOpenSessionID = function() return -1 end,
+    RequestSession = function(_, _, kind) CALLS[#CALLS + 1] = "Request|" .. kind end,
+}
+"""
+
+
+def _request_rt(at_war: bool):
+    lupa = pytest.importorskip("lupa.lua51")
+    lua = lupa.LuaRuntime(unpack_returned_tuples=True)
+    lines: list[str] = []
+    lua.globals().print = lambda *v: lines.append("\t".join(str(x) for x in v))
+    lua.execute(REQUEST_ENV)
+    lua.execute(f"AT_WAR = {str(at_war).lower()}")
+    return lua, lines
+
+
+def test_a_peace_session_request_goes_out_while_at_war() -> None:
+    lua, lines = _request_rt(at_war=True)
+    lua.execute(lq.build_trade_request_session(3, allow_war=True))
+    assert _calls(lua) == ["Request|MAKE_DEAL"]
+    assert "REQUESTED" in lines
+    assert AT_WAR_BAIL not in lines
+
+
+def test_a_trade_session_request_is_refused_while_at_war() -> None:
+    lua, lines = _request_rt(at_war=True)
+    lua.execute(lq.build_trade_request_session(3))
+    assert _calls(lua) == []
+    assert AT_WAR_BAIL in lines
+
+
+def _record_session_builders(monkeypatch) -> list[tuple[str, bool]]:
+    calls: list[tuple[str, bool]] = []
+
+    def recorder(name: str):
+        real = getattr(lq, name)
+
+        def spy(player: int, **kwargs):
+            calls.append((name, kwargs.get("allow_war", False)))
+            return real(player, **kwargs)
+
+        return spy
+
+    for name in ("build_trade_prepare", "build_trade_request_session"):
+        monkeypatch.setattr(lq, name, recorder(name))
+    return calls
+
+
+def test_the_peace_flow_opens_its_session_with_allow_war(monkeypatch) -> None:
+    calls = _record_session_builders(monkeypatch)
+    conn = PeaceConn(peace=True, answer=ACCEPT)
+    assert _run(conn) == "ACCEPTED|Peace established with Egypt"
+    assert calls == [
+        ("build_trade_prepare", True),
+        ("build_trade_request_session", True),
+    ]
+
+
+def test_a_trade_flow_opens_its_session_with_the_at_war_guard(monkeypatch) -> None:
+    calls = _record_session_builders(monkeypatch)
+    gold = [{"type": "GOLD", "amount": 10}]
+    gs = GameState(TradeConn())  # type: ignore[arg-type]
+    asyncio.run(gs.propose_trade(3, gold, []))
+    assert calls[:2] == [
+        ("build_trade_prepare", False),
+        ("build_trade_request_session", False),
+    ]

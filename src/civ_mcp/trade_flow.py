@@ -365,7 +365,11 @@ async def _open_session(
             "game a moment, answer it in the diplomacy screen, or reload the "
             "last autosave"
         )
-    lines = await gs.conn.execute_write(lq.build_trade_prepare(player))
+    # Peace is proposed while at war; trades and alliances keep the at-war guard.
+    allow_war = what == "peace"
+    lines = await gs.conn.execute_write(
+        lq.build_trade_prepare(player, allow_war=allow_war)
+    )
     if any(line.startswith("ERR:AI_SESSION") for line in lines):
         raise ForeignSessionError(lq.first_error(lines))
     _raise_on_error(lines)
@@ -395,7 +399,9 @@ async def _open_session(
             "an earlier diplomacy session with that player would not close"
         )
 
-    lines = await gs.conn.execute_write(lq.build_trade_request_session(player))
+    lines = await gs.conn.execute_write(
+        lq.build_trade_request_session(player, allow_war=allow_war)
+    )
     _raise_on_error(lines)
     _poll, ack = await _poll_events(
         gs,

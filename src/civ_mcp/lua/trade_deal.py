@@ -311,19 +311,24 @@ local me = Game.GetLocalPlayer()
 local target = {player}
 local pDiplo = Players[me]:GetDiplomacy()
 if not pDiplo:HasMet(target) then {not_met} end
-if pDiplo:IsAtWarWith(target) then {at_war} end
+{war_guard}
 """
 
 
-def _guard(other_player_id: int) -> str:
+def _guard(other_player_id: int, *, allow_war: bool = False) -> str:
+    """The session guard; ``allow_war`` drops the at-war bail (peace is made at war)."""
+    war_guard = ""
+    if not allow_war:
+        bail = _bail("ERR:AT_WAR|Cannot trade while at war")
+        war_guard = f"if pDiplo:IsAtWarWith(target) then {bail} end"
     return _LUA_SESSION_GUARD.format(
         player=lua_int(other_player_id, "player id"),
         not_met=_bail(f"ERR:NOT_MET|Have not met player {other_player_id}"),
-        at_war=_bail("ERR:AT_WAR|Cannot trade while at war"),
+        war_guard=war_guard,
     )
 
 
-def build_trade_prepare(other_player_id: int) -> str:
+def build_trade_prepare(other_player_id: int, *, allow_war: bool = False) -> str:
     """Step 1: install the event recorder and close a stale session.
 
     Prints CIV, REC (recorder installed), GEN (id of this Lua state),
@@ -333,7 +338,7 @@ def build_trade_prepare(other_player_id: int) -> str:
     step 2.
     """
     return f"""
-{_guard(other_player_id)}
+{_guard(other_player_id, allow_war=allow_war)}
 local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription())
 print("CIV|" .. target .. "|" .. name:gsub("|","/"))
 {_LUA_RECORDER}
@@ -352,10 +357,12 @@ print("{SENTINEL}")
 """
 
 
-def build_trade_request_session(other_player_id: int) -> str:
+def build_trade_request_session(
+    other_player_id: int, *, allow_war: bool = False
+) -> str:
     """Step 2: request the MAKE_DEAL session, and nothing else in this call."""
     return f"""
-{_guard(other_player_id)}
+{_guard(other_player_id, allow_war=allow_war)}
 local sid = DiplomacyManager.FindOpenSessionID(me, target)
 if sid and sid >= 0 then {_bail("ERR:SESSION_EXISTS|A diplomacy session with this player is still open")} end
 DiplomacyManager.RequestSession(me, target, "MAKE_DEAL")
