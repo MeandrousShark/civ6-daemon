@@ -94,6 +94,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   4+ tiles from a defended enemy city until the assault turn. Route civilians through
   waypoints behind the line. India T226 (Tank next to a Vampire), T231 (builders), T232
   (two Tanks 2-3 tiles from Uppsala). Check: the move's `EXPOSED:` line.
+- **A unit under half HP leaves the front the same turn, even if it could still kill something.**
+  Babylon T158 (Bombard), T166 and T179 (Line Infantry): each stayed in reach of cavalry or a city
+  and died on the AI turn, the last one with its Siege Tower. Check: the snapshot's
+  `WOUNDED_EXPOSED` line is empty before `end_turn`; swap the unit into a city or put it 3+ tiles back.
 - **Never chain an action onto a move without checking the unit arrived.** England T215 (a farm
   demolished on the wrong tile), T219 (El Greco painted in the wrong museum after a blocked
   move); Babylon T79 (a settler stopped one tile short and founded next to a volcano). Check: the
