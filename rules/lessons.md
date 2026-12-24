@@ -182,5 +182,8 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   while a coder agent is still editing. England T12 (game crashed mid-buy).
 - **Restarts, reloads and spy escape routes are the user's.** On a hang, stop the daemon
   by PID and name the autosave to load. India T48; Rome T141 (escape-route crash).
+- **Never fire the game's UI events from Lua to show text** (`Events.StatusMessage`). Scotland T235
+  (user): a greeting sent that way was followed by a refused `end_turn` and a game crash. Check: talk
+  to the user in the session only; no `Events.*(...)` calls in any Lua.
 - **FireTuner and hotseat don't mix**; a multiplayer session is refused, so stop and
   report it.
