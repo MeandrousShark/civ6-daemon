@@ -31,6 +31,66 @@ from civ_mcp.lua.models import (
     WarOptions,
 )
 
+# Statements that offer deal items. Other statements with deal responses
+# (DECLARE_FRIEND, DIPLOMATIC_DELEGATION, RESIDENT_EMBASSY) offer none.
+DEAL_STATEMENTS = frozenset(
+    {
+        "MAKE_DEAL",
+        "MAKE_PEACE",
+        "MAKE_ALLIANCE",
+        "MAKE_DEMAND",
+        "OPEN_BORDERS",
+        "RENEW_ALLIANCE",
+    }
+)
+# AI declarations of war on us (DiplomacyStatements_DeclareWar.xml, AI rows, and its Expansion1 copy).
+WAR_DECLARATIONS = frozenset(
+    {
+        "DECLARE_SURPRISE_WAR",
+        "DECLARE_FORMAL_WAR",
+        "DECLARE_HOLY_WAR",
+        "DECLARE_RECONQUEST_WAR",
+        "DECLARE_LIBERATION_WAR",
+        "DECLARE_PROTECTORATE_WAR",
+        "DECLARE_COLONIAL_WAR",
+        "DECLARE_TERRITORIAL_WAR",
+        "DECLARE_GOLDEN_AGE_WAR",
+        "DECLARE_EMERGENCY_WAR",
+        "DECLARE_WAR_OF_RETRIBUTION",
+        "DECLARE_IDEOLOGICAL_WAR",
+        "DECLARE_JOINT_FORMAL_WAR",
+        "DECLARE_JOINT_HOLY_WAR",
+        "DECLARE_JOINT_RECONQUEST_WAR",
+        "DECLARE_JOINT_LIBERATION_WAR",
+        "DECLARE_JOINT_PROTECTORATE_WAR",
+        "DECLARE_JOINT_COLONIAL_WAR",
+        "DECLARE_JOINT_TERRITORIAL_WAR",
+        "DECLARE_JOINT_GOLDEN_AGE_WAR",
+        "DECLARE_JOINT_WAR_OF_RETRIBUTION",
+        "DECLARE_JOINT_IDEOLOGICAL_WAR",
+    }
+)
+
+
+def is_known_non_deal(statement_type: str) -> bool:
+    """True when the statement type is known and offers no deal ("" is unknown)."""
+    return bool(statement_type) and statement_type not in DEAL_STATEMENTS
+
+
+# The latest statement from ``from`` to ``to`` for session ``sid``, from the
+# recorder's log (trade_deal._LUA_RECORDER). INCOMING_DEAL rows are skipped.
+_LUA_LAST_STATEMENT = """
+local function lastStatement(sid, from, to)
+    local stype = nil
+    for _, e in ipairs(__civmcp_dipl_log or {}) do
+        if e.sid == sid and e.from == from and e.to == to and e.stype ~= "INCOMING_DEAL" then
+            stype = e.stype
+        end
+    end
+    return stype
+end
+"""
+
 
 def build_diplomacy_query() -> str:
     """Rich diplomacy query — runs in InGame context for GetDiplomaticAI access."""
@@ -177,6 +237,7 @@ def build_diplomacy_session_query() -> str:
     """
     return f"""
 local me = Game.GetLocalPlayer()
+{_LUA_LAST_STATEMENT}
 local found = false
 local dialogueText = ""
 local reasonText = ""
@@ -211,7 +272,7 @@ for i = 0, 62 do
             local civName = Locale.Lookup(cfg:GetCivilizationShortDescription())
             local leaderName = Locale.Lookup(cfg:GetLeaderName())
             local atWar = Players[me]:GetDiplomacy():IsAtWarWith(i) and "1" or "0"
-            print("SESSION|" .. sid .. "|" .. i .. "|" .. civName .. "|" .. leaderName .. "|" .. dialogueText .. "|" .. reasonText .. "|" .. buttonInfo .. "|" .. atWar)
+            print("SESSION|" .. sid .. "|" .. i .. "|" .. civName .. "|" .. leaderName .. "|" .. dialogueText .. "|" .. reasonText .. "|" .. buttonInfo .. "|" .. atWar .. "|" .. (lastStatement(sid, i, me) or "?"))
             found = true
             local okD, deal = pcall(function() return DealManager.GetWorkingDeal(DealDirection.INCOMING, me, i) end)
             if okD and deal then
@@ -903,9 +964,12 @@ def build_pending_deals_query() -> str:
     yet) while its deal is already visible. With no open session, only a deal
     the other player queued (DealManager.HasPendingDeal) is reported: a working
     deal from our own refused proposal stays in the INCOMING slot. DEAL carries
-    a session flag (1 open, 0 none found) so callers can tell the two apart.
+    a session flag (1 open, 0 none found) so callers can tell the two apart,
+    and the latest AI statement of an open session ("?" when unknown).
     """
-    return """
+    return (
+        _LUA_LAST_STATEMENT
+        + """
 local me = Game.GetLocalPlayer()
 local pDiplo = Players[me]:GetDiplomacy()
 local function cityName(item, fromID, valueType)
@@ -929,6 +993,8 @@ for i = 0, 62 do
         pcall(function() sid = DiplomacyManager.FindOpenSessionID(me, i) end)
         local ok, deal = pcall(function() return DealManager.GetWorkingDeal(DealDirection.INCOMING, me, i) end)
         local open = (sid and sid >= 0) and 1 or 0
+        local stmt = "?"
+        if open == 1 then stmt = lastStatement(sid, i, me) or "?" end
         local queued = true
         if open == 0 then
             -- If the API is missing, the filter is skipped and the deal is reported as before.
@@ -940,7 +1006,7 @@ for i = 0, 62 do
                 local cfg = PlayerConfigurations[i]
                 local civName = Locale.Lookup(cfg:GetCivilizationShortDescription())
                 local leaderName = Locale.Lookup(cfg:GetLeaderName())
-                print("DEAL|" .. i .. "|" .. civName:gsub("|","/") .. "|" .. leaderName:gsub("|","/") .. "|" .. open)
+                print("DEAL|" .. i .. "|" .. civName:gsub("|","/") .. "|" .. leaderName:gsub("|","/") .. "|" .. open .. "|" .. stmt)
                 for item in deal:Items() do
                     local fromID = item:GetFromPlayerID()
                     local iType = item:GetType()
@@ -990,6 +1056,7 @@ for i = 0, 62 do
 end
 print("{SENTINEL}")
 """.replace("{SENTINEL}", SENTINEL)
+    )
 
 
 def build_respond_to_deal(other_player_id: int, accept: bool) -> str:
@@ -1561,6 +1628,7 @@ def parse_diplomacy_sessions(lines: list[str]) -> list[DiplomacySession]:
         if line.startswith("SESSION|"):
             parts = line.split("|")
             if len(parts) >= 5:
+                stype = parts[9] if len(parts) > 9 and parts[9] != "?" else ""
                 sessions.append(
                     DiplomacySession(
                         session_id=int(parts[1]),
@@ -1572,6 +1640,7 @@ def parse_diplomacy_sessions(lines: list[str]) -> list[DiplomacySession]:
                         reason_text=parts[6] if len(parts) > 6 else "",
                         buttons=parts[7] if len(parts) > 7 else "",
                         is_at_war=parts[8] == "1" if len(parts) > 8 else False,
+                        statement_type=stype,
                     )
                 )
         elif line.startswith("DEAL_ITEM|") and sessions:
@@ -1586,6 +1655,11 @@ def parse_diplomacy_sessions(lines: list[str]) -> list[DiplomacySession]:
                 amt_str = f" x{amount}" if amount > 0 else ""
                 entry = f"{'They offer' if from_tag == 'THEM' else 'You offer'}: {item_name}{amt_str}{dur_str}"
                 s = sessions[-1]
+                # A working deal left from our own proposal is not an offer
+                # when the AI's latest statement says otherwise.
+                if is_known_non_deal(s.statement_type):
+                    continue
+                s.deal_unconfirmed = not s.statement_type
                 s.deal_summary = (
                     (s.deal_summary + "; " + entry) if s.deal_summary else entry
                 )
@@ -1600,11 +1674,17 @@ def parse_pending_deals_response(lines: list[str]) -> list[PendingDeal]:
             parts = line.split("|")
             if len(parts) >= 4:
                 pid = int(parts[1])
+                session_open = len(parts) < 5 or parts[4] != "0"
+                stype = parts[5] if len(parts) > 5 and parts[5] != "?" else ""
+                # An open session whose latest AI statement is not a deal has no deal to show.
+                if session_open and is_known_non_deal(stype):
+                    continue
                 deals[pid] = PendingDeal(
                     other_player_id=pid,
                     other_player_name=parts[2],
                     other_leader_name=parts[3],
-                    session_open=len(parts) < 5 or parts[4] != "0",
+                    session_open=session_open,
+                    unconfirmed=session_open and not stype,
                 )
         elif line.startswith("ITEM|"):
             parts = line.split("|")

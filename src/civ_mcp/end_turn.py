@@ -552,6 +552,124 @@ async def _end_turn_request_dropped(gs: GameState, turn_before: int | None) -> b
     return stuck(await sample())
 
 
+def _is_war_declaration(s: lq.DiplomacySession) -> bool:
+    """A war declaration on us: we are at war and the AI's statement is a DECLARE_*_WAR.
+
+    is_at_war alone does not qualify: an enemy's offer or warning is not a declaration.
+    """
+    return s.is_at_war and s.statement_type in lq.WAR_DECLARATIONS
+
+
+async def _dismiss_wars(
+    gs: GameState, sessions: list[lq.DiplomacySession], wars: dict[int, str]
+) -> None:
+    """Close the war declarations among ``sessions`` that ``wars`` (player id -> name) lacks.
+
+    No view close here: AI turns are processing, and an AI-initiated view
+    closes itself in OnDiplomacySessionClosed.
+    """
+    for s in sessions:
+        if not _is_war_declaration(s) or s.other_player_id in wars:
+            continue
+        await gs.conn.execute_write(
+            lq.build_diplomacy_respond(s.other_player_id, "EXIT")
+        )
+        wars[s.other_player_id] = f"{s.other_civ_name} ({s.other_leader_name})"
+        log.info("Auto-dismissed war declaration from %s", s.other_civ_name)
+
+
+async def _sweep_sessions(
+    gs: GameState, wars: dict[int, str]
+) -> list[lq.DiplomacySession]:
+    """Re-read the open sessions: dismiss new war declarations into ``wars``, return the rest."""
+    sessions = await gs.get_diplomacy_sessions()
+    await _dismiss_wars(gs, sessions, wars)
+    return [s for s in sessions if not _is_war_declaration(s)]
+
+
+def _session_phase(s: lq.DiplomacySession) -> str:
+    if s.deal_summary:
+        phase = "deal"
+    elif s.statement_type in lq.DEAL_STATEMENTS:
+        phase = "deal offer"
+    elif s.buttons == "GOODBYE":
+        phase = "goodbye"
+    else:
+        phase = "active"
+    return f"{phase}, {s.statement_type or 'statement unknown'}"
+
+
+def _diplomacy_report(sessions: list[lq.DiplomacySession], war_names: list[str]) -> str:
+    """The text end_turn returns for AI sessions that pause the turn."""
+    info = [
+        f"{s.other_civ_name} ({s.other_leader_name}) [{_session_phase(s)}]"
+        for s in sessions
+    ]
+    lines: list[str] = []
+    if war_names:
+        lines.append(f"WAR DECLARED by {', '.join(war_names)}! (auto-dismissed)")
+    lines.append(f"Turn paused: AI diplomatic proposal from {', '.join(info)}.")
+    for s in sessions:
+        if s.dialogue_text:
+            lines.append(f'{s.other_civ_name} says: "{s.dialogue_text}"')
+        if s.reason_text:
+            lines.append(f"Reason: {s.reason_text}")
+        if s.is_at_war and s.statement_type in lq.DEAL_STATEMENTS:
+            lines.append(
+                f"{s.other_civ_name} is at war with us: this {s.statement_type} "
+                "is a deal offer (maybe peace), not a war declaration."
+            )
+        if s.deal_summary:
+            note = (
+                " (unconfirmed: the AI's statement type is unknown)"
+                if s.deal_unconfirmed
+                else ""
+            )
+            lines.append(f"Deal from {s.other_civ_name}: {s.deal_summary}{note}")
+    if any(s.deal_summary for s in sessions):
+        lines.append(
+            "Use respond_to_trade(other_player_id=X, accept=True/False) to handle it, then end_turn again."
+        )
+    else:
+        lines.append("Use respond_to_diplomacy to handle it, then end_turn again.")
+    return "\n".join(lines)
+
+
+async def _wait_after_war(
+    gs: GameState, turn_before: int | None, wars: dict[int, str]
+) -> tuple[str | None, bool]:
+    """After a war dismissal, wait up to 20s for the turn and report sessions that appear meanwhile.
+
+    The original ACTION_ENDTURN is still in flight, so it is not re-sent here.
+    """
+    for _ in range(10):
+        await asyncio.sleep(2.0)
+        turn_after, counter = await _read_turn_and_counter(gs)
+        if (
+            turn_after is not None
+            and turn_before is not None
+            and turn_after > turn_before
+        ):
+            return None, True  # turn advanced, caller handles snapshot
+        if _diplo_rose(gs, counter):
+            others = await _sweep_sessions(gs, wars)
+            if others:
+                return _diplomacy_report(others, list(wars.values())), False
+    others = await _sweep_sessions(gs, wars)
+    if others:
+        return _diplomacy_report(others, list(wars.values())), False
+    # Original ACTION_ENDTURN was consumed: next call must re-send
+    gs._pending_end_turn = False
+    gs._pending_end_turn_from = None
+    return (
+        f"WAR DECLARED by {', '.join(wars.values())}! Session dismissed.\n"
+        "Turn not seen advancing within 20s; the AI may still be finishing. "
+        "Check get_game_overview for the turn before calling end_turn again "
+        "(if it already moved on, do not end it).\n"
+        "Reassess: check unit positions, city defenses, and military strength."
+    ), False
+
+
 async def _check_mid_turn_diplomacy(
     gs: GameState,
     lua: str,
@@ -563,9 +681,9 @@ async def _check_mid_turn_diplomacy(
     agent if diplomacy was found, or None if no diplomacy detected.
     ``advanced`` is True if the turn advanced during war-declaration handling.
 
-    Handles war auto-dismiss, deal formatting, and session info.  Extracted
-    from the Phase 3 inline logic so both the early probe (Phase 2, ~45s)
-    and the full-timeout fallback (Phase 3) can share the same code.
+    Only a real war declaration (see ``_is_war_declaration``) is dismissed; any
+    other session is reported to the agent and left open. Shared by the
+    counter-triggered probes, the 45s probe and the Phase 3 fallback.
     """
     try:
         mid_sessions = await gs.get_diplomacy_sessions()
@@ -578,86 +696,14 @@ async def _check_mid_turn_diplomacy(
             await asyncio.sleep(2.0)
             mid_sessions = await gs.get_diplomacy_sessions()
 
-        # Auto-dismiss war declarations — these are informational only
-        # (you can't decline a war). Dismiss and report to the agent.
-        war_sessions = [s for s in mid_sessions if s.is_at_war]
-        if war_sessions:
-            war_names = []
-            for ws in war_sessions:
-                close_lua = lq.build_diplomacy_respond(ws.other_player_id, "EXIT")
-                await gs.conn.execute_write(close_lua)
-                war_names.append(f"{ws.other_civ_name} ({ws.other_leader_name})")
-                log.info(
-                    "Auto-dismissed war declaration from %s",
-                    ws.other_civ_name,
-                )
-            # No view close here: AI turns are processing, and an
-            # AI-initiated view closes itself in OnDiplomacySessionClosed.
-            # Remove war sessions from the list
-            mid_sessions = [s for s in mid_sessions if not s.is_at_war]
-            # If only war sessions, resume polling (original ACTION_ENDTURN
-            # is still in flight — do NOT re-send or turns will skip)
-            if not mid_sessions:
-                war_msg = ", ".join(war_names)
-                advanced = False
-                for _ in range(10):
-                    await asyncio.sleep(2.0)
-                    turn_after = await _get_turn_number(gs)
-                    if (
-                        turn_after is not None
-                        and turn_before is not None
-                        and turn_after > turn_before
-                    ):
-                        advanced = True
-                        break
-                if advanced:
-                    return None, True  # turn advanced, caller handles snapshot
-                # Original ACTION_ENDTURN was consumed — next call must re-send
-                gs._pending_end_turn = False
-                gs._pending_end_turn_from = None
-                return (
-                    f"WAR DECLARED by {war_msg}! Session dismissed.\n"
-                    "Turn not seen advancing within 20s; the AI may still be finishing. "
-                    "Check get_game_overview for the turn before calling end_turn again "
-                    "(if it already moved on, do not end it).\n"
-                    f"Reassess: check unit positions, city defenses, and military strength."
-                ), False
-
-        if not mid_sessions:
-            # All sessions were war declarations and turn advanced
-            return None, True if war_sessions else False
-
-        # Non-war sessions: format for agent
-        session_info = []
-        for s in mid_sessions:
-            phase = (
-                "deal"
-                if s.deal_summary
-                else ("goodbye" if s.buttons == "GOODBYE" else "active")
-            )
-            session_info.append(f"{s.other_civ_name} ({s.other_leader_name}) [{phase}]")
-        has_deal = any(s.deal_summary for s in mid_sessions)
-        lines: list[str] = []
-        if war_sessions:
-            war_names_str = ", ".join(f"{ws.other_civ_name}" for ws in war_sessions)
-            lines.append(f"WAR DECLARED by {war_names_str}! (auto-dismissed)")
-        lines.append(
-            f"Turn paused — AI diplomatic proposal from {', '.join(session_info)}.",
-        )
-        for s in mid_sessions:
-            if s.dialogue_text:
-                lines.append(f'{s.other_civ_name} says: "{s.dialogue_text}"')
-            if s.reason_text:
-                lines.append(f"Reason: {s.reason_text}")
-            if s.deal_summary:
-                lines.append(f"Deal from {s.other_civ_name}: {s.deal_summary}")
-        if has_deal:
-            lines.append(
-                "Use respond_to_trade(other_player_id=X, accept=True/False) to handle it, then end_turn again."
-            )
-        else:
-            lines.append("Use respond_to_diplomacy to handle it, then end_turn again.")
-        return "\n".join(lines), False
+        wars: dict[int, str] = {}
+        await _dismiss_wars(gs, mid_sessions, wars)
+        others = [s for s in mid_sessions if not _is_war_declaration(s)]
+        if wars and not others:
+            return await _wait_after_war(gs, turn_before, wars)
+        if not others:
+            return None, False
+        return _diplomacy_report(others, list(wars.values())), False
     except Exception:
         log.debug("Mid-turn diplomacy check failed", exc_info=True)
         return None, False
@@ -674,6 +720,61 @@ async def _get_turn_number(gs: GameState) -> int | None:
     except (LuaError, ValueError, IndexError):
         pass
     return None
+
+
+# One GameCore read for the turn and the recorder's counter (ExposedMembers, see trade_deal._LUA_RECORDER).
+_TURN_AND_COUNTER_LUA = (
+    "print(Game.GetCurrentGameTurn()); "
+    'print("DIPLO|" .. tostring(ExposedMembers and ExposedMembers.CivMcpDiploIn)); '
+    'print("---END---")'
+)
+
+
+async def _read_turn_and_counter(gs: GameState) -> tuple[int | None, int | None]:
+    """The turn number and the AI-statement counter (None when missing), one GameCore read."""
+    try:
+        lines = await gs.conn.execute_read(_TURN_AND_COUNTER_LUA)
+    except (LuaError, ValueError, IndexError):
+        return None, None
+    turn: int | None = None
+    counter: int | None = None
+    try:
+        turn = int(lines[0])
+    except (IndexError, ValueError):
+        pass
+    for line in lines:
+        if line.startswith("DIPLO|"):
+            value = line.split("|", 1)[1]
+            counter = int(value) if value.isdigit() else None
+    return turn, counter
+
+
+def _diplo_rose(gs: GameState, counter: int | None) -> bool:
+    """True when the AI-statement counter went up since end_turn last looked.
+
+    Records the value either way. A missing counter never counts as a rise.
+    """
+    if counter is None:
+        return False
+    seen = gs._diplo_counter_seen
+    gs._diplo_counter_seen = counter
+    return seen is not None and counter > seen
+
+
+async def _probe_on_rise(
+    gs: GameState, lua: str, turn_before: int | None
+) -> tuple[str | None, bool]:
+    """One session probe for a counter rise; the UI text fills in about a second later."""
+    await asyncio.sleep(1.0)
+    return await _check_mid_turn_diplomacy(gs, lua, turn_before)
+
+
+async def _install_diplo_recorder(gs: GameState) -> None:
+    """Install the statement recorder before ACTION_ENDTURN. A failure only loses the early probe."""
+    try:
+        await gs.conn.execute_write(lq.build_recorder_install())
+    except Exception:
+        log.debug("Diplomacy recorder install failed", exc_info=True)
 
 
 async def _check_victory_proximity(gs: GameState) -> list[lq.TurnEvent]:
@@ -1755,13 +1856,16 @@ async def execute_end_turn(gs: GameState) -> str:
         unit_ids = await _read_unit_ids(gs)
         # The request and its advance polling are bound to the live turn, not
         # the snapshot's: a failed fresh snapshot can leave an older one here.
-        live_turn = await _get_turn_number(gs)
+        # The recorder is installed first; its counter baseline is read with the turn.
+        await _install_diplo_recorder(gs)
+        live_turn, counter_base = await _read_turn_and_counter(gs)
         if live_turn is None:
             return (
                 "Couldn't read the current turn number, so the end turn request "
                 "was not sent. Call end_turn again."
             )
         turn_before = live_turn
+        gs._diplo_counter_seen = counter_base
         await gs.conn.execute_write(lua)
         gs._pending_end_turn = True
         gs._pending_end_turn_from = turn_before
@@ -1781,7 +1885,7 @@ async def execute_end_turn(gs: GameState) -> str:
     # Phase 1: Quick check (4s) — turn sometimes advances within 1-2s
     for _ in range(8):
         await asyncio.sleep(0.5)
-        turn_after = await _get_turn_number(gs)
+        turn_after, counter = await _read_turn_and_counter(gs)
         if (
             turn_after is not None
             and turn_before is not None
@@ -1789,6 +1893,13 @@ async def execute_end_turn(gs: GameState) -> str:
         ):
             advanced = True
             break
+        if _diplo_rose(gs, counter):
+            rise_msg, rise_advanced = await _probe_on_rise(gs, lua, turn_before)
+            if rise_msg is not None:
+                return rise_msg
+            if rise_advanced:
+                advanced = True
+                break
 
     wc_stall: dict = {}
     if not advanced and sent_now and await _end_turn_request_dropped(gs, turn_before):
@@ -1856,7 +1967,7 @@ async def execute_end_turn(gs: GameState) -> str:
         ]:
             await asyncio.sleep(delay)
             cumulative_wait += delay
-            turn_after = await _get_turn_number(gs)
+            turn_after, counter = await _read_turn_and_counter(gs)
             if (
                 turn_after is not None
                 and turn_before is not None
@@ -1864,6 +1975,14 @@ async def execute_end_turn(gs: GameState) -> str:
             ):
                 advanced = True
                 break
+            # An AI statement to us arrived: probe the sessions once for it.
+            if _diplo_rose(gs, counter):
+                rise_msg, rise_advanced = await _probe_on_rise(gs, lua, turn_before)
+                if rise_msg is not None:
+                    return rise_msg
+                if rise_advanced:
+                    advanced = True
+                    break
             # A special session holds the turn until we vote; keep probing
             # until the turn advances (it can open late, or a check can fail).
             agenda = await _poll_special_session(gs, special_state, cumulative_wait)

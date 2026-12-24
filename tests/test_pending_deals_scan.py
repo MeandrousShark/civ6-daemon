@@ -137,3 +137,26 @@ def test_narration_marks_queued_deal_and_lists_cities() -> None:
     assert "no open diplomacy session" not in nr.narrate_pending_deals(
         _scan("SESSIONS[1] = 4")
     )
+
+
+def test_open_session_with_a_non_deal_statement_lists_no_deal() -> None:
+    # Mali case: our old working deal sits in the INCOMING slot under a warning.
+    log = (
+        "__civmcp_dipl_log = {{from = 1, to = 0, sid = 4, "
+        'stype = "WARNING_DONT_SETTLE_NEAR_ME", sub = "NONE"}}'
+    )
+    assert _scan(f"SESSIONS[1] = 4; {log}") == []
+
+
+def test_open_session_with_a_deal_statement_is_confirmed() -> None:
+    log = (
+        "__civmcp_dipl_log = {{from = 1, to = 0, sid = 4, "
+        'stype = "MAKE_DEAL", sub = "NONE"}}'
+    )
+    (deal,) = _scan(f"SESSIONS[1] = 4; {log}")
+    assert deal.unconfirmed is False
+
+
+def test_open_session_without_a_logged_statement_is_unconfirmed() -> None:
+    (deal,) = _scan("SESSIONS[1] = 4")
+    assert deal.session_open is True and deal.unconfirmed is True

@@ -348,6 +348,17 @@ the exact terms of the deal this call built:
 - `CIV_MCP_SKIP_DIPLOMACY_QUEUE_CHECK=1` turns the check off, for false
   positives.
 
+### AI prompts during end_turn
+
+`end_turn` counts the statements AI leaders send us and checks the open sessions as soon as
+the count rises, so a trade offer or warning pauses the turn within seconds. The report names
+the statement type. Only a real `DECLARE_*_WAR` statement is dismissed automatically; an offer
+from a civ we're at war with is usually a peace deal, so read it before answering.
+
+`respond_to_trade` refuses with `NOT_A_DEAL` when the open prompt isn't a deal (use
+`respond_to_diplomacy`), and returns `UNCONFIRMED` when it couldn't see an accepted deal take
+effect. A deal under an unknown statement type is marked `(unconfirmed ...)`.
+
 ## Known issues
 
 Open after game 2 (India, T241):

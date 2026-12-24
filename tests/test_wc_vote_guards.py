@@ -627,6 +627,7 @@ def test_status_target_list_and_suggested_call_match_the_cast() -> None:
 
 from civ_mcp import end_turn as et  # noqa: E402
 from civ_mcp.lua.models import CongressResolution  # noqa: E402
+from poll_fakes import with_counter
 
 
 def _open_status() -> lq.WorldCongressStatus:
@@ -736,6 +737,8 @@ def _end_turn(monkeypatch, conn: _SessConn, dropped: bool):
         return set()
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     monkeypatch.setattr(et, "_end_turn_request_dropped", request_dropped)
     monkeypatch.setattr(et, "_read_unit_ids", read_units)
     gs._pending_end_turn = True  # request already in flight, as after the first call
@@ -769,6 +772,8 @@ def test_end_turn_pauses_early_when_the_request_looks_dropped(
         return set()
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     monkeypatch.setattr(et, "_end_turn_request_dropped", dropped)
     monkeypatch.setattr(et, "_read_unit_ids", read_units)
     out = asyncio.run(et.execute_end_turn(gs))

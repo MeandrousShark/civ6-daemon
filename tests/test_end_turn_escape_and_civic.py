@@ -9,6 +9,7 @@ import pytest
 import civ_mcp.lua as lq
 from civ_mcp import end_turn as et
 from civ_mcp.game_state import GameState
+from poll_fakes import with_counter
 
 
 class Conn:
@@ -52,6 +53,7 @@ def stubs(monkeypatch):
 
     monkeypatch.setattr(et, "_world_congress_gate", none)
     monkeypatch.setattr(et, "_get_turn_number", turn)
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn))
 
 
 def _run(conn: Conn) -> str:

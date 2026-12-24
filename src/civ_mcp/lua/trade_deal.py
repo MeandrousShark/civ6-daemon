@@ -31,8 +31,10 @@ from civ_mcp.lua._helpers import (
 # DiplomacyIncomingDeal (the AI's deal action, which the deal view reads) is
 # recorded as a pseudo statement INCOMING_DEAL with the session open at that
 # moment; it only corroborates a statement and is never used alone.
+# ExposedMembers.CivMcpDiploIn counts statements from another player to us
+# (not our own replies), so the GameCore poll in end_turn can see a new one.
 _LUA_RECORDER = """
-if __civmcp_dipl_ver ~= 2 then
+if __civmcp_dipl_ver ~= 3 then
     pcall(function()
         if __civmcp_dipl_handler then Events.DiplomacyStatement.Remove(__civmcp_dipl_handler) end
     end)
@@ -41,6 +43,9 @@ if __civmcp_dipl_ver ~= 2 then
     end)
     __civmcp_dipl_log = {}
     __civmcp_dipl_seq = 0
+    __civmcp_dipl_in = 0
+    if not ExposedMembers then ExposedMembers = {} end
+    ExposedMembers.CivMcpDiploIn = 0
     -- Identifies this Lua state; a game load rebuilds the state and drops it.
     __civmcp_gen = (tostring({}):gsub("[^%w]", ""))
     __civmcp_dipl_handler = function(fromPlayer, toPlayer, v)
@@ -58,6 +63,10 @@ if __civmcp_dipl_ver ~= 2 then
                 act = v.DealAction, resp = v.RespondingToDealAction, rtype = v.ResponseType,
             }
             if #log > 64 then table.remove(log, 1) end
+            if fromPlayer ~= me and toPlayer == me then
+                __civmcp_dipl_in = __civmcp_dipl_in + 1
+                ExposedMembers.CivMcpDiploIn = __civmcp_dipl_in
+            end
         end)
     end
     __civmcp_deal_handler = function(fromPlayer, toPlayer, eAction)
@@ -82,7 +91,7 @@ if __civmcp_dipl_ver ~= 2 then
     end
     local okAdd = pcall(function() Events.DiplomacyStatement.Add(__civmcp_dipl_handler) end)
     pcall(function() Events.DiplomacyIncomingDeal.Add(__civmcp_deal_handler) end)
-    if okAdd then __civmcp_dipl_ver = 2 end
+    if okAdd then __civmcp_dipl_ver = 3 end
 end
 """
 
@@ -328,7 +337,7 @@ def build_trade_prepare(other_player_id: int) -> str:
 local name = Locale.Lookup(PlayerConfigurations[target]:GetCivilizationShortDescription())
 print("CIV|" .. target .. "|" .. name:gsub("|","/"))
 {_LUA_RECORDER}
-print("REC|" .. (__civmcp_dipl_ver == 2 and "1" or "0"))
+print("REC|" .. (__civmcp_dipl_ver == 3 and "1" or "0"))
 print("GEN|" .. tostring(__civmcp_gen))
 local sid = DiplomacyManager.FindOpenSessionID(me, target)
 if sid and sid >= 0 then
@@ -366,7 +375,7 @@ local me = Game.GetLocalPlayer()
 local target = {lua_int(other_player_id, "player id")}
 local since = {lua_int(since_seq, "sequence")}
 {_LUA_ENUM_NAMES}
-print("REC|" .. (__civmcp_dipl_ver == 2 and "1" or "0"))
+print("REC|" .. (__civmcp_dipl_ver == 3 and "1" or "0"))
 local sid = DiplomacyManager.FindOpenSessionID(me, target)
 print("SES|" .. ((sid and sid >= 0) and sid or -1))
 for _, e in ipairs(__civmcp_dipl_log or {{}}) do
@@ -378,6 +387,19 @@ for _, e in ipairs(__civmcp_dipl_log or {{}}) do
     end
 end
 print("SEQ|" .. (__civmcp_dipl_seq or 0))
+print("{SENTINEL}")
+"""
+
+
+def build_recorder_install() -> str:
+    """Install the statement recorder in this Lua state if it is missing (InGame).
+
+    end_turn runs it before ACTION_ENDTURN, so the AI's statements to us are
+    counted while the turn is paused. Prints REC|1 when the recorder is in place.
+    """
+    return f"""
+{_LUA_RECORDER}
+print("REC|" .. (__civmcp_dipl_ver == 3 and "1" or "0"))
 print("{SENTINEL}")
 """
 
@@ -756,6 +778,49 @@ end
 local sentSeq = __civmcp_dipl_seq or 0
 DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, me, target)
 print("ACCEPT_SENT|" .. sentSeq)
+print("{SENTINEL}")
+"""
+
+
+def build_incoming_deal_read(other_player_id: int) -> str:
+    """Read-only baseline before accepting the AI's deal (InGame).
+
+    Prints SES|sid, the AITEM lines of the incoming deal as it stands (the
+    format build_trade_accept prints), SNAP/SNAPRES and SEQ. Sends nothing.
+    Prints NO_SESSION when no session with the player is open.
+    """
+    return f"""
+local me = Game.GetLocalPlayer()
+local target = {lua_int(other_player_id, "player id")}
+local sid = DiplomacyManager.FindOpenSessionID(me, target)
+if not sid or sid < 0 then print("NO_SESSION") print("{SENTINEL}") return end
+print("SES|" .. sid)
+local respDeal = DealManager.GetWorkingDeal(DealDirection.INCOMING, me, target)
+local count = 0
+if respDeal then pcall(function() count = respDeal:GetItemCount() or 0 end) end
+if count > 0 then
+    for item in respDeal:Items() do
+        local fromID = item:GetFromPlayerID()
+        local iType = item:GetType()
+        local subType = item:GetSubType() or -1
+        local tn, vn = "OTHER", ""
+        if iType == DealItemTypes.GOLD then tn = "GOLD"
+        elseif iType == DealItemTypes.FAVOR then tn = "FAVOR"
+        elseif iType == DealItemTypes.RESOURCES then
+            tn = "RESOURCE"
+            local r = GameInfo.Resources[item:GetValueType() or -1]
+            vn = r and r.ResourceType or ""
+        elseif iType == DealItemTypes.AGREEMENTS then
+            tn = "AGREEMENT"
+            if subType == DealAgreementTypes.OPEN_BORDERS then vn = "OPEN_BORDERS" end
+        end
+        print("AITEM|" .. (fromID == me and "US" or "THEM") .. "|" .. tn .. "|" .. (item:GetAmount() or 0) .. "|" .. (item:GetDuration() or 0) .. "|" .. vn)
+    end
+    {_lua_snapshot([], "respDeal")}
+else
+    {_lua_snapshot([])}
+end
+print("SEQ|" .. (__civmcp_dipl_seq or 0))
 print("{SENTINEL}")
 """
 

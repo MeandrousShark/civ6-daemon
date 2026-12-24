@@ -88,6 +88,9 @@ from civ_mcp.lua.congress import (  # noqa: F401
     parse_world_congress_response,
 )
 from civ_mcp.lua.diplomacy import (  # noqa: F401
+    DEAL_STATEMENTS,
+    WAR_DECLARATIONS,
+    is_known_non_deal,
     DIPLO_ACTION_ALIASES,
     DIPLO_ACTIONS,
     DiploState,
@@ -127,6 +130,8 @@ from civ_mcp.lua.diplomacy import (  # noqa: F401
     parse_test_trade_response,
 )
 from civ_mcp.lua.trade_deal import (  # noqa: F401
+    build_incoming_deal_read,
+    build_recorder_install,
     build_alliance_propose,
     build_diplo_queue_check,
     build_peace_propose,

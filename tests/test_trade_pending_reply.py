@@ -14,6 +14,7 @@ from trade_fakes import PROPOSED, TradeConn, response_event
 from civ_mcp.diplo_log import DiplomacyLogWatch
 from civ_mcp.end_turn import _end_turn_gate
 from civ_mcp.game_state import GameState
+from poll_fakes import with_counter
 
 GOLD_10 = [{"type": "GOLD", "amount": 10}]
 HEADER = "Game Turn, From, To, Initiator, Type, SubType, Message\n"

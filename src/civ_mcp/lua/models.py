@@ -489,8 +489,12 @@ class DiplomacySession:
     )
     deal_summary: str = ""  # human-readable deal content when AI proposes a deal (e.g. "They offer: Research Alliance (25 turns)")
     is_at_war: bool = (
-        False  # True if this player declared war (session is war declaration)
+        False  # True when we are at war with this player (not a declaration by itself)
     )
+    # The AI's latest statement in this session (e.g. MAKE_DEAL); "" when unknown
+    statement_type: str = ""
+    # deal_summary is shown although statement_type is unknown
+    deal_unconfirmed: bool = False
 
 
 @dataclass
@@ -880,6 +884,8 @@ class PendingDeal:
     items_from_us: list[DealItem] = field(default_factory=list)
     # False: the deal is visible but FindOpenSessionID found no open session
     session_open: bool = True
+    # True: the open session's latest AI statement is unknown, so it is not confirmed as a deal
+    unconfirmed: bool = False
 
 
 @dataclass

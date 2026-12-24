@@ -13,6 +13,7 @@ import pytest
 import civ_mcp.lua as lq
 from civ_mcp import end_turn as et
 from civ_mcp.game_state import GameState
+from poll_fakes import with_counter
 
 
 def _city(
@@ -133,6 +134,8 @@ def _resume(monkeypatch, conn: Conn, gs: State) -> str:
         return conn.turn
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     return asyncio.run(et.execute_end_turn(gs))
 
 

@@ -1093,9 +1093,14 @@ def narrate_diplomacy_sessions(sessions: list[lq.DiplomacySession]) -> str:
             lines.append(f"  Reason: {s.reason_text}")
         if s.buttons:
             lines.append(f"  Buttons: {s.buttons}")
+        if s.statement_type:
+            lines.append(f"  Statement: {s.statement_type}")
         # Phase-appropriate guidance
         if s.deal_summary:
-            lines.append(f"  Deal: {s.deal_summary}")
+            unconfirmed = (
+                " (unconfirmed: statement type unknown)" if s.deal_unconfirmed else ""
+            )
+            lines.append(f"  Deal: {s.deal_summary}{unconfirmed}")
             lines.append(
                 f"  This is a DEAL proposal — use respond_to_trade(other_player_id={s.other_player_id}, accept=True/False)"
             )
@@ -1198,6 +1203,10 @@ def narrate_pending_deals(deals: list[lq.PendingDeal]) -> str:
         lines.append(
             f"\n  From: {d.other_player_name} ({d.other_leader_name}) [player {d.other_player_id}]"
         )
+        if d.unconfirmed:
+            lines.append(
+                "  (unconfirmed: the open session's latest AI statement is unknown)"
+            )
         if not d.session_open:
             lines.append(
                 "  (no open diplomacy session found: the offer is queued or its "

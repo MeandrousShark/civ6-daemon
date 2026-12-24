@@ -1540,6 +1540,9 @@ async def respond_to_trade(ctx: Context, other_player_id: int, accept: bool) -> 
         accept: True to accept the deal, False to reject it
 
     Use get_pending_trades first to see what's being offered.
+    If the open session is a non-deal statement (a warning, a declaration), nothing
+    is sent and NOT_A_DEAL points to respond_to_diplomacy. An accept reports
+    UNCONFIRMED when the deal's enactment is not seen in time.
     """
     gs = _get_game(ctx)
     return await _logged(

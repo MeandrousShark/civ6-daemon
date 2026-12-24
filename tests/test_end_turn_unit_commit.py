@@ -13,6 +13,7 @@ import pytest
 import civ_mcp.lua as lq
 from civ_mcp import end_turn as et
 from civ_mcp.game_state import GameState
+from poll_fakes import with_counter
 
 UNITS_BEFORE = [
     "UNIT|10|UNIT_WARRIOR|5|6|2|1|1|1",
@@ -101,6 +102,8 @@ def _run(monkeypatch, conn, dropped=False, known=None, pending=None):
         return dropped
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     monkeypatch.setattr(et, "_end_turn_request_dropped", request_dropped)
     if pending is not None:
         gs._pending_end_turn = True

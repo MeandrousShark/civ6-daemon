@@ -1226,3 +1226,50 @@ async def _at_peace(gs: GameState, player: int) -> bool:
         log.debug("Peace state re-read failed", exc_info=True)
         return False
     return any("AT_PEACE" in ln for ln in lines)
+
+
+@dataclass
+class IncomingBaseline:
+    """The AI's incoming deal as it stands before we accept it."""
+
+    session_id: int
+    seq: int
+    before: TradeSnapshot | None
+    exp: Expectation
+
+
+async def deal_refusal(gs: GameState, player: int) -> str | None:
+    """The refusal when the open session with ``player`` is known not to be a deal."""
+    sessions = await gs.get_diplomacy_sessions()
+    session = next((s for s in sessions if s.other_player_id == player), None)
+    if session is None or not lq.is_known_non_deal(session.statement_type):
+        return None
+    return (
+        f"Error: NOT_A_DEAL|The open session with {session.other_civ_name} is a "
+        f"{session.statement_type} statement, not a deal; nothing was sent. "
+        "Answer it with respond_to_diplomacy."
+    )
+
+
+async def incoming_baseline(gs: GameState, player: int) -> IncomingBaseline | None:
+    """Read the incoming deal, the snapshot and the recorder position before an accept.
+
+    None when no session with ``player`` is open.
+    """
+    lines = await gs.conn.execute_write(lq.build_incoming_deal_read(player))
+    poll = lq.parse_trade_events(lines)
+    if poll.session_id < 0:
+        return None
+    return IncomingBaseline(
+        session_id=poll.session_id,
+        seq=poll.seq,
+        before=lq.parse_trade_snapshot(lines),
+        exp=expectation(*accepted_terms(lines)),
+    )
+
+
+async def accept_confirmed(gs: GameState, player: int, base: IncomingBaseline) -> bool:
+    """True when the game shows the accepted deal enacted (the AI's echo, or our state moved)."""
+    return await _wait_enacted(
+        gs, player, base.seq, base.session_id, base.before, base.exp, ENACT_POLLS
+    )

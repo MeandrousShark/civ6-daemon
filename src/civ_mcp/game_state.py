@@ -131,6 +131,8 @@ class GameState:
         # ``_stuck_statements``). Trade calls and loads mark it.
         self._diplo_log = DiplomacyLogWatch()
         self._diplo_gen: str | None = None
+        # AI statements to us counted by the recorder, as last handled by end_turn
+        self._diplo_counter_seen: int | None = None
 
     async def get_game_identity(self) -> tuple[str, int]:
         """Return (civ_type_lower, random_seed) for the current game.
@@ -2136,12 +2138,31 @@ class GameState:
         return lq.parse_pending_deals_response(lines)
 
     async def respond_to_deal(self, other_player_id: int, accept: bool) -> str:
+        from civ_mcp import trade_flow
+
+        refusal = await trade_flow.deal_refusal(self, other_player_id)
+        if refusal:
+            return refusal
+        base = (
+            await trade_flow.incoming_baseline(self, other_player_id)
+            if accept
+            else None
+        )
         lua = lq.build_respond_to_deal(other_player_id, accept)
         lines = await self.conn.execute_write(lua)
         result = _action_result(lines)
-        if not result.startswith("Error"):
-            await self._close_diplomacy_view_after(other_player_id)
-        return result
+        if result.startswith("Error"):
+            return result
+        await self._close_diplomacy_view_after(other_player_id)
+        if base is None or not accept:
+            return result
+        if await trade_flow.accept_confirmed(self, other_player_id, base):
+            return result
+        name = result.partition("|")[2] or f"player {other_player_id}"
+        return (
+            f"UNCONFIRMED|Accept sent to {name}, but the deal's enactment was not "
+            "confirmed in time. Check gold, resources and diplomacy before relying on it."
+        )
 
     async def propose_trade(
         self,

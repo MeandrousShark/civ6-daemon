@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from civ_mcp import end_turn as et
 from civ_mcp import lua as lq
+from poll_fakes import with_counter
 
 
 class Gs:
@@ -25,7 +26,9 @@ class Gs:
         return []
 
 
-def _war(name: str = "Spain") -> SimpleNamespace:
+def _war(
+    name: str = "Spain", statement: str = "DECLARE_SURPRISE_WAR"
+) -> SimpleNamespace:
     return SimpleNamespace(
         is_at_war=True,
         other_player_id=3,
@@ -34,7 +37,9 @@ def _war(name: str = "Spain") -> SimpleNamespace:
         dialogue_text="We are at war.",
         reason_text="",
         deal_summary="",
+        deal_unconfirmed=False,
         buttons="",
+        statement_type=statement,
     )
 
 
@@ -49,6 +54,8 @@ def _turns(monkeypatch, readings: list[int]) -> None:
         return None
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     monkeypatch.setattr(asyncio, "sleep", no_sleep)
 
 

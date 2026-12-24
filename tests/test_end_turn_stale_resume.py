@@ -13,6 +13,7 @@ import pytest
 import civ_mcp.lua as lq
 from civ_mcp import end_turn as et
 from civ_mcp.game_state import GameState
+from poll_fakes import with_counter
 
 
 def _snap(turn: int, *units: lq.UnitInfo) -> lq.TurnSnapshot:
@@ -114,6 +115,8 @@ def _run(monkeypatch, conn, gs):
         return conn.turn
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     return asyncio.run(et.execute_end_turn(gs))
 
 
@@ -166,6 +169,8 @@ def test_a_resume_that_has_not_advanced_yet_still_waits_for_the_transition(
         return 154 if polls["n"] <= 3 else 155
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     out = asyncio.run(et.execute_end_turn(gs))
     assert conn.sent == 0
     assert out.startswith("Turn 154 -> 155") and "Carried over" not in out
@@ -209,6 +214,8 @@ def test_header_is_refreshed_when_a_diplomacy_path_advanced_the_turn(
         return 146 if calls["after_probe"] else 145
 
     monkeypatch.setattr(et, "_get_turn_number", polling_turn)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(polling_turn))
     monkeypatch.setattr(et, "_check_mid_turn_diplomacy", probe)
     monkeypatch.setattr(et, "_poll_special_session", lambda *a, **k: _none())
     monkeypatch.setattr(et, "_poll_wc_stall", lambda *a, **k: _none())
@@ -254,6 +261,8 @@ def test_failed_snapshot_after_resume_polls_from_the_live_turn(stubs, monkeypatc
         return 155 if polls["n"] <= 4 else 156
 
     monkeypatch.setattr(et, "_get_turn_number", turn_number)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(turn_number))
     out = asyncio.run(et.execute_end_turn(gs))
     assert sent == [155], "exactly one request, for T155"
     assert pending_during_polls[:3] == [True, True, True]
@@ -270,6 +279,8 @@ def test_unreadable_turn_blocks_the_request(stubs, monkeypatch):
         return None
 
     monkeypatch.setattr(et, "_get_turn_number", no_turn)
+
+    monkeypatch.setattr(et, "_read_turn_and_counter", with_counter(no_turn))
     out = asyncio.run(et.execute_end_turn(gs))
     assert conn.sent == 0 and gs._pending_end_turn is False
     assert "Call end_turn again" in out
