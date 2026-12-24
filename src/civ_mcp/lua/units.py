@@ -1452,6 +1452,15 @@ local function civmcpSetDistrictTarget(owner, dCity, dist)
         enemyName = dType .. " (" .. cname .. ")"
     end
 end
+-- A unit of a civ we are at peace with does not stop an at-war city or district on the tile from being the target
+if enemy ~= nil and not religiousAttacker and not civmcpAtWarWith(enemy:GetOwner()) then
+    local dOwner, _, dDist = civmcpEnemyDistrictAt({target_x}, {target_y})
+    if dDist ~= nil and civmcpAtWarWith(dOwner) then
+        local dInfo = GameInfo.Districts[dDist:GetType()]
+        local isCenter = dInfo ~= nil and dInfo.DistrictType == "DISTRICT_CITY_CENTER"
+        if isCenter or civmcpGarrisonOf(dDist, DefenseTypes.DISTRICT_GARRISON) > 0 then enemy = nil end
+    end
+end
 if enemy == nil then
     local tplot = Map.GetPlot({target_x}, {target_y})
     if tplot and tplot:IsCity() and tplot:GetOwner() >= 0 and tplot:GetOwner() ~= me then
