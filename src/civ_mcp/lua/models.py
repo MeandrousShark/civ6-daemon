@@ -915,6 +915,8 @@ class DealOptions:
     their_strategics: list[str] = field(default_factory=list)
     our_cities: list[TradeableCity] = field(default_factory=list)
     their_cities: list[TradeableCity] = field(default_factory=list)
+    our_great_works: list[str] = field(default_factory=list)
+    their_great_works: list[str] = field(default_factory=list)
     has_open_borders: bool = False
     alliance_eligible: bool = False
     current_alliance: str | None = None

@@ -888,6 +888,19 @@ for _, city in Players[target]:GetCities():Members() do
     local isCapital = city:IsCapital() and "1" or "0"
     print("CITY|THEIRS|" .. cid .. "|" .. cName .. "|" .. pop .. "|" .. isCapital)
 end
+local function printWorks(side, fromId, toId)
+    pcall(function()
+        for _, e in ipairs(DealManager.GetPossibleDealItems(fromId, toId, DealItemTypes.GREATWORK) or {{}}) do
+            local row = GameInfo.GreatWorks[e.ForTypeDescriptionID]
+            if row and e.IsValid then
+                local kind = (row.GreatWorkObjectType or ""):gsub("GREATWORKOBJECT_", "")
+                print("GW|" .. side .. "|" .. e.ForType .. "|" .. Locale.Lookup(row.Name):gsub("|", "/") .. "|" .. kind .. "|" .. (row.Tourism or 0))
+            end
+        end
+    end)
+end
+printWorks("OURS", me, target)
+printWorks("THEIRS", target, me)
 print("{SENTINEL}")
 """
 
@@ -953,6 +966,14 @@ def parse_deal_options_response(lines: list[str]) -> DealOptions:
                     opts.our_cities.append(city)
                 else:
                     opts.their_cities.append(city)
+        elif line.startswith("GW|"):
+            parts = line.split("|")
+            if len(parts) >= 6:
+                label = f"#{parts[2]} {parts[3]} ({parts[4].lower()}, tourism {parts[5]})"
+                if parts[1] == "OURS":
+                    opts.our_great_works.append(label)
+                else:
+                    opts.their_great_works.append(label)
     return opts
 
 

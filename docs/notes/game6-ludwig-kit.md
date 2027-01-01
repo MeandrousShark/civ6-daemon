@@ -19,6 +19,8 @@ Read from the installed game and mod files on 2026-12-31.
 
 Plan: in each city pick one wonder tile with as many district tiles around it as possible, place the
 wonder early and ring it with districts. Pair every Hansa with a Commercial Hub and an Aqueduct.
+Each turn a district or wonder is placed, check the open tiles around every wonder first (user, T113).
+T113: placing Temple of Artemis at (51,21) next to 5 districts gave +11 culture at once.
 An unfinished wonder is lost if another civ completes it, so prefer ones nobody is racing for.
 
 ## Urban Identities (mod)
@@ -51,3 +53,16 @@ Kelp: +1 food, slows ships, removable with Celestial Navigation. Sea luxuries di
 Fisheries can't be worked but give adjacent Fishing Boats +2 food.
 
 Barbarian Clans and Secret Societies are in `rules/deity-playbook.md`.
+
+## Alcazars (user, T117)
+
+We are suzerain of Granada, so Builders can make them. +2 culture, science equal to half the tile's
+Appeal, tourism from culture after Flight. Any land tile without a feature or resource, never next
+to another Alcazar. `get_builder_tasks` does not list them: check open tiles by Appeal by hand.
+
+## Tourism routes (user, T130)
+
+- Open borders and a trade route each add +25% tourism towards that civ. Alliances already include mutual open borders
+  (checked T130 for America, India and England).
+- Keep one international route to every major civ. Spend gold on Markets and Lighthouses for capacity, then Traders.
+- Egypt (denounced us) and the unmet civ still need borders and a route.

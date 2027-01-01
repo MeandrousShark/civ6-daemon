@@ -268,6 +268,8 @@ def _describe(item: dict) -> str:
         return str(item["subtype"]).replace("_", " ").title()
     if kind == "CITY":
         return "City"
+    if kind == "GREAT_WORK":
+        return f"Great Work #{item['index']}" if "index" in item else "Great Work"
     return kind.title()
 
 

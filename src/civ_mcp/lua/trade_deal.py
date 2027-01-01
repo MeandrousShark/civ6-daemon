@@ -162,7 +162,8 @@ pcall(function() ownSession = DiplomacyManager.GetSessionInfo(sid).FromPlayer ==
 """
 
 # One comparable key per deal item: SIDE|KIND|amount|name|duration. SIDE is US
-# (we give) or THEM; name is the resource type or OPEN_BORDERS. Needs ``me``.
+# (we give) or THEM; name is the resource type, OPEN_BORDERS or a great work's
+# index. Needs ``me``.
 _LUA_TERM_KEY = """
 local function termKey(item)
     local fromID = item:GetFromPlayerID()
@@ -179,6 +180,9 @@ local function termKey(item)
     elseif iType == DealItemTypes.AGREEMENTS then
         kind = "AGREEMENT" amount = 0 name = "?"
         if item:GetSubType() == DealAgreementTypes.OPEN_BORDERS then name = "OPEN_BORDERS" end
+    elseif iType == DealItemTypes.GREATWORK then
+        kind = "GREAT_WORK" amount = 0 duration = 0
+        name = tostring(item:GetValueType() or "?")
     end
     return (fromID == me and "US" or "THEM") .. "|" .. kind .. "|" .. amount .. "|" .. name .. "|" .. duration
 end
@@ -233,6 +237,15 @@ def _lua_deal_item(from_var: str, item: dict) -> str:
         return (
             f"do local ci = deal:AddItemOfType(DealItemTypes.CITIES, {from_var}) "
             f"if ci then ci:SetValueType({city_id}) end end"
+        )
+    elif t == "GREAT_WORK":
+        # Both fields, as the deal screen sets them: subtype = the GreatWorks
+        # row, value = the index of this work in the running game.
+        index = lua_int(item["index"], "great work index")
+        return (
+            f"do local gw = deal:AddItemOfType(DealItemTypes.GREATWORK, {from_var}) "
+            f"if gw then gw:SetSubType(Game.GetGreatWorkTypeFromIndex({index})) "
+            f"gw:SetValueType({index}) end end"
         )
     else:
         return f"-- unsupported deal item type: {t}"
@@ -600,8 +613,8 @@ def term_keys(offer_items: list[dict], request_items: list[dict]) -> list[str] |
     Keys are ``SIDE|KIND|amount|name|duration`` (SIDE US = we give), the same
     format the Lua ``termKey`` computes from the deal items. A duration of
     ``*`` means any (an Open Borders item with no explicit duration, whose
-    length comes from the game). Only gold, gold per turn, resources, favor
-    and Open Borders can be verified; anything else returns None.
+    length comes from the game). Only gold, gold per turn, resources, favor,
+    great works and Open Borders can be verified; anything else returns None.
     """
     keys: list[str] = []
     for items, side in ((offer_items, "US"), (request_items, "THEM")):
@@ -620,6 +633,8 @@ def term_keys(offer_items: list[dict], request_items: list[dict]) -> list[str] |
                 keys.append(f"{side}|FAVOR|{amount}||0")
             elif kind == "AGREEMENT" and str(item["subtype"]).upper() == "OPEN_BORDERS":
                 keys.append(f"{side}|AGREEMENT|0|OPEN_BORDERS|{duration or '*'}")
+            elif kind == "GREAT_WORK":
+                keys.append(f"{side}|GREAT_WORK|0|{int(item['index'])}|0")
             else:
                 return None
     return sorted(keys)
@@ -764,6 +779,12 @@ for item in respDeal:Items() do
         desc = amount .. " Diplomatic Favor"
     elseif iType == DealItemTypes.CITIES then
         desc = "City"
+    elseif iType == DealItemTypes.GREATWORK then
+        desc = "Great Work"
+        pcall(function()
+            local gw = GameInfo.GreatWorks[Game.GetGreatWorkTypeFromIndex(item:GetValueType())]
+            desc = "Great Work: " .. Locale.Lookup(gw.Name):gsub("|", "/")
+        end)
     end
     print((fromID == me and "WEGIVE|" or "THEYGIVE|") .. desc)
     local tn, vn = "OTHER", ""

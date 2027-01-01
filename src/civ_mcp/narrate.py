@@ -1292,6 +1292,10 @@ def narrate_deal_options(opts: lq.DealOptions) -> str:
             lines.append(f"  Luxuries: {', '.join(opts.their_luxuries)}")
         if opts.their_strategics:
             lines.append(f"  Strategics: {', '.join(opts.their_strategics)}")
+    if opts.our_great_works:
+        lines.append(f"\nOur great works: {', '.join(opts.our_great_works)}")
+    if opts.their_great_works:
+        lines.append(f"\nTheir great works: {', '.join(opts.their_great_works)}")
     if opts.our_cities:
         lines.append(f"\nOur cities ({len(opts.our_cities)}):")
         for c in opts.our_cities:

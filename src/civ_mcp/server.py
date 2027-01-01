@@ -1573,6 +1573,18 @@ def _parse_trade_resources(spec: str) -> list[dict]:
     return items
 
 
+def _parse_trade_great_works(spec: str) -> list[dict]:
+    """Parse "8,#10" into great work deal items."""
+    items: list[dict] = []
+    for part in (w.strip().lstrip("#") for w in str(spec).split(",") if w.strip()):
+        if not part.isascii() or not part.isdigit():
+            raise ValueError(
+                f"Invalid great work {part!r}: use the numbers from get_trade_options"
+            )
+        items.append({"type": "GREAT_WORK", "index": int(part)})
+    return items
+
+
 # Trade sends stay off until a live test of the event-paced flow passes (lessons.md).
 TRADE_SEND_ENV = "CIV_MCP_TRADE_SEND"
 
@@ -1592,6 +1604,8 @@ async def propose_trade(
     request_favor: int = 0,
     request_open_borders: bool = False,
     joint_war_target: int = 0,
+    offer_great_works: str = "",
+    request_great_works: str = "",
     mode: str = "send",
     allow_last_copy: bool = False,
 ) -> str:
@@ -1611,6 +1625,10 @@ async def propose_trade(
         request_favor: Diplomatic favor to request from them
         request_open_borders: True to request their open borders
         joint_war_target: Player ID of a third civ to declare joint war against
+        offer_great_works: Comma-separated great work numbers to give, as listed by
+            get_trade_options ("#8" or "8")
+        request_great_works: Comma-separated great work numbers to ask for; we need an
+            empty slot of the right kind
         mode: "send" to commit the deal, "test" to preview AI's counter-offer without committing
             (test also warns when the deal would give away our last copy of a luxury)
         allow_last_copy: True to send a deal that gives away our last copy of a luxury
@@ -1634,6 +1652,8 @@ async def propose_trade(
     try:
         offer_items.extend(_parse_trade_resources(offer_resources))
         request_resource_items = _parse_trade_resources(request_resources)
+        offer_items.extend(_parse_trade_great_works(offer_great_works))
+        request_items.extend(_parse_trade_great_works(request_great_works))
     except ValueError as e:
         return f"Error: {e}"
     if offer_favor > 0:
