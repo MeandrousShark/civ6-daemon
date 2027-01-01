@@ -391,3 +391,22 @@ def test_failed_plot_scan_falls_back_to_the_old_rules() -> None:
     assert "OK:PRODUCING|BUILDING_STATUE_LIBERTY|3 turns" in lines
     lines = _produce_item("BUILDING", "BUILDING_STATUE_LIBERTY", overrides=broken)
     assert any(line.startswith("ERR:MISSING_COORDS|") for line in lines)
+
+
+# A Landsknecht went into six build queues live (Ludwig T146): the engine takes a
+# MustPurchase unit in the queue, but the game's own screen never offers it.
+MUST_BUY = "UNITS[1].MustPurchase = true\n"
+
+
+def test_a_purchase_only_unit_is_refused_as_production():
+    out = _produce(MUST_BUY)
+    assert any(l.startswith("ERR:BUY_ONLY|UNIT_MUSKETMAN") for l in out), out
+
+
+def test_a_purchase_only_unit_is_marked_in_the_listing():
+    options = lq.parse_city_production_response(_listing(MUST_BUY))
+    by_name = {o.item_name: o for o in options}
+    assert by_name["UNIT_MUSKETMAN"].buy_only
+    assert not by_name["UNIT_WARRIOR"].buy_only
+    text = nr.narrate_city_production(options)
+    assert "UNIT_MUSKETMAN (cost 100, BUY ONLY, buy: 300g" in text

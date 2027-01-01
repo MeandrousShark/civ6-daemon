@@ -311,6 +311,7 @@ class ProductionOption:
     turns: int = 0  # estimated turns to produce
     gold_cost: int = -1  # gold purchase cost (-1 = not purchasable)
     faith_cost: int = -1  # faith purchase cost (-1 = not buyable with faith)
+    buy_only: bool = False  # purchase only: set_city_production refuses it
     is_repair: bool = False  # True if repairing a pillaged district/building
     repair_x: int | None = None  # district repair X coordinate
     repair_y: int | None = None  # district repair Y coordinate

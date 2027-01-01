@@ -430,6 +430,7 @@ for unit in GameInfo.Units() do
                 local adjCost = unit.Cost
                 pcall(function() local c = bq:GetProductionCost(unit.Hash); if c > 0 then adjCost = math.floor(c) end end)
                 print("UNIT|" .. unit.UnitType .. "|" .. adjCost .. "|" .. t .. "|" .. gc)
+                if unit.MustPurchase then print("BUYONLY|" .. unit.UnitType) end
                 local fp = getFaithPrice(unit, true)
                 if fp > 0 then print("FAITH|" .. unit.UnitType .. "|" .. fp) end
             end
@@ -608,6 +609,8 @@ if placed then placedNote = "|already placed at (" .. placed:GetX() .. "," .. pl
 {_lua_get_city(city_id)}
 local item = GameInfo.{table_name}["{item_name}"]
 if item == nil then {_bail(f"ERR:ITEM_NOT_FOUND|{item_name}")} end
+-- The engine accepts a purchase-only item in the queue; the game's screen never offers it.
+if item.MustPurchase then {_bail(f"ERR:BUY_ONLY|{item_name} can only be bought, never built. Use purchase_item.")} end
 local bq = pCity:GetBuildQueue()
 if not bq:CanProduce(item.Hash, true) then
     -- Diagnose why production is blocked
@@ -2059,6 +2062,7 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
             parts = line.split("|")
             if len(parts) == 3 and parts[2].isdigit():
                 faith_prices[parts[1]] = int(parts[2])
+    buy_only = {line.split("|")[1] for line in lines if line.startswith("BUYONLY|")}
     for line in lines:
         if line.startswith("CURPROJ|"):
             current = line.split("|")
@@ -2087,6 +2091,7 @@ def parse_city_production_response(lines: list[str]) -> list[ProductionOption]:
                     faith_cost=(
                         faith_prices.get(parts[1], -1) if not is_repair else -1
                     ),
+                    buy_only=parts[0] == "UNIT" and parts[1] in buy_only,
                     is_repair=is_repair,
                     no_tile=no_tile,
                     repair_x=repair_x,

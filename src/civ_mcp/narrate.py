@@ -677,6 +677,8 @@ def narrate_city_production(options: list[lq.ProductionOption]) -> str:
             t = f", {o.turns} turns" if o.turns > 0 else ""
             return f"  {o.item_name} [BUILDING NOW: {o.progress}/{o.cost}{t}]"
         t = f", {o.turns} turns" if o.turns > 0 else ""
+        if o.buy_only:
+            t = ", BUY ONLY"
         buy = f", buy: {o.gold_cost}g" if o.gold_cost > 0 else ""
         if o.faith_cost > 0:
             buy += f", buy: {o.faith_cost} faith"
