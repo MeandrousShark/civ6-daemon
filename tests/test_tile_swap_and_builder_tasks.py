@@ -271,6 +271,25 @@ def test_mines_only_on_bare_hills():
     assert not any("MINE" in t and "|3,0|" in t for t in tasks)
 
 
+def test_lumber_mill_waits_for_its_tech_and_floodplains_get_a_farm():
+    setup = """
+        GameInfo.Technologies = GameInfo.Technologies or {}
+        GameInfo.Technologies.TECH_CONSTRUCTION = {Index = 77}
+        GameInfo.Improvements.IMPROVEMENT_LUMBER_MILL.PrereqTech = "TECH_CONSTRUCTION"
+        Players[0].GetTechs = function() return {HasTech = function(_, i) return i == KNOWN end} end
+        GameInfo.Features[1] = {FeatureType = "FEATURE_FLOODPLAINS_GRASSLAND"}
+        local a = AddCity(1, "Aquileia", 0, 0)
+        AddPlot(1, 0, {city = a})
+        AddPlot(2, 0, {city = a})
+        Map.GetPlot(1, 0).GetFeatureType = function() return 0 end
+        Map.GetPlot(2, 0).GetFeatureType = function() return 1 end
+        """
+    locked = _scan(setup)
+    assert not any("LUMBER_MILL" in t for t in locked)
+    assert "TASK|normal|2,0|IMPROVEMENT_FARM||none|Aquileia|-1|999" in locked
+    assert any("LUMBER_MILL" in t for t in _scan("KNOWN = 77" + setup))
+
+
 def test_strategic_at_stockpile_cap_gets_no_task():
     tasks = _scan(
         """

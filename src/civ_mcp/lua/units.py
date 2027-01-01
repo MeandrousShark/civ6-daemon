@@ -4648,6 +4648,8 @@ for _, city in pCities:Members() do
                             local fName = fInfo and fInfo.FeatureType or ""
                             if fName == "FEATURE_FOREST" then
                                 bestImp = "IMPROVEMENT_LUMBER_MILL"
+                            elseif fName:find("FEATURE_FLOODPLAINS", 1, true) then
+                                bestImp = "IMPROVEMENT_FARM"
                             end
                             -- Jungle/marsh need removal first, skip
                         elseif terrName == "TERRAIN_DESERT" or terrName == "TERRAIN_SNOW" or terrName == "TERRAIN_TUNDRA" then
@@ -4655,7 +4657,7 @@ for _, city in pCities:Members() do
                         else
                             bestImp = "IMPROVEMENT_FARM"
                         end
-                        if bestImp then
+                        if bestImp and techReady(bestImp) then
                             local nearId, nearDist = -1, 999
                             for _, b in ipairs(builders) do
                                 local d = Map.GetPlotDistance(b.x, b.y, px, py)
