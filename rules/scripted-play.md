@@ -50,6 +50,8 @@ Each one names what it found; the response:
 - `GREAT_PERSON_IDLE`: activate it or move it to a free slot. A writer, artist or musician still on
   the map has works left (2-3 each, one per turn).
 - `NEW_UNIT`: marching orders before any skip. `IDLE_BUILDER`: a job this turn.
+- `UNIMPROVED_TILES`: send every builder; when it says charges are short, queue or buy Builders
+  this turn. In the opening, resource tiles still come first.
 - `IDLE_TRADER`: a route this turn.
 - `GOODY_HUT`: nearest scout or spare unit. `SPY_SLOT_OPEN`: build or buy a spy.
 - `UNPOWERED`: fix power before powered projects. `AMENITY_SHORT`: trade or build.

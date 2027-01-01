@@ -1318,6 +1318,49 @@ def parse_lock_requested(result: str) -> tuple[bool, int, int, float] | None:
     return None
 
 
+def build_worked_tiles_query() -> str:
+    """InGame: every worked non-district tile without an improvement.
+
+    Prints ``WTILE|city_id|x|y|city_name`` per tile, then ``WTILES_END|1``.
+    """
+    return f"""
+local tp = {{}}
+tp[CityCommandTypes.PARAM_MANAGE_CITIZEN] = true
+for _, c in Players[Game.GetLocalPlayer()]:GetCities():Members() do
+    local r = CityManager.GetCommandTargets(c, CityCommandTypes.MANAGE, tp)
+    local cname = Locale.Lookup(c:GetName()):gsub("|", "/")
+    if r and r[CityCommandResults.PLOTS] then
+        for i, id in pairs(r[CityCommandResults.PLOTS]) do
+            local p = Map.GetPlotByIndex(id)
+            if p and p:GetDistrictType() < 0 and p:GetImprovementType() < 0
+                and r[CityCommandResults.CITIZENS][i] > 0 then
+                print("WTILE|" .. c:GetID() .. "|" .. p:GetX() .. "|" .. p:GetY() .. "|" .. cname)
+            end
+        end
+    end
+end
+print("WTILES_END|1")
+print("{SENTINEL}")
+"""
+
+
+def parse_worked_tiles(
+    lines: list[str],
+) -> dict[tuple[int, int], tuple[int, str]] | None:
+    """(x, y) -> (city_id, city name); None when the scan did not finish."""
+    out: dict[tuple[int, int], tuple[int, str]] = {}
+    for line in lines:
+        if line.strip() == "WTILES_END|1":
+            return out
+        p = line.strip().split("|")
+        if p[0] == "WTILE" and len(p) >= 5:
+            try:
+                out[(int(p[2]), int(p[3]))] = (int(p[1]), p[4])
+            except ValueError:
+                continue
+    return None
+
+
 def build_citizen_audit_query(city_id: int | None = None) -> str:
     """Per-city worked vs free tile audit (InGame context).
 

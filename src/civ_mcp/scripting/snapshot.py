@@ -23,9 +23,11 @@ from civ_mcp.lua.cities import (
     POWERED_PROJECTS,
     amenity_shortfall,
     build_reactor_query,
+    build_worked_tiles_query,
     format_fuel,
     fuel_stock,
     parse_reactors,
+    parse_worked_tiles,
     power_shortfall,
     project_progress_text,
     reactor_at_risk,
@@ -61,6 +63,7 @@ from civ_mcp.lua.map import (
     parse_pins,
     parse_stockpile_response,
 )
+from civ_mcp.lua.models import UNWORKABLE_PRIORITIES
 from civ_mcp.lua.religion import build_religion_watch_query, parse_religion_watch
 from civ_mcp.lua.units import (
     build_unit_class_query,
@@ -136,6 +139,8 @@ MAX_PAIR_DIST = 6
 
 # AMENITY_SHORT fires when at least this many cities are below need.
 AMENITY_SHORT_CITIES = 3
+# UNIMPROVED_TILES fires at this many worked tiles that a builder could improve now.
+UNIMPROVED_MIN = 3
 # A rise of this many short cities since last turn is a diff note.
 AMENITY_JUMP = 3
 
@@ -550,6 +555,38 @@ def parse_war_watch(lines: list[str]) -> dict | None:
     }
 
 
+def improve_summary(
+    worked: dict[tuple[int, int], tuple[int, str]], tasks: list[Any]
+) -> dict:
+    """Builder jobs doable now: ``open`` (all) and ``tiles`` (on worked tiles)."""
+    jobs = [
+        t
+        for t in tasks
+        if t.priority not in UNWORKABLE_PRIORITIES
+        and t.resource_class != "pillaged"
+        and not t.replaces
+        and t.improvement.startswith("IMPROVEMENT_")
+        and not t.improvement.endswith("_LOCKED")
+    ]
+    tiles = []
+    for t in jobs:
+        hit = worked.get((t.x, t.y))
+        if hit:
+            tiles.append(
+                {
+                    "x": t.x,
+                    "y": t.y,
+                    "city_id": hit[0],
+                    "city": hit[1],
+                    "improvement": t.improvement,
+                    "resource": t.resource,
+                }
+            )
+    # Resource tiles first: they gain the most.
+    tiles.sort(key=lambda d: not d["resource"])
+    return {"open": len(jobs), "tiles": tiles}
+
+
 async def capture(gs: Any) -> dict:
     """Snapshot the empire and nearby threats from a live GameState."""
     errors: list[str] = []
@@ -765,6 +802,19 @@ async def capture(gs: Any) -> dict:
     except Exception as e:
         errors.append(f"levers: {e}")
 
+    improve: dict | None = None
+    try:
+        worked = parse_worked_tiles(
+            await gs.conn.execute_write(build_worked_tiles_query())
+        )
+        if worked is None:
+            errors.append("improve: scan did not finish")
+        else:
+            tasks, _ = await gs.get_builder_tasks()
+            improve = improve_summary(worked, tasks)
+    except Exception as e:
+        errors.append(f"improve: {e}")
+
     siege: list[dict] = []
     for city in (watch or {}).get("cities") or []:
         n = sum(1 for _, d in city["units"] if d <= SIEGE_UNIT_DIST)
@@ -833,6 +883,7 @@ async def capture(gs: Any) -> dict:
         "religion": religion,
         "watch": watch,
         "levers": levers,
+        "improve": improve,
         "siege": siege,
         "turn_start": _turn_start(gs, ov.turn, builders),
         "errors": errors,
@@ -2029,6 +2080,47 @@ def _gp_idle_wires(cur: dict, prev: dict) -> list[dict]:
     ]
 
 
+def _unimproved_wire(cur: dict) -> list[dict]:
+    """UNIMPROVED_TILES: citizens work tiles a builder could improve now."""
+    improve = cur.get("improve") or {}
+    tiles = improve.get("tiles") or []
+    if len(tiles) < UNIMPROVED_MIN:
+        return []
+    per_city: dict[int, list[dict]] = {}
+    for t in tiles:
+        per_city.setdefault(t["city_id"], []).append(t)
+    groups = sorted(per_city.values(), key=len, reverse=True)
+    names = ", ".join(f"{g[0]['city']} {len(g)}" for g in groups[:5])
+    if len(groups) > 5:
+        names += f" (+{len(groups) - 5} more)"
+    spots = ", ".join(
+        f"({t['x']},{t['y']}) {t['improvement'].removeprefix('IMPROVEMENT_')}"
+        for t in tiles[:5]
+    )
+    charges = sum(
+        u.get("build_charges") or 0
+        for u in cur.get("units") or []
+        if u.get("unit_type") == "UNIT_BUILDER"
+    )
+    short = len(tiles) - charges
+    todo = (
+        f"builder charges {charges}, {short} short: queue or buy Builders now"
+        if short > 0
+        else f"builder charges {charges}: send them (get_builder_tasks)"
+    )
+    return [
+        {
+            "kind": "UNIMPROVED_TILES",
+            "msg": f"{len(tiles)} worked tiles have no improvement ({names}; "
+            f"{improve['open']} open jobs in all), first {spots}; {todo}",
+            "x": tiles[0]["x"],
+            "y": tiles[0]["y"],
+            "count": len(tiles),
+            "charges": charges,
+        }
+    ]
+
+
 def _idle_trader_wires(cur: dict) -> list[dict]:
     """IDLE_TRADER: a Trader off every route while a route slot is free."""
     trade = cur.get("trade") or {}
@@ -2282,6 +2374,7 @@ def build_report(
 
     wires = _tripwires(cur, diff, civs)
     wires.extend(_idle_trader_wires(cur))
+    wires.extend(_unimproved_wire(cur))
     wires.extend(_government_wires(cur, prev if have_prev else None))
     if have_prev and prev is not None:
         wires.extend(_prev_wires(cur, prev))

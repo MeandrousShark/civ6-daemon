@@ -138,8 +138,8 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **Never park a builder on an unescorted outer-ring tile waiting for a tech.** Rome T1.
 - **Improve every tile a city works, all game.** Babylon (user): 26 improvements for 35 citizens at T112,
   97 for 191 at T264, and 31 open builder jobs at T261 while 5 builders sat idle, 4 of them saved for
-  lasers. More food and production early compounds. Check: after the opening, every city has a builder
-  working until `get_builder_tasks` shows no open tile for it; the count is read at each 5-turn review.
+  lasers. More food and production early compounds. Check: the `UNIMPROVED_TILES`
+  tripwire is quiet, or a Builder is queued the same turn.
 - **Early builder charges go to resource tiles only**, never plain farms; hold the charge until
   the tile is owned or the tech is in. Scotland T3 (user: wheat, then the salt mine). Check: in
   the opening, the tile of every `improve` has a resource.

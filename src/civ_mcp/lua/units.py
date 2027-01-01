@@ -4500,8 +4500,6 @@ end
 
 -- Scan city territory for tasks
 local seen = {}
-local normalCount = 0
-local maxNormal = 20
 for _, city in pCities:Members() do
     local cx, cy = city:GetX(), city:GetY()
     local cityName = clean(Locale.Lookup(city:GetName()))
@@ -4632,11 +4630,11 @@ for _, city in pCities:Members() do
                             end
                             print("TASK|" .. priority .. "|" .. px .. "," .. py .. "|" .. validImp .. "|" .. resName .. "|" .. classShort .. "|" .. ownerName .. "|" .. nearId .. "|" .. nearDist)
                         end
-                    -- Check for empty tiles that could use standard improvements (capped)
+                    -- Check for empty tiles that could use standard improvements
                     -- Uses terrain heuristics instead of CanStartOperation (which corrupts
                     -- engine state when called with remote tile coordinates, causing
                     -- EXCEPTION_ACCESS_VIOLATION during end_turn)
-                    elseif impIdx < 0 and resIdx < 0 and not hiddenRes and normalCount < maxNormal and not blocked then
+                    elseif impIdx < 0 and resIdx < 0 and not hiddenRes and not blocked then
                         local featureIdx = plot:GetFeatureType()
                         local terrIdx = plot:GetTerrainType()
                         local terrInfo = terrIdx >= 0 and GameInfo.Terrains[terrIdx] or nil
@@ -4664,7 +4662,6 @@ for _, city in pCities:Members() do
                                 if d < nearDist then nearDist = d; nearId = b.id end
                             end
                             print("TASK|normal|" .. px .. "," .. py .. "|" .. bestImp .. "||none|" .. ownerName .. "|" .. nearId .. "|" .. nearDist)
-                            normalCount = normalCount + 1
                         end
                     end
                 end

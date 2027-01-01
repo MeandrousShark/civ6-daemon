@@ -272,6 +272,10 @@ def narrate_units(
     return "\n".join(lines)
 
 
+# get_builder_tasks lists this many plain (no resource) jobs, nearest first.
+MAX_NORMAL_TASKS = 20
+
+
 def narrate_builder_tasks(
     tasks: list[lq.BuilderTask], builders: list[lq.BuilderInfo]
 ) -> str:
@@ -316,7 +320,10 @@ def narrate_builder_tasks(
         lines.append("")
         lines.append(f"{label}:")
         # Sort by distance so nearest tasks come first
-        for t in sorted(group, key=lambda t: t.distance):
+        shown = sorted(group, key=lambda t: t.distance)
+        if pri == "normal":
+            shown = shown[:MAX_NORMAL_TASKS]
+        for t in shown:
             if t.resource_class == "pillaged":
                 action = f"repair {t.resource}"
             else:
@@ -339,6 +346,8 @@ def narrate_builder_tasks(
             lines.append(
                 f"  ({t.x},{t.y}): {action} [city: {t.city_name}]{builder_str}"
             )
+        if len(shown) < len(group):
+            lines.append(f"  (+{len(group) - len(shown)} more)")
 
     _append_unworkable(lines, unworkable)
     lines.append("")

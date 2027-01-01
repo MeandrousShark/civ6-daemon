@@ -145,7 +145,8 @@ the Python fallback distance checks use.
 - **Tripwires:** `ENEMY_NEAR_CITY`, `NEW_WAR`, `CITY_LOST`, `CITY_DAMAGED`,
   `LOYALTY_RISK`, `WOUNDED_EXPOSED`, plus `UNPOWERED` (city short of power,
   with fuel stock; flags a Terrestrial Laser that won't add light years),
-  `AMENITY_SHORT` (3+ cities below amenity need), `SPY_SLOT_OPEN` and
+  `UNIMPROVED_TILES` (3+ worked tiles that a builder could improve now, with the
+  builder charges we hold), `AMENITY_SHORT` (3+ cities below amenity need), `SPY_SLOT_OPEN` and
   `SOCIETY_DISCOVERED` (Secret Societies mode: a society was discovered; join
   by appointing its governor, permanent and one only), `ERA_DARK_RISK` (era
   score below the Dark Age threshold, any turn, with cheap moments listed),
