@@ -197,8 +197,12 @@ engine-computed, so read the live price in the outpost popup.
   - Science endgame (Scotland, T242-264): the ship flies 50 light years at 1 a turn, +1 per laser.
     Offworld Mission unlocks lasers and needs the other future techs, so research them during the ship build.
     Have 3 Spaceports ready. A ground laser adds 5 power demand; an orbital one costs 30 aluminum.
-  - Royal Society: one Builder a turn on each Spaceport tile, `project_production` (100-450 production).
-    Stock 5-charge Builders beforehand and end their move next to the tile.
+  - Royal Society: a Builder on the Spaceport tile, `project_production`. It spends all its charges at once
+    (about 30 production each) and each city takes one Builder a turn, so have a full Builder per Spaceport
+    ready every turn. A laser that reaches 600 this way finishes at once and counts that same turn.
+  - A ground laser adds nothing until its city is powered, which the game works out at the turn change.
+  - Save for the laser turns: 1000g a Builder, 30 aluminum an orbital laser. Babylon (T265-273) built 5
+    lasers and missed a turn by 1 light year, for lack of one Builder.
   - Time a civic to finish when lasers unlock: the switch to Synthetic Technocracy is then free.
 - Culture: our total visiting tourists beat every other civ's domestic count, so eliminating the
   civ with the most domestic tourists lowers the bar. Open borders and trade routes +25% per civ;

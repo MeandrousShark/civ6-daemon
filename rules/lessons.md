@@ -63,6 +63,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **A city-state with no suzerain can be a tie at a high count, not open.** Babylon T254: 3 envoys
   went to Singapore for a suzerainty, but Korea and Vietnam were tied at 7. Check: every major's
   `GetInfluence():GetTokensReceived(id)` for that city-state before sending more than 1 envoy.
+- **Counterspy missions, friendships and alliances expire quietly.** Babylon T269-270: both alliances
+  lapsed together and the main Spaceport's counterspy went idle during the laser build. Check:
+  `get_spies` for a spy with no mission and `get_diplomacy` for lapsed allies every 5 turns; renew the
+  friendship first, then the alliance.
 - **Levied city-state units go home when the levy ends.** India T120. Check: note the
   end turn in the plan; units vanishing with no combat were probably levied.
 - **Levied units can't act on the levy turn.** Levy the turn before declaring war so they
