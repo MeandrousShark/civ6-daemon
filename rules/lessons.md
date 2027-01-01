@@ -15,6 +15,11 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   out of reach and would have bled -9 loyalty, and gold patronage gave +1, not +3. Check:
   each planned moment's conditions read from `Expansion1_Moments.xml`/`_Text.xml`, and
   at least 2x the shortfall scheduled.
+- **When at war, put the whole empire on it, then catch up after.** Babylon (user): the second Greek
+  war ran on 9 to 12 units while cities built districts and settlers, so Athens took T126-T158 and the
+  last Greek city fell only at T220. Check: before declaring, every productive city has units or siege
+  queued, military policies are slotted and gold goes to units and upgrades; builds go back to economy
+  when the target falls or peace is signed, never halfway.
 - **Don't pick a victory path before the opening war is decided.** Keep the shortlist
   loose (confidence notes, no commitment) until the first big war resolves. England T22
   (user). Check: no `committed` path before ~T60 or the war's end.
@@ -131,6 +136,10 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
 - **A coastal improvement that refuses repair was likely lost to sea level rise**; it
   needs a Flood Barrier. Rome T176-180.
 - **Never park a builder on an unescorted outer-ring tile waiting for a tech.** Rome T1.
+- **Improve every tile a city works, all game.** Babylon (user): 26 improvements for 35 citizens at T112,
+  97 for 191 at T264, and 31 open builder jobs at T261 while 5 builders sat idle, 4 of them saved for
+  lasers. More food and production early compounds. Check: after the opening, every city has a builder
+  working until `get_builder_tasks` shows no open tile for it; the count is read at each 5-turn review.
 - **Early builder charges go to resource tiles only**, never plain farms; hold the charge until
   the tile is owned or the tech is in. Scotland T3 (user: wheat, then the salt mine). Check: in
   the opening, the tile of every `improve` has a resource.
