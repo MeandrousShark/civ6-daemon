@@ -181,6 +181,16 @@ If the check is mechanical, make it a tool guard or tripwire instead and drop th
   everything and spreads all our favor. England T180 (157 favor). Check: queue explicit
   entries; a listed resolution with `votes: 1` is free, and unlisted ones get the free vote.
 
+- **Only use what our civ has revealed.** Ludwig T146-T154 (user): raw Lua listed all of Egypt's cities,
+  and the war plan targeted Akhetaten, which was never revealed on our map. Check: any Lua that reads a
+  rival's cities or units filters on `PlayersVisibility[0]:IsRevealed(x, y)` (units: `IsVisible`).
+- **Don't stage inside a target's borders before declaring war.** Ludwig T154 (user, not fully sure):
+  declaring may push our units out of their territory. Check: units wait just outside the border, unless
+  a test in this game shows they stay.
+- **An unwalled city won't stay unwalled, so bring siege.** Ludwig T154 (user): Shedet built walls while
+  the army was still marching. Check: Trebuchets or a Siege Tower travel with the army, and the walls are
+  read again on the turn of the declaration.
+
 ## Turn flow
 
 - **Turn opener before moving units:** great people (recruit, activate), empty
