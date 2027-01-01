@@ -1152,7 +1152,8 @@ def build_diary_full_query() -> str:
         # Amenities needed
         "    local amNeed = 0 "
         "    pcall(function() amNeed = g:GetAmenitiesNeeded() end) "
-        "    local amTotal = amNeed + g:GetAmenities() "
+        # GetAmenities is the total the city has, not the surplus (CitySupport.lua)
+        "    local amTotal = g:GetAmenities() "
         # Print PCITY
         '    print("PCITY|" .. i .. "|" .. cID '
         '      .. "|" .. cName .. "|" .. cPop '

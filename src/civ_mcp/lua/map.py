@@ -37,15 +37,23 @@ from civ_mcp.lua.models import (
 
 # --- Shared Lua fragments for settle-scan scoring (used by two builders) ---
 
+# Expects me, vis, pTech in scope. Only collects cities the player can know about:
+# our own and those on revealed plots, like the game's city banners.
 _SETTLE_PREAMBLE = (
     """
 local allCities = {}
 for i = 0, 62 do
-    if Players[i] and Players[i]:IsAlive() then
-        local cities = Players[i]:GetCities()
-        if cities then
-            for _, c in cities:Members() do
-                table.insert(allCities, {x=c:GetX(), y=c:GetY()})
+    local p = Players[i]
+    local cities = p and p:IsAlive() and p:GetCities()
+    if cities then
+        local isMajor = p:IsMajor()
+        local capC = isMajor and cities:GetCapitalCity()
+        local capI = capC and capC:GetID() or -1
+        for _, c in cities:Members() do
+            local x, y = c:GetX(), c:GetY()
+            if i == me or vis:IsRevealed(x, y) then
+                table.insert(allCities, {x=x, y=y, major=isMajor, own=(i == me),
+                    cap=(c:GetID() == capI), pop=c:GetPopulation()})
             end
         end
     end
@@ -61,7 +69,8 @@ local candidates = {}
 # Scoring body — expects cx, cy, cPlot, vis, me, allCities, classPrefix, resVisible in scope.
 # Appends to `candidates` table.
 _SETTLE_SCORE_BODY = """
-                local tooClose = false
+                local owner = cPlot:GetOwner()
+                local tooClose = owner >= 0 and owner ~= me
                 for _, city in ipairs(allCities) do
                     if Map.GetPlotDistance(cx, cy, city.x, city.y) <= 3 then tooClose = true; break end
                 end
@@ -69,11 +78,15 @@ _SETTLE_SCORE_BODY = """
                     local totalF, totalP, totalG = 0, 0, 0
                     local resList = {}
                     local luxCount, stratCount = 0, 0
+                    local unexplored = 0
                     for ry = -3, 3 do
                         for rx = -3, 3 do
                             local tx, ty = cx + rx, cy + ry
                             local tPlot = Map.GetPlot(tx, ty)
-                            if tPlot and Map.GetPlotDistance(cx, cy, tx, ty) <= 3 and vis:IsRevealed(tPlot:GetIndex()) then
+                            local inRadius = tPlot and Map.GetPlotDistance(cx, cy, tx, ty) <= 3
+                            if inRadius and not vis:IsRevealed(tPlot:GetIndex()) then
+                                unexplored = unexplored + 1
+                            elseif inRadius then
                                 totalF = totalF + tPlot:GetYield(0)
                                 totalP = totalP + tPlot:GetYield(1)
                                 totalG = totalG + tPlot:GetYield(2)
@@ -101,7 +114,7 @@ _SETTLE_SCORE_BODY = """
                         for adx = -1, 1 do
                             if adx ~= 0 or ady ~= 0 then
                                 local ap = Map.GetPlot(cx + adx, cy + ady)
-                                if ap and ap:IsHills() and Map.GetPlotDistance(cx, cy, cx+adx, cy+ady) == 1 then defScore = defScore + 1 end
+                                if ap and vis:IsRevealed(ap:GetIndex()) and ap:IsHills() and Map.GetPlotDistance(cx, cy, cx+adx, cy+ady) == 1 then defScore = defScore + 1 end
                             end
                         end
                     end
@@ -109,23 +122,13 @@ _SETTLE_SCORE_BODY = """
                     if waterType == "fresh" then score = score + 5
                     elseif waterType == "coast" then score = score + 3 end
                     local friendlyP, enemyP = 1.0, 0
-                    for pi = 0, 62 do
-                        local pp = Players[pi]
-                        if pp ~= nil and pp:IsAlive() and pp:IsMajor() then
-                            local pcc = pp:GetCities()
-                            if pcc then
-                                local capC = pcc:GetCapitalCity()
-                                local capI = capC and capC:GetID() or -1
-                                for _, pc in pcc:Members() do
-                                    local pd = Map.GetPlotDistance(cx, cy, pc:GetX(), pc:GetY())
-                                    if pd > 0 and pd <= 9 then
-                                        local raw = pc:GetPopulation() * (10 - pd) / 10
-                                        if pc:GetID() == capI then raw = raw * 1.5 end
-                                        if pi == me then friendlyP = friendlyP + raw
-                                        else enemyP = enemyP + raw end
-                                    end
-                                end
-                            end
+                    for _, city in ipairs(allCities) do
+                        local pd = Map.GetPlotDistance(cx, cy, city.x, city.y)
+                        if city.major and pd > 0 and pd <= 9 then
+                            local raw = city.pop * (10 - pd) / 10
+                            if city.cap then raw = raw * 1.5 end
+                            if city.own then friendlyP = friendlyP + raw
+                            else enemyP = enemyP + raw end
                         end
                     end
                     local loyP = friendlyP - enemyP
@@ -134,7 +137,7 @@ _SETTLE_SCORE_BODY = """
                     if loyPT < -20 then loyPT = -20 end
                     if loyPT > 20 then loyPT = 20 end
                     if loyPT < 0 then score = score + loyPT * 2 end
-                    table.insert(candidates, {x=cx, y=cy, score=score, f=totalF, p=totalP, water=waterType, def=defScore, res=table.concat(resList, ","), loy=loyPT})
+                    table.insert(candidates, {x=cx, y=cy, score=score, f=totalF, p=totalP, water=waterType, def=defScore, res=table.concat(resList, ","), loy=loyPT, unex=unexplored})
                 end
 """
 
@@ -144,7 +147,7 @@ def _settle_output(limit: int) -> str:
 table.sort(candidates, function(a, b) return a.score > b.score end)
 for i = 1, math.min({limit}, #candidates) do
     local c = candidates[i]
-    print("SETTLE|" .. c.x .. "," .. c.y .. "|" .. c.score .. "|" .. c.f .. "|" .. c.p .. "|" .. c.water .. "|" .. c.def .. "|" .. c.res .. "|" .. string.format("%.1f", c.loy))
+    print("SETTLE|" .. c.x .. "," .. c.y .. "|" .. c.score .. "|" .. c.f .. "|" .. c.p .. "|" .. c.water .. "|" .. c.def .. "|" .. c.res .. "|" .. string.format("%.1f", c.loy) .. "|" .. c.unex)
 end
 if #candidates == 0 then print("NONE") end
 print("{SENTINEL}")
@@ -1335,6 +1338,7 @@ def parse_settle_advisor_response(lines: list[str]) -> list[SettleCandidate]:
                 luxury_count=lux,
                 strategic_count=strat,
                 loyalty_pressure=float(parts[8]) if len(parts) > 8 else 0.0,
+                unexplored_tiles=int(parts[9]) if len(parts) > 9 else 0,
             )
         )
     return candidates

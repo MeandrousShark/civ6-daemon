@@ -96,6 +96,8 @@ class GameState:
             None  # same, staged for an in-flight ACTION_ENDTURN
         )
         self._pending_end_turn: bool = False  # ACTION_ENDTURN already in flight
+        # The connection dropped before the game answered that request
+        self._end_turn_unconfirmed: bool = False
         # A special session vote resumed the congress, finishing the paused end_turn
         self._special_resumed: bool = False
         self._snapshot_turn_start: dict | None = (
@@ -2396,9 +2398,27 @@ class GameState:
                     mismatches.append(f"slot {idx} (wanted {wanted}, got {got})")
             if mismatches:
                 result += (
-                    f"\nWARN:SILENT_FAILURE — engine rejected: {', '.join(mismatches)}. "
-                    "Try a different policy or retry next turn."
+                    f"\nWARN:SILENT_FAILURE: engine rejected {', '.join(mismatches)}. "
                 )
+                # The game ignores policy changes while a leader screen is open.
+                try:
+                    sessions = await self.get_diplomacy_sessions()
+                except Exception:
+                    log.debug("Diplomacy session check failed", exc_info=True)
+                    sessions = []
+                if sessions:
+                    who = ", ".join(
+                        f"{s.other_leader_name} of {s.other_civ_name} "
+                        f"(player {s.other_player_id})"
+                        for s in sessions
+                    )
+                    result += (
+                        f"A diplomacy screen is open with {who}, and the game ignores "
+                        "policy changes until it is answered. Use "
+                        "respond_to_diplomacy, then call set_policies again."
+                    )
+                else:
+                    result += "Try a different policy or retry next turn."
         return result
 
     # ------------------------------------------------------------------

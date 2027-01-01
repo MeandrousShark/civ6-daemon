@@ -53,6 +53,10 @@ def _may_mutate(code: str) -> bool:
     return _MUTATION_RE.search(code) is not None
 
 
+# Ends the turn, so running it twice can end the next turn unplayed.
+_END_TURN_REQUEST = "RequestAction(ActionTypes.ACTION_ENDTURN"
+
+
 def _settle_seconds() -> float:
     try:
         return max(0.0, float(os.environ.get(SETTLE_ENV, _DEFAULT_SETTLE)))
@@ -77,6 +81,10 @@ def _wrap_chunk(code: str, tag: str) -> str:
 
 class LuaError(Exception):
     """Raised when Lua code execution returns an error."""
+
+
+class ReplyLostError(ConnectionError):
+    """The connection dropped during an end-turn request, which may have run."""
 
 
 # Hotseat and multiplayer listen on 4319 only. Sending LSQ there crashes the
@@ -241,16 +249,24 @@ class GameConnection:
     ) -> list[str]:
         """Send Lua code and collect output lines until sentinel or timeout.
 
-        Auto-reconnects once on dead socket (e.g. after game crash/reload).
+        Auto-reconnects once on dead socket (e.g. after game crash/reload) and
+        runs the code again, except for end-turn requests: those raise
+        ReplyLostError after the reconnect.
         """
         await self.ensure_connected()
         async with self._lock:
             try:
                 return await self._locked_execute(state_index, lua_code, timeout)
-            except (ConnectionError, OSError, asyncio.IncompleteReadError):
-                # Dead socket — reconnect once and retry (still holding lock)
+            except (ConnectionError, OSError, asyncio.IncompleteReadError) as exc:
+                # Dead socket: reconnect once and retry (still holding lock)
                 log.info("Connection lost, reconnecting...")
                 await self.reconnect()
+                if _END_TURN_REQUEST in lua_code:
+                    raise ReplyLostError(
+                        "The connection dropped during an end-turn request, and the "
+                        "game may have accepted it. Check the turn in "
+                        "get_game_overview before ending the turn again."
+                    ) from exc
                 return await self._locked_execute(state_index, lua_code, timeout)
 
     async def _locked_execute(

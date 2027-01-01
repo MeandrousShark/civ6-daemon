@@ -640,6 +640,7 @@ class SettleCandidate:
     loyalty_pressure: float = (
         0.0  # approx loyalty/turn from population pressure, negative = bad
     )
+    unexplored_tiles: int = 0  # tiles in the city radius that add nothing to the score
 
 
 @dataclass

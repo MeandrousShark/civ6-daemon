@@ -839,6 +839,8 @@ def narrate_settle_candidates(candidates: list[lq.SettleCandidate]) -> str:
                 f" | !! Loyalty: ~{c.loyalty_pressure:+.0f}/turn (enemy pressure)"
             )
         header = f"  #{i} ({c.x},{c.y}): Score {c.score:.0f} — F:{c.total_food} P:{c.total_prod} — {water}, defense:{c.defense_score}{loy_warn}"
+        if c.unexplored_tiles:
+            header += f" | {c.unexplored_tiles} tiles unexplored (score is partial)"
         lines.append(header)
         if c.resources:
             # Format: [S] IRON, [L] DIAMONDS, [B] WHEAT

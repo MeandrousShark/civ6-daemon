@@ -36,7 +36,27 @@ FireTuner's TCP listener (port 4318) is **hard-disabled at the C++ engine level*
 
 Tested 2026-12-13 (GS on Linux/Proton): in a hotseat game only 4319 listens (single-player has both 4318 and 4319) and answers the `APP:` identity handshake, but `LSQ:` returns no Lua states and the game then crashes (EXCEPTION_ACCESS_VIOLATION reading 0x0). Same result at the between-seats curtain and mid-turn.
 
-The only path to agent-vs-agent is single-player puppeteering.
+Puppeteering was the only known path when this was written. Upstream has since built two
+pieces that may change that.
+
+### Upstream work to check first
+
+Noted 2026-12-31 from `lmwilki/civ6-mcp`. Nothing here is ported or tested on our setup.
+
+- **Hotseat bridge** ([PR #65](https://github.com/lmwilki/civ6-mcp/pull/65)): plays a seat in a
+  local hotseat game through a UI mod that uses files and logs for transport, not the tuner. That
+  could avoid the hotseat tuner crash described above. Start with
+  `mods/civ6-mcp-hotseat-bridge/README.md`, `src/civ_mcp/mod_bridge.py` and
+  `src/civ_mcp/hotseat.py` on `upstream/main`. Check first: the mod loads under Proton, and its
+  file and log paths resolve inside the Proton prefix.
+- **Tuner broker** ([PR #61](https://github.com/lmwilki/civ6-mcp/pull/61)): one process holds the
+  game's only tuner connection and shares it with many clients, so the daemon and the MCP server
+  could run together. See `src/civ_mcp/tuner_broker.py`. Upstream has not tested it on Linux. Two
+  things to settle: use its later default port 43180, not the original 4319 that the game already
+  listens on here, and fit it to the command framing in our `connection.py`. It needs the tuner, so it does not help hotseat by itself.
+
+The broker conflicts with our tree in a test merge, so plan to port it by hand. The bridge has not
+been test-merged.
 
 ---
 

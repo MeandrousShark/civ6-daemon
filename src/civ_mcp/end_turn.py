@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import civ_mcp.narrate as nr
 from civ_mcp import lua as lq
-from civ_mcp.connection import LuaError
+from civ_mcp.connection import LuaError, ReplyLostError
 from civ_mcp.game_lifecycle import cleanup_old_autosaves, save_game
 from civ_mcp.game_state import log_diplomacy_view_close
 from civ_mcp.nukes import banner_lines, classify, event_line
@@ -1833,6 +1833,8 @@ async def execute_end_turn(gs: GameState) -> str:
         # The current turn_before may already be advanced if the game auto-continued.
         if gs._pending_end_turn_from is not None:
             turn_before = gs._pending_end_turn_from
+        # Its reply was lost: check below that the game really took it.
+        sent_now = gs._end_turn_unconfirmed
     else:
         stuck = await _stuck_reply_refusal(gs)
         if stuck:
@@ -1866,7 +1868,20 @@ async def execute_end_turn(gs: GameState) -> str:
             )
         turn_before = live_turn
         gs._diplo_counter_seen = counter_base
-        await gs.conn.execute_write(lua)
+        gs._end_turn_unconfirmed = False
+        try:
+            await gs.conn.execute_write(lua)
+        except ReplyLostError:
+            # Reconnected, but not re-sent: the checks below tell whether it landed.
+            log.warning("Lost the end-turn reply on T%s", turn_before)
+            gs._end_turn_unconfirmed = True
+        except (OSError, asyncio.IncompleteReadError):
+            # Still disconnected. Keep the request pending so the next call checks it.
+            gs._end_turn_unconfirmed = True
+            gs._pending_end_turn = True
+            gs._pending_end_turn_from = turn_before
+            gs._pending_unit_ids = unit_ids
+            raise
         gs._pending_end_turn = True
         gs._pending_end_turn_from = turn_before
         # Staged, not applied: a later call may see the advance (see the
